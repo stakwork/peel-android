@@ -265,6 +265,22 @@ class BoxesModel(
         return page(box)?.alone("app", app.name, app.title)
     }
 
+    // A server's Jamie from the agent (peel's docs/box-agent-peer.md, D5)
+
+    /// The linked servers the Mac puts on its strut as peers beside [workspaces] ([BoxLink.peers]): the ones the agent hands a
+    /// turn to, and whose deliverables in the agent's DM open on them ([page] of a handle).
+    fun peers(workspaces: List<HivePeer>): List<BoxLink> = BoxLink.peers(links, workspaces, allowsLoopback)
+
+    /// A deliverable from [server]'s Jamie in the agent's DM, its handle naming the server by its id on the Mac's strut
+    /// (`/peers/peel/…`, `@peel/<app>`; iOS `Boxes.page(on:showing:title:)`): alone on the server's own strut UI as its member,
+    /// titled [title], that hop taken off ([AgentHandle.onOrg]) and a second kept for the server's own read-through. Through [page],
+    /// so its token is checked first and renewed once on a 401, and never in the address. Null for a handle naming another, or
+    /// with why in [problem] (or [notice]).
+    suspend fun page(server: BoxLink, handle: AgentHandle, title: String?): OrgPageRequest? {
+        val shown = handle.onOrg?.takeIf { it.peer == server.peerId } ?: return null
+        return page(server)?.alone(shown.query, shown.value, title)
+    }
+
     /// Whether [page] is a box's this account is linked to: it stays open while the box does.
     fun shows(page: OrgPageRequest): Boolean = links.any { it.peer == page.peer }
 
