@@ -101,6 +101,9 @@ sections for code that isn't written yet.
   - `BoxCallStatus.talk`, `BoxCallsClient.talk`, `BoxCalls.talkHomes`/`talk` (in `engine/BoxCalls.kt`), `TalkHome.of(BoxLink)`/`isBox`/`caption`, `TalkArtifacts.batch(text, home)`, `TalkStore.startBox`/`start`,
     `TalkOpener.workspacesChanged(live, shows)` — Talk to Jamie on a linked box (`docs/phases/60-box-talk.md`, peel's box-talk.md item 2): a Talk row in Apps per box whose `GET /voice/calls`
     answers 200, started as the box's member (`BoxesModel.asMember`), its cards on that box alone; a box's `TalkHome` keeps no token and is never in `Stadeum.live`.
+  - `BoxLink.peerId`/`BoxLink.peers` (in `engine/BoxLink.kt`), `BoxesModel.peers`/`page(server, handle, title)`, `ArtifactOpening.server`/`Action.Server` (in `ui/apps/AgentArtifactLines.kt`) — a linked
+    server's deliverables in the agent's DM (`docs/phases/62-server-agent-artifacts.md`, peel's box-agent-peer.md item 4): a handle's first hop naming a server the Mac puts on its strut (its short
+    name) opens on that server as its member, the hop taken off; a live workspace with the id keeps it; never in a tribe.
   - `engine/WalletModel.kt` (`WalletConnection`, `WalletMethod`, `WalletRenewal`, `KeysendRecord`, `WalletRecord`, `WalletBudget`) and `Storage` v14 (`wallet_connection`, `keysend`, `invoice.connection/app/preimage`,
     `Storage.Commit.walletBudget`, `walletRecords`, `keepPreimage`) — the app wallet's storage and budget ledger (`docs/phases/32-wallet-storage.md`).
   - `engine/WalletProtocol.kt` (`checkParams`, `resultProblems`, `notificationProblems`, `connectionRequestProblems`, `WalletRefusal`), `AppPayments.kt` (`AppPayments`, `PaymentRunner`, `AppWallet`, `EngineWallet`) and

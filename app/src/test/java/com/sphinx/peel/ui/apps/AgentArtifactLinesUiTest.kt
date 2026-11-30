@@ -1,6 +1,9 @@
 package com.sphinx.peel.ui.apps
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,7 +32,7 @@ import org.robolectric.RobolectricTestRunner
 
 /// `AgentArtifactLines` drawn and tapped over fake `Openings` (docs/phases/31-open-paths.md): a line's words, a tap opening the org's page, the
 /// ask-first dialog for an app sent in a tribe (Cancel and Open app), a link through the app-wide opener, a line that cannot open, and a
-/// box's deliverable (opened on the box linked here, or said not linked).
+/// box's deliverable (opened on the box linked here, or said not linked), and a linked server's in the agent's DM.
 @RunWith(RobolectricTestRunner::class)
 class AgentArtifactLinesUiTest {
     @get:Rule val rule = createComposeRule()
@@ -122,6 +125,43 @@ class AgentArtifactLinesUiTest {
         assertEquals("$base/?app=acme%2Fboard%40v3&solo=1", request.url)
         assertEquals("Bearer ${BoxFixture.box(base).token}", request.request.headers["Authorization"])
         assertTrue(links.isEmpty())
+        boxes.close()
+    }
+
+    /// A deliverable from a linked server's Jamie in the agent's DM (peel's docs/box-agent-peer.md, D5): the line names the server
+    /// and a tap opens it there as the member, the hop naming the server taken off. The same line in a tribe opens nothing.
+    @Test fun `a server's deliverable names the server and opens there as the member`() {
+        val base = "https://peel.stakwork.ai"
+        val http = FakeBox { _, url, _, _ -> if (url.endsWith("/apps")) BoxResponse(200, """{"apps":[]}""") else BoxResponse(404, "{}") }
+        val boxes = BoxesModel(
+            clientFor = { BoxClient(it, http) }, dispatcher = Dispatchers.Unconfined, now = { BoxFixture.now }, sleep = { awaitCancellation() },
+        )
+        val store = MemoryBoxStore()
+        BoxLink.write(listOf(BoxFixture.box(base)), store)
+        boxes.open(store)
+        val plan = AgentArtifact("p", "Plan", label = "Plan", handle = AgentHandle.file("/peers/peel/jobs/j7/files/plan.md"))
+        var inTribe by mutableStateOf(false)
+        rule.setContent {
+            PeelTheme {
+                CompositionLocalProvider(
+                    LocalPageOpener provides { request: OrgPageRequest -> opened += request },
+                    LocalLinkOpener provides LinkOpener { links += it },
+                ) { AgentArtifactLines(listOf(plan), inTribe = inTribe, openings = { live }, boxes = boxes) }
+            }
+        }
+        rule.onNodeWithText("· peel").assertExists()
+        rule.onNodeWithText("Plan: Plan").performClick()
+        rule.waitUntil { opened.isNotEmpty() }
+        val request = opened.single()
+        assertEquals("$base/?artifact=%2Fjobs%2Fj7%2Ffiles%2Fplan.md&solo=1", request.url)
+        assertEquals("Bearer ${BoxFixture.box(base).token}", request.request.headers["Authorization"])
+        assertTrue(links.isEmpty())
+
+        inTribe = true
+        rule.onNodeWithText("· @peel isn't connected here").assertExists()
+        rule.onNodeWithText("Open").assertDoesNotExist()
+        rule.onNodeWithText("Plan: Plan").performClick()
+        assertEquals(1, opened.size)
         boxes.close()
     }
 
