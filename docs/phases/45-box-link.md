@@ -64,9 +64,11 @@ coming back to the front (Android's own, as `StadeumModel.cameToFront`). Its wor
 
 ## Decided (iOS's, kept)
 
-- **A box's apps are its own strut UI's**, opened as the member; Peel does not list them, and a box is never put into
-  `Stadeum.live` (which Talk, the Apps list, Hive links and calls all read). A box stays beside Stadeum.
-- **"A 401 on use" is checked at Open** (`GET /apps`), the only use of the token outside the web view. A page already open is not
+- **A box's apps are its own strut UI's**, opened as the member, and a box is never put into `Stadeum.live` (which Talk, the Apps
+  list, Hive links and calls all read). A box stays beside Stadeum. Since phase 59 ([59-box-apps.md](59-box-apps.md)) Peel also lists
+  them in Apps, beside Hive's, read as the member and kept in `BoxesModel`, not `Stadeum`.
+- **"A 401 on use" is checked at Open** (`GET /apps`), the only use of the token outside the web view when this phase was built
+  (phases 54, 56 and 59 read the box as the member since, each renewing once through `asMember`). A page already open is not
   watched; the next Open renews.
 - **A renewal's challenge is not checked for its end** (a minute; a device clock off by more would block every renewal); its host is.
   A link's challenge (ten minutes) is checked, to say so before asking. (Seen working end to end with the device clock a day ahead.)

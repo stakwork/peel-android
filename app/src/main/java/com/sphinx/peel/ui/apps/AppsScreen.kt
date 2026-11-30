@@ -85,6 +85,8 @@ import com.sphinx.peel.ui.toast.ToastType
 /// here (`Storage.openedApps`, an employer's Tasks page too, last opened first; `AppsListing`), so a worker opens a Stadeum's worker
 /// app again with one tap (docs/phases/41-worker-onboarding.md); long-press removes one, and Disconnect in You › Connected apps
 /// removes an origin's. An opened app's source is its host. [onBack] null: in the tab, with no Back.
+/// Each linked box's apps are listed after the workspaces' (docs/phases/59-box-apps.md): read as its member beside Hive's, never
+/// waiting on it, under the box's short name, pinned by their own key and opened on the box ([rememberAppOpener]).
 /// Each linked box that takes a Talk call has its Talk row after the workspaces' (docs/phases/60-box-talk.md): its short name, its
 /// host under it, read as its member (`Boxes.calls`) when Apps shows, when a box is linked, and on a pull.
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,13 +97,15 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var source by remember { mutableStateOf<String?>(null) }
-    // The read is Stadeum's, shared with the Dashboard's pinned apps.
+    // The read is Stadeum's and the boxes', shared with the Dashboard's pinned apps.
     val read = Stadeum.apps
-    val reading = Stadeum.readingApps
+    val boxes = Boxes.model
+    val boxUrls = boxes.links.map { it.url }
+    val reading = Stadeum.readingApps || boxes.readingApps
     val unreadIds = Stadeum.unreadAppIds
     val layoutState = remember(storage) { SidebarLayoutState.of(storage) }
     val layout = layoutState.layout
-    val openPage = LocalPageOpener.current
+    val openApp = rememberAppOpener(boxes)
     val publicVersion by storage.publicAppsVersion.collectAsState()
     // The connection titles move too (a first sign-in names the app).
     val connectionsVersion by storage.walletConnectionsVersion.collectAsState()
@@ -111,10 +115,11 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
     val context2 = LocalContext.current
     val history = remember { com.sphinx.peel.engine.TalkHistoryStore(java.io.File(context2.filesDir, "talk_history")) }
 
-    // Read again on opening, and when the workspaces (or Refresh) change.
+    // Read again on opening, and when the workspaces (or Refresh) change; the boxes apart, when they change (one linked) or on
+    // Refresh: a box is read beside Hive, never waiting on it.
     LaunchedEffect(live.map { it.id }, refresh) { Stadeum.readApps() }
+    LaunchedEffect(boxUrls, refresh) { boxes.readApps() }
     // Whether each linked box takes a Talk call: unless read in the last minute, and again on a pull.
-    val boxUrls = Boxes.model.links.map { it.url }
     LaunchedEffect(boxUrls, refresh) { if (boxUrls.isNotEmpty()) Boxes.calls.read(ifOlderThanMs = if (refresh == 0) 60_000 else 0) }
 
     if (onBack != null) BackHandler(onBack = onBack)
@@ -125,9 +130,11 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
     }
 
     val liveIds = live.map { it.id }.toSet()
-    val apps = AppsOpenDecision.visible(read, liveIds)
-    val unread = AppsOpenDecision.unreadNames(unreadIds, live)
-    val several = apps.mapNotNull { it.peer }.toSet().size > 1
+    val apps = AppsListing.apps(AppsOpenDecision.visible(read, liveIds), boxes.apps)
+    val unread = AppsOpenDecision.unreadNames(unreadIds, live, boxes.unreadApps)
+    // Nothing to read: no workspace in use and no box linked.
+    val nothingRead = live.isEmpty() && boxUrls.isEmpty()
+    val several = AppsListing.several(apps)
     val sources = AppsListing.sources(apps, opened)
     val shownSource = if (sources.size > 1 && source in sources) source else null
     val rows = AppsListing.merged(apps, opened, query, shownSource)
@@ -157,9 +164,9 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
                     }
                 }
             }
-            // Off while a read is under way: another would cut it short. None with no workspace to read (a worker's Apps holds
-            // only the public apps opened here, which nothing reads).
-            if (live.isNotEmpty()) {
+            // Off while a read is under way: another would cut it short. None with no workspace or box to read (a worker's Apps
+            // holds only the public apps opened here, which nothing reads).
+            if (!nothingRead) {
                 IconButton(onClick = { refresh++ }, enabled = !reading) {
                     Icon(Icons.Filled.Refresh, stringResource(R.string.misc_apps_refresh), tint = Theme.colors.secondaryText)
                 }
@@ -186,10 +193,7 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
                 items(shown, key = { it.id }) { app ->
                     AppRow(app, several, pinned = layout.isPinned(app.id), onTogglePin = {
                         layoutState.change(layout.withPinned(app.id, !layout.isPinned(app.id)))
-                    }, onOpen = {
-                        // iOS opens a page when there is one and otherwise nothing, with no word said.
-                        AppsOpenDecision.page(Stadeum.openings.opening(app))?.let(openPage)
-                    }, onShare = { link ->
+                    }, onOpen = { openApp(app) }, onShare = { link ->
                         copy(context, link)
                         toast.show(context.str(R.string.misc_apps_link_copied), ToastType.Success)
                     })
@@ -200,7 +204,7 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
                 if (unread.isNotEmpty() && apps.isNotEmpty() && !reading) {
                     item { Note(AppsOpenDecision.unreadNote(unread)) }
                 } else if (apps.isEmpty() && homes.isNotEmpty() && !reading) {
-                    item { Note(AppsOpenDecision.emptyText(live.isEmpty(), unread)) }
+                    item { Note(AppsOpenDecision.emptyText(nothingRead, unread)) }
                 }
             }
             when {
@@ -208,7 +212,7 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
                 apps.isNotEmpty() && shown.isEmpty() -> Centered(stringResource(R.string.misc_apps_no_results), stringResource(R.string.misc_apps_nothing_matches, query.trim()))
                 opened.isNotEmpty() && shown.isEmpty() && query.isNotBlank() -> Centered(stringResource(R.string.misc_apps_no_results), stringResource(R.string.misc_apps_nothing_matches, query.trim()))
                 apps.isEmpty() && homes.isNotEmpty() -> if (reading) Spinner()
-                apps.isEmpty() && live.isEmpty() -> Centered(stringResource(R.string.misc_apps_no_stadeum), AppsOpenDecision.CONNECT_STADEUM)
+                apps.isEmpty() && nothingRead -> Centered(stringResource(R.string.misc_apps_no_stadeum), AppsOpenDecision.CONNECT_STADEUM)
                 apps.isEmpty() && reading -> Spinner()
                 apps.isEmpty() && unread.isNotEmpty() -> Centered(stringResource(R.string.misc_apps_unreadable), AppsOpenDecision.didNotAnswer(unread))
                 apps.isEmpty() -> Centered(stringResource(R.string.misc_apps_none_yet), AppsOpenDecision.NO_APPS)

@@ -159,34 +159,40 @@ private fun ChatListBody(
     var recentView by remember { mutableStateOf(engine.chatsRecentView() ?: layout.combinedView) }
     val restoreProgress by engine.restoreProgress.collectAsState()
     val liveCalls = rememberLiveCallCounts(engine, storage)
-    // The apps under the Apps row, A–Z (the Mac's sidebar): the pinned ones while the fold is open, or, searching, every app that
-    // matches. Read by `Stadeum.readApps`, shared with Apps; only the workspaces in use.
-    val openPage = com.sphinx.peel.ui.apps.LocalPageOpener.current
+    // The apps under the Apps row in Apps' order (the Mac's sidebar): the pinned ones while the fold is open, or, searching, every app
+    // that matches. Read by `Stadeum.readApps` and `Boxes.model.readApps`, shared with Apps; only the workspaces in use and the boxes
+    // linked (a box's app by its own key, `box:<url>#<name>`; docs/phases/59-box-apps.md).
+    val openApp = com.sphinx.peel.ui.apps.rememberAppOpener()
     val live = Stadeum.live
     val liveIds = live.map { it.id }
-    val listedApps = com.sphinx.peel.engine.WorkspaceApp.byTitle(
-        com.sphinx.peel.engine.AppsOpenDecision.visible(Stadeum.apps, liveIds.toSet()),
+    val boxes = com.sphinx.peel.engine.Boxes.model
+    val boxUrls = boxes.links.map { it.url }
+    val listedApps = com.sphinx.peel.engine.AppsListing.apps(
+        com.sphinx.peel.engine.AppsOpenDecision.visible(Stadeum.apps, liveIds.toSet()), boxes.apps,
     )
-    val hasPins = live.isNotEmpty() && layout.pinned(listedApps).isNotEmpty()
+    val hasPins = layout.pinned(listedApps).isNotEmpty()
     val searchingApps = query.isNotBlank()
     val underApps = when {
-        live.isEmpty() -> emptyList()
         searchingApps -> listedApps.filter { it.matches(query) }
         layout.appsOpen -> layout.pinned(listedApps)
         else -> emptyList()
     }
-    val appsSeveral = listedApps.mapNotNull { it.peer }.toSet().size > 1
+    val appsSeveral = com.sphinx.peel.engine.AppsListing.several(listedApps)
     @Composable
     fun pinnedRow(app: com.sphinx.peel.engine.WorkspaceApp) {
         val pinned = layout.isPinned(app.id)
-        PinnedAppRow(app, appsSeveral, pinned, onOpen = {
-            // As Apps does: a page when there is one, otherwise nothing.
-            com.sphinx.peel.engine.AppsOpenDecision.page(Stadeum.openings.opening(app))?.let(openPage)
-        }, onTogglePin = { changeLayout(layout.withPinned(app.id, !pinned)) })
+        // As Apps does: a workspace's page when there is one, otherwise nothing; a box's on its box.
+        PinnedAppRow(app, appsSeveral, pinned, onOpen = { openApp(app) }, onTogglePin = { changeLayout(layout.withPinned(app.id, !pinned)) })
     }
     // Pins show without opening Apps first: read when there are saved pins (or a search wants the apps) and Stadeum is live.
     LaunchedEffect(liveIds, layout.pinnedApps.isNotEmpty(), searchingApps) {
         if (live.isNotEmpty() && (layout.pinnedApps.isNotEmpty() || (searchingApps && Stadeum.apps.isEmpty()))) Stadeum.readApps()
+    }
+    // A box's pinned apps show once it answers (nothing of them is kept): read when one is pinned (or a search wants the apps) and a
+    // box is linked, apart from Hive's read, which it never waits on.
+    val boxPins = layout.pinnedApps.any(com.sphinx.peel.engine.WorkspaceApp::isBoxKey)
+    LaunchedEffect(boxUrls, boxPins, searchingApps) {
+        if (boxUrls.isNotEmpty() && (boxPins || (searchingApps && boxes.apps.isEmpty()))) boxes.readApps()
     }
 
     // No reactive query layer yet (no Room, no Flow-backed DB) to push a
