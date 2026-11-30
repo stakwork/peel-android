@@ -8,12 +8,14 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.sphinx.peel.engine.BoxException
 import com.sphinx.peel.engine.HiveException
 import com.sphinx.peel.engine.TalkHome
 import com.sphinx.peel.engine.TalkHistoryStore
 import com.sphinx.peel.engine.TalkHttp
 import com.sphinx.peel.engine.OkHttpTalk
 import com.sphinx.peel.engine.TalkRefusal
+import com.sphinx.peel.engine.TalkTicket
 import com.sphinx.peel.engine.TalkVoice
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -27,7 +29,9 @@ import kotlinx.coroutines.launch
 /// starting, or why it could not start (iOS `TalkStore`). Beside the group
 /// call held in `MainTabs`, not in it: a home names the room
 /// ([TalkHome.startCall]), with no call link, call server or chat. The call
-/// screen shows while there is a [home].
+/// screen shows while there is a [home]. A linked box's home starts through
+/// [startBox], as the box's member (docs/phases/60-box-talk.md); once in the
+/// room, the call is the same, and a box forgotten during it leaves it up.
 class TalkStore(context: Context, private val http: TalkHttp = OkHttpTalk()) {
     sealed class State {
         /// `POST /voice/calls` is on its way.
@@ -66,6 +70,8 @@ class TalkStore(context: Context, private val http: TalkHttp = OkHttpTalk()) {
     var preflight: suspend () -> String? = { null }
     /// The call started, changed, or ended: `CallController` keeps the service and its notification in step.
     var onChanged: () -> Unit = {}
+    /// Starts a box's home as the box's member: `CallController` sets `Boxes.calls.talk`. Until then a box's home does not start.
+    var startBox: suspend (TalkHome, TalkVoice?) -> TalkTicket = { home, _ -> throw BoxException("Peel is no longer linked to ${home.name}.") }
 
     /// Calling or in the room: a group call waits until this is hung up.
     val isOn: Boolean get() = home != null && state !is State.Failed
@@ -92,7 +98,7 @@ class TalkStore(context: Context, private val http: TalkHttp = OkHttpTalk()) {
                 return@launch
             }
             val next = try {
-                val ticket = target.startCall(asked, http)
+                val ticket = start(target, asked, http, startBox)
                 val session = TalkSession(appContext, ticket, target, askMicPermission)
                 session.onStatus = { onChanged() }
                 // Switched while calling: the room is told once it is
@@ -105,6 +111,10 @@ class TalkStore(context: Context, private val http: TalkHttp = OkHttpTalk()) {
                 Diagnostics.note(DiagnosticEvent.ErrorKind.refused)
                 State.Failed(e.message ?: appContext.str(R.string.misc_talk_could_not_start, target.name))
             } catch (e: HiveException) {
+                Diagnostics.note(DiagnosticEvent.ErrorKind.call)
+                State.Failed(e.message ?: appContext.str(R.string.misc_talk_could_not_start, target.name))
+            } catch (e: BoxException) {
+                // A box's own words: no longer linked, let go, its token refused, or an answer too large.
                 Diagnostics.note(DiagnosticEvent.ErrorKind.call)
                 State.Failed(e.message ?: appContext.str(R.string.misc_talk_could_not_start, target.name))
             } catch (e: IOException) {
@@ -147,6 +157,12 @@ class TalkStore(context: Context, private val http: TalkHttp = OkHttpTalk()) {
     }
 
     companion object {
+        /// How a call with [home] starts: an org's home with the person's token for it ([TalkHome.startCall]), a box's through [box]
+        /// (as its member, `Boxes.calls.talk`), never with a token of its own.
+        internal suspend fun start(
+            home: TalkHome, voice: TalkVoice?, http: TalkHttp, box: suspend (TalkHome, TalkVoice?) -> TalkTicket,
+        ): TalkTicket = if (home.isBox) box(home, voice) else home.startCall(voice, http)
+
         /// The save `hangUp` does for a call that reached the room (pulled out of `hangUp` unchanged, so it can be tested without a
         /// LiveKit room): an empty transcript is not saved; the write is off the main thread. Null when nothing was started.
         internal fun saveTranscript(

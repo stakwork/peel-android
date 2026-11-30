@@ -85,6 +85,45 @@ class TalkTest {
         assertNull(Stadeum.developmentHome)
     }
 
+    @Test
+    fun `a linked box's home is its address and short name, with no token, apart from every workspace`() {
+        val box = BoxFixture.box("https://strut.peel.stakwork.ai")
+        val made = TalkHome.of(box)
+        assertEquals("box:https://strut.peel.stakwork.ai", made.id)
+        assertEquals("peel", made.name)
+        assertEquals("https://strut.peel.stakwork.ai", made.url)
+        assertEquals("", made.token)
+        assertTrue(made.isBox)
+        assertFalse(box.token in made.toString())
+        // What its row says under its name: the host; a workspace's `@id`; the development home's address.
+        assertEquals("strut.peel.stakwork.ai", made.caption)
+        assertEquals("@w1", home.caption)
+        assertEquals("http://127.0.0.1:3000", TalkHome(TalkHome.DEVELOPMENT, "Dev", "http://127.0.0.1:3000", "t").caption)
+        assertFalse(home.isBox)
+        assertFalse(TalkHome(TalkHome.DEVELOPMENT, "Dev", "http://127.0.0.1:3000", "t").isBox)
+        // No workspace passes for a box.
+        assertNull(TalkHome.of(HivePeer("box:https://strut.peel.stakwork.ai", "https://strut.peel.stakwork.ai", "tok", "Acme")))
+    }
+
+    @Test
+    fun `a box's home never starts with a token of its own, only as the box's member`() = runBlocking {
+        val box = TalkHome.of(BoxFixture.box("https://strut.peel.stakwork.ai"))
+        val http = FakeTalkHttp(HiveResponse(200, reply()))
+        assertThrows(HiveException::class.java) { runBlocking { box.startCall(null, http, "k") } }
+        assertNull(http.url)
+
+        // A box's goes to the member's start; a workspace's to its strut with its token.
+        val asked = mutableListOf<String>()
+        val memberStart: suspend (TalkHome, TalkVoice?) -> TalkTicket = { h, v -> asked += "${h.id} ${v?.wire}"; ticket(reply()) }
+        com.sphinx.peel.ui.talk.TalkStore.start(box, TalkVoice.MALE, http, memberStart)
+        assertEquals(listOf("box:https://strut.peel.stakwork.ai am_michael"), asked)
+        assertNull(http.url)
+        com.sphinx.peel.ui.talk.TalkStore.start(home, null, http, memberStart)
+        assertEquals(1, asked.size)
+        assertEquals("https://acme.example.com/voice/calls", http.url)
+        assertEquals("person-token", http.bearer)
+    }
+
     // MARK: - startCall
 
     @Test
@@ -482,6 +521,40 @@ class TalkTest {
         val entry = """{"id":"x","title":"X","url":"/jobs/j/files/x"}"""
         assertNull(TalkArtifacts.decode(payload(entry), TalkHome.DEVELOPMENT).first().handle)
         assertNull(TalkArtifacts.decode(payload(entry), "../x").first().handle)
+    }
+
+    @Test
+    fun `a box's cards resolve on the box Peel called, never one the payload names`() {
+        val box = BoxFixture.box("https://strut.peel.stakwork.ai")
+        val home = TalkHome.of(box)
+        val text = payload(
+            """{"id":"b1","kind":"plan","title":"Plan","url":"/jobs/j1/files/plan.md","box":"https://strut.evil.example.com"},
+            {"id":"b2","kind":"app","title":"Board","app":{"name":"board","version":"v2"},"workspace":"acme"},
+            {"id":"b3","kind":"file","title":"Notes","peer":"beta","job":"j9","path":"n.md"},
+            {"id":"b4","kind":"pull_request","title":"Fix it","url":"https://github.com/acme/repo/pull/7"},
+            {"id":"b5","title":"Elsewhere","url":"/peers/acme/jobs/j1/files/x.md"}""",
+        )
+        val cards = TalkArtifacts.batch(text, home)!!.artifacts
+        // The route outside a box's own files and apps is no card.
+        assertEquals(listOf("b1", "b2", "b3", "b4"), cards.map { it.id })
+        assertTrue(cards.all { it.handle == null })
+        assertEquals(
+            listOf(
+                BoxTarget(box.url, AgentHandle.File("/jobs/j1/files/plan.md")),
+                BoxTarget(box.url, AgentHandle.App("board@v2")),
+                BoxTarget(box.url, AgentHandle.File("/peers/beta/jobs/j9/files/n.md")),
+                null,
+            ),
+            cards.map { it.box },
+        )
+        assertEquals("https://github.com/acme/repo/pull/7", cards[3].url)
+        // Each opens on the linked box at that address alone, as its member.
+        assertEquals(box, cards[0].box!!.on(listOf(BoxFixture.box("https://strut.evil.example.com"), box)))
+        assertNull(cards[0].box!!.on(listOf(BoxFixture.box("https://strut.evil.example.com"))))
+        // A workspace's call reads them as before, on its workspace.
+        val org = TalkArtifacts.batch(text, TalkHome("acme", "Acme", "https://acme.example.com", "t"))!!.artifacts
+        assertEquals(AgentHandle.file("/peers/acme/jobs/j1/files/plan.md"), org[0].handle)
+        assertTrue(org.all { it.box == null })
     }
 
     // MARK: - Cards under replies

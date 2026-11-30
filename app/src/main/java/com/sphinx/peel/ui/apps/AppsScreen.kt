@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sphinx.peel.engine.AppsOpenDecision
+import com.sphinx.peel.engine.Boxes
 import com.sphinx.peel.engine.HivePeer
 import com.sphinx.peel.engine.OpenedApp
 import com.sphinx.peel.engine.PublicAppLink
@@ -84,6 +85,8 @@ import com.sphinx.peel.ui.toast.ToastType
 /// here (`Storage.openedApps`, an employer's Tasks page too, last opened first; `AppsListing`), so a worker opens a Stadeum's worker
 /// app again with one tap (docs/phases/41-worker-onboarding.md); long-press removes one, and Disconnect in You › Connected apps
 /// removes an origin's. An opened app's source is its host. [onBack] null: in the tab, with no Back.
+/// Each linked box that takes a Talk call has its Talk row after the workspaces' (docs/phases/60-box-talk.md): its short name, its
+/// host under it, read as its member (`Boxes.calls`) when Apps shows, when a box is linked, and on a pull.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Unit, onOpenPublic: (PublicAppLink) -> Unit, modifier: Modifier = Modifier) {
@@ -110,6 +113,9 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
 
     // Read again on opening, and when the workspaces (or Refresh) change.
     LaunchedEffect(live.map { it.id }, refresh) { Stadeum.readApps() }
+    // Whether each linked box takes a Talk call: unless read in the last minute, and again on a pull.
+    val boxUrls = Boxes.model.links.map { it.url }
+    LaunchedEffect(boxUrls, refresh) { if (boxUrls.isNotEmpty()) Boxes.calls.read(ifOlderThanMs = if (refresh == 0) 60_000 else 0) }
 
     if (onBack != null) BackHandler(onBack = onBack)
     // Conversations: a screen over the list (iOS pushes `TalkHistoryScreen`); Back returns to the list.
@@ -128,7 +134,7 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
     val shown = rows.mapNotNull { (it as? AppsListing.Row.Workspace)?.app }
     val openedShown = rows.mapNotNull { (it as? AppsListing.Row.Opened)?.app }
     // Not while searching: the search is of the apps.
-    val homes = if (query.isEmpty()) Stadeum.talkHomes else emptyList()
+    val homes = if (query.isEmpty()) Stadeum.talkHomes + Boxes.calls.talkHomes else emptyList()
 
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -283,7 +289,7 @@ internal fun TalkRow(home: TalkHome, onClick: () -> Unit, onHistory: () -> Unit)
         Icon(Icons.Filled.GraphicEq, null, Modifier.size(26.dp), tint = Theme.colors.secondaryText)
         Column(Modifier.weight(1f)) {
             Text(home.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = Theme.colors.text)
-            Text(if (home.id == TalkHome.DEVELOPMENT) home.url else "@${home.id}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText)
+            Text(home.caption, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText)
         }
         Icon(Icons.Filled.Mic, stringResource(R.string.misc_apps_talk_on, home.name), tint = Theme.colors.accent)
     }

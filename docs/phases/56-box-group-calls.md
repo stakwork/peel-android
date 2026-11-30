@@ -28,7 +28,8 @@ ticket request names only the room, the name and the photo.
 **The box's routes (`engine/BoxCalls.kt`, `BoxCallsClient`)**, over `BoxHttp` with the person token Peel holds for the box:
 
 - `status()`: `GET /voice/calls` → `BoxCallStatus { group, livekit }`. `404` (a strut before #881) and `503` (no voice service) are
-  `NONE`: not offered.
+  `NONE`: not offered. Since phase 60 so is `405` (a voice service from before group calls), and any 200 also says the box takes a
+  Talk call (`BoxCallStatus.talk`, [60-box-talk.md](60-box-talk.md)).
 - `join(room, key, record)`: `POST /voice/calls { mode: "group", room, key, record? }` (`record` only when true) → Jamie's identity.
   `409` "Jamie from <box> is already in this call."; `503` "Jamie from <box> can't join a call right now: <its words>."; others in
   strut's words. An answer without `encrypted: true` is refused ("can't join an encrypted call yet: its voice service needs an

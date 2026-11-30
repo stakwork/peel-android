@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -120,6 +121,146 @@ class BoxCallsTest {
         old.status = 500
         calls.read()
         assertTrue(calls.offered(callServer).isEmpty())
+    }
+
+
+    // Talk to Jamie on a box (docs/phases/60-box-talk.md)
+
+    @Test fun `a box takes a Talk call on any 200, whatever group says, and none on 404, 405 or 503`(): Unit = runBlocking {
+        assertTrue(BoxCallStatus.parse("""{"group":false,"livekit":"wss://livekit.sphinx.chat"}""")!!.talk)
+        assertFalse(BoxCallStatus.NONE.talk)
+        for (status in listOf(404, 405, 503)) {
+            // A voice service from before group calls has no `GET /calls` (405): no Talk, and nothing thrown.
+            assertEquals(BoxCallStatus.NONE, BoxCallsClient(a, VoiceStrut(a).apply { this.status = status }.http).status())
+        }
+        val other = VoiceStrut(a).apply { status = 500 }
+        assertThrows(BoxException::class.java) { runBlocking { BoxCallsClient(a, other.http).status() } }
+    }
+
+    @Test fun `each box that talks is a Talk row in link order, named by its short name with its host under it`() = runBlocking {
+        val strutA = VoiceStrut(a, group = false)
+        val strutB = VoiceStrut(b).apply { status = 405 }
+        val c = BoxFixture.box("https://strut.sea.example.com")
+        val strutC = VoiceStrut(c, livekit = "wss://livekit.sea.example.com")
+        val calls = boxCalls(a to strutA, b to strutB, c to strutC)
+        // Not read yet: no row.
+        assertTrue(calls.talkHomes.isEmpty())
+
+        calls.read()
+        val homes = calls.talkHomes
+        assertEquals(listOf("box:${a.url}", "box:${c.url}"), homes.map { it.id })
+        assertEquals(listOf("alpha", "sea"), homes.map { it.name })
+        assertEquals(listOf("strut.alpha.example.com", "strut.sea.example.com"), homes.map { it.caption })
+        assertTrue(homes.all { it.isBox && it.token.isEmpty() })
+        // Talk is not a group call: a box on its own LiveKit talks, and is still not offered for a group call.
+        assertTrue(calls.offered(callServer).isEmpty())
+    }
+
+    @Test fun `a read that fails keeps the row, and a box with no voice service loses it`() = runBlocking {
+        val strut = VoiceStrut(a)
+        val calls = boxCalls(a to strut)
+        calls.read()
+        assertEquals(1, calls.talkHomes.size)
+
+        strut.status = 500
+        calls.read()
+        assertEquals(1, calls.talkHomes.size)
+
+        strut.status = 503
+        calls.read()
+        assertTrue(calls.talkHomes.isEmpty())
+    }
+
+    @Test fun `a box forgotten loses its row at once`() = runBlocking {
+        val strutA = VoiceStrut(a)
+        val strutB = VoiceStrut(b)
+        val model = boxModel(a to strutA, b to strutB)
+        val calls = boxCalls(model, a to strutA, b to strutB)
+        calls.read()
+        assertEquals(2, calls.talkHomes.size)
+
+        model.forget(a)
+        assertEquals(listOf("box:${b.url}"), calls.talkHomes.map { it.id })
+    }
+
+    @Test fun `a box's Talk call is posted to its address with the member's token and an org's very body`() = runBlocking {
+        val strut = VoiceStrut(a)
+        val calls = boxCalls(a to strut)
+        val ticket = calls.talk(TalkHome.of(a), TalkVoice.MALE)
+
+        val (bearer, json) = strut.talks.single().split(" ", limit = 2)
+        assertEquals(a.token, bearer)
+        val sent = JSONObject(json)
+        assertEquals(setOf("key", "voice", "artifacts"), sent.keys().asSequence().toSet())
+        assertEquals(TalkHome.callBody(ticket.key, TalkVoice.MALE), json)
+        assertEquals(32, Base64.getDecoder().decode(sent.getString("key")).size)
+        assertEquals("POST https://strut.alpha.example.com/voice/calls", strut.http.calls.last().let { "${it.method} ${it.url}" })
+        // The token is a header, never in the address.
+        assertFalse(strut.http.calls.any { a.token in it.url })
+        assertEquals("wss://livekit.sphinx.chat", ticket.url)
+        assertEquals("talk-1", ticket.room)
+        assertEquals(TalkVoice.FEMALE, ticket.voice)
+    }
+
+    @Test fun `a refused token is renewed once and the call posted again with the new token and a fresh key`() = runBlocking {
+        val strut = VoiceStrut(a, token = "strut-person.elsewhere")
+        val calls = boxCalls(a to strut)
+        val ticket = calls.talk(TalkHome.of(a), null)
+
+        assertEquals(2, strut.talks.size)
+        val (first, firstBody) = strut.talks[0].split(" ", limit = 2)
+        val (second, secondBody) = strut.talks[1].split(" ", limit = 2)
+        assertEquals(a.token, first)
+        assertEquals("strut-person.renewed", second)
+        assertNotEquals(JSONObject(firstBody).getString("key"), JSONObject(secondBody).getString("key"))
+        assertEquals(JSONObject(secondBody).getString("key"), ticket.key)
+
+        // Refused again after the renewal: said, and not renewed a second time.
+        val stuck = VoiceStrut(b, token = "strut-person.elsewhere").apply { talk = 401 to """{"error":"unauthorized"}""" }
+        val refusing = boxCalls(b to stuck)
+        assertThrows(BoxTokenRefused::class.java) { runBlocking { refusing.talk(TalkHome.of(b), null) } }
+        assertEquals(1, stuck.http.calls.count { it.url.endsWith("/people/token") })
+    }
+
+    @Test fun `a box let go, or not linked, is never posted to`() = runBlocking {
+        val strut = VoiceStrut(a, token = "strut-person.elsewhere").apply { unlinked = true }
+        val model = boxModel(a to strut)
+        val calls = boxCalls(model, a to strut)
+        val e = assertThrows(BoxException::class.java) { runBlocking { calls.talk(TalkHome.of(a), null) } }
+        assertEquals(BoxesModel.unlinked(a), e.message)
+        assertEquals(BoxesModel.unlinked(a), model.notice)
+        assertTrue(model.links.isEmpty())
+        // The one post the refused token made, and none after the box was let go.
+        assertEquals(1, strut.talks.size)
+        assertThrows(BoxException::class.java) { runBlocking { calls.talk(TalkHome.of(a), null) } }
+        assertEquals(1, strut.talks.size)
+
+        // Another box, never linked here, nor a workspace's home, is asked.
+        val other = VoiceStrut(b)
+        val linked = boxCalls(a to VoiceStrut(a))
+        assertThrows(BoxException::class.java) { runBlocking { linked.talk(TalkHome.of(b), null) } }
+        assertThrows(BoxException::class.java) { runBlocking { linked.talk(TalkHome("w1", "Acme", a.url, "t"), null) } }
+        assertTrue(other.talks.isEmpty())
+    }
+
+    @Test fun `a box's answer has the checks an org's has, and its refusals are in its words`() {
+        val strut = VoiceStrut(a)
+        val calls = boxCalls(a to strut)
+        fun refused(status: Int, body: String) = assertThrows(Exception::class.java) {
+            runBlocking { strut.talk = status to body; calls.talk(TalkHome.of(a), null) }
+        }
+        assertEquals("Jamie can't take calls on alpha right now: no voice.", refused(503, """{"error":"no voice"}""").message)
+        assertTrue(refused(503, "") is TalkRefusal)
+        // Never in the clear.
+        val clear = JSONObject().put("url", "wss://livekit.sphinx.chat").put("room", "talk-1").put("token", VoiceStrut.jwt("talk-1", "me-1"))
+            .put("identity", "me-1").put("agent", "agent-1")
+        assertEquals("alpha can't make an encrypted call yet: its voice service needs an update.", refused(200, clear.toString()).message)
+        // A media server off this device in the clear, or a token for another room.
+        assertTrue(refused(200, clear.put("encrypted", true).put("url", "ws://livekit.example.com").toString()) is HiveException)
+        assertEquals(
+            "alpha's call token is not for the room it named.",
+            refused(200, clear.put("url", "wss://livekit.sphinx.chat").put("token", VoiceStrut.jwt("talk-2", "me-1")).toString()).message,
+        )
     }
 
     // Bringing Jamie in
@@ -251,6 +392,10 @@ class VoiceStrut(
     var status: Int = 200
     /// `POST /voice/calls`'s answer, when set; else Jamie joins.
     var join: Pair<Int, String>? = null
+    /// A Talk call's answer (`POST /voice/calls` with no `mode`), when set; else the room for it, encrypted with the key it came with.
+    var talk: Pair<Int, String>? = null
+    /// Whether the member removed the link here: a renewal is `403 not_linked`.
+    var unlinked = false
     /// The room this box's Jamie is in: a ticket for any other is a 404.
     var inRoom: String? = null
     var ticketStatus: Int = 200
@@ -258,15 +403,28 @@ class VoiceStrut(
     val seen = mutableListOf<String>()
     val joins = mutableListOf<String>()
     val tickets = mutableListOf<String>()
+    /// Each Talk call's body, as "<bearer> <body>", every one posted (a refused token's too).
+    val talks = mutableListOf<String>()
 
     val http = FakeBox { method, url, json, bearer ->
         val path = url.removePrefix(box.url)
         when {
             path == "/people/challenge" ->
                 BoxResponse(200, """{"challenge":"${BoxFixture.challenge(box.host, actor = null, name = null, exp = BoxFixture.LATER)}","exp":1}""")
-            path == "/people/token" -> {
+            path == "/people/token" -> if (unlinked) BoxResponse(403, """{"error":"not_linked: gone"}""") else {
                 token = "strut-person.renewed"
                 BoxResponse(200, BoxFixture.answer(token = token, exp = BoxFixture.LATER))
+            }
+            path == "/voice/calls" && method == "POST" && !JSONObject(json!!).has("mode") -> {
+                talks += "$bearer $json"
+                when {
+                    bearer != token -> BoxResponse(401, """{"error":"unauthorized"}""")
+                    else -> talk?.let { (status, body) -> BoxResponse(status, body) } ?: BoxResponse(
+                        200,
+                        JSONObject().put("url", livekit).put("room", "talk-1").put("token", jwt("talk-1", "me-1")).put("identity", "me-1")
+                            .put("agent", "agent-1").put("voice", "af_heart").put("encrypted", true).toString(),
+                    )
+                }
             }
             bearer != token -> BoxResponse(401, """{"error":"unauthorized"}""")
             path == "/voice/calls" && method == "GET" -> {
@@ -309,7 +467,21 @@ class VoiceStrut(
 }
 
 /// [BoxCalls] over the linked [boxes], each answered by its [VoiceStrut].
-fun boxCalls(vararg boxes: Pair<BoxLink, VoiceStrut>): BoxCalls {
+fun boxCalls(vararg boxes: Pair<BoxLink, VoiceStrut>): BoxCalls = boxCalls(boxModel(*boxes), *boxes)
+
+/// [BoxCalls] over [model], whose boxes are each answered by its [VoiceStrut].
+fun boxCalls(model: BoxesModel, vararg boxes: Pair<BoxLink, VoiceStrut>): BoxCalls {
+    val by = boxes.associate { (box, strut) -> box.url to strut }
+    return BoxCalls(
+        model,
+        clientFor = { box -> BoxCallsClient(box, by.getValue(box.url).http) },
+        dispatcher = Dispatchers.Unconfined,
+        nowMs = { BoxFixture.NOW_MS },
+    )
+}
+
+/// The account linked to [boxes], each answered by its [VoiceStrut].
+fun boxModel(vararg boxes: Pair<BoxLink, VoiceStrut>): BoxesModel {
     val by = boxes.associate { (box, strut) -> box.url to strut }
     val model = BoxesModel(
         clientFor = { url -> BoxClient(url, by.getValue(url).http) },
@@ -320,10 +492,5 @@ fun boxCalls(vararg boxes: Pair<BoxLink, VoiceStrut>): BoxCalls {
     val store = MemoryBoxStore()
     BoxLink.write(boxes.map { it.first }, store)
     model.open(store)
-    return BoxCalls(
-        model,
-        clientFor = { box -> BoxCallsClient(box, by.getValue(box.url).http) },
-        dispatcher = Dispatchers.Unconfined,
-        nowMs = { BoxFixture.NOW_MS },
-    )
+    return model
 }
