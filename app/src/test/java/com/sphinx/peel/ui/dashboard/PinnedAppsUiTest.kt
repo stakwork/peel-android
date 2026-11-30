@@ -60,6 +60,24 @@ class PinnedAppsUiTest {
         assertEquals(1, opened)
     }
 
+    /// A box's app pinned beside a workspace's reads its box's short name, no `@` and never "box" (docs/phases/59-box-apps.md); its
+    /// pin is its own key, kept in the layout as a workspace's is.
+    @Test fun `a box's app shows the box's short name and pins by its own key`() {
+        val canvas = WorkspaceApp(null, "canvas", "Infinite Canvas", box = "https://peel.stakwork.ai")
+        var layout by mutableStateOf(SidebarLayout())
+        rule.setContent {
+            PeelTheme {
+                PinnedAppRow(canvas, showsSource = true, pinned = layout.isPinned(canvas.id), onOpen = {}, onTogglePin = {
+                    layout = layout.withPinned(canvas.id, !layout.isPinned(canvas.id))
+                })
+            }
+        }
+        rule.onNodeWithText("Infinite Canvas · peel").performTouchInput { longClick() }
+        rule.onNodeWithText("Pin to Chats").performClick()
+        assertEquals(listOf("box:https://peel.stakwork.ai#canvas"), layout.pinnedApps)
+        assertEquals(layout, SidebarLayout.decode(SidebarLayout.encode(layout, null)))
+    }
+
     @Test fun `an app found by a search that is not pinned offers Pin to Chats`() {
         rule.setContent { PeelTheme { PinnedAppRow(board, showsSource = false, pinned = false, onOpen = {}, onTogglePin = {}) } }
         rule.onNodeWithText("Board").performTouchInput { longClick() }
