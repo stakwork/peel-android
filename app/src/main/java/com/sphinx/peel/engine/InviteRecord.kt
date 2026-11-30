@@ -54,6 +54,9 @@ data class InviteRecord(
         }
     }
 
+    /// The invite as it is shared (QR code, copy, send): Peel's own `peel://join?…`. [link] stays the core's form, as stored.
+    val shareLink: String get() = InviteLink.toPeelLink(link)
+
     /// Still waiting to be used: listed as open, and may be cancelled.
     val isPending: Boolean get() = status in PENDING_STATUSES
 
