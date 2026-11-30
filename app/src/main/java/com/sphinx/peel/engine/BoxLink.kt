@@ -330,6 +330,21 @@ class BoxClient(val box: String, private val http: BoxHttp = OkHttpBox()) {
         return true
     }
 
+    /// The apps the box lists to [link]'s member (`GET /apps` with the token, the answer at most [APPS_LIMIT]): every one but the
+    /// libraries, pinned as a tab or not ([WorkspaceApp.boxListing]; docs/phases/59-box-apps.md). A 401 is the token refused
+    /// ([BoxTokenRefused], which [BoxesModel.asMember] renews once); any other refusal is an [AppsReadException] with its status
+    /// (a 403 or 404 lists none for the box).
+    suspend fun apps(link: BoxLink): List<WorkspaceApp> {
+        val r = http.call("GET", "$box/apps", null, link.token, APPS_LIMIT, 20)
+        if (r.status == 401) throw BoxTokenRefused(name)
+        if (r.status != 200) throw AppsReadException(r.status)
+        return try {
+            WorkspaceApp.boxListing(r.body, box)
+        } catch (_: org.json.JSONException) {
+            throw BoxException("$name's list of apps could not be read.")
+        }
+    }
+
     private suspend fun request(method: String, path: String, json: String?): BoxResponse =
         http.call(method, "$box/$path", json, null, LIMIT, 30)
 

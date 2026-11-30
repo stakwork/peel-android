@@ -14,7 +14,9 @@ import org.json.JSONObject
 /// are carried through untouched, so a database shared with the Swift apps loses nothing.
 /// Device-local, as in PeelCore (it is not in the preferences file).
 ///
-/// `pinnedApps` are the apps pinned under the Apps row, by key (`WorkspaceApp.id`, `@<workspace>/<name>`), in the order pinned;
+/// `pinnedApps` are the apps pinned under the Apps row, by key (`WorkspaceApp.id`: `@<workspace>/<name>`, or a linked box's
+/// `box:<box url>#<name>`, docs/phases/59-box-apps.md), in the order pinned. A key stays after its workspace disconnects or its box is
+/// forgotten, so the app shows again once it is listed again;
 /// `appsOpen` is the fold over them (docs/phases/36-apps-cosmetics.md, "Pinned apps").
 data class SidebarLayout(
     val combinedView: Boolean = false,
