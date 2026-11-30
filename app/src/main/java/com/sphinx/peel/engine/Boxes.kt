@@ -222,6 +222,14 @@ class BoxesModel(
         }
     }
 
+    /// [target] alone on its box's own strut UI as the member (a box's deliverable in a tribe; strut's plans/tribe-cards-from-a-box.md
+    /// §3), titled [title]: through [page], so its token is checked first and renewed once on a 401. Only on a box this account is
+    /// linked to at exactly the target's address ([BoxTarget.on]); null for any other, or with why in [problem] (or [notice]).
+    suspend fun page(target: BoxTarget, title: String?): OrgPageRequest? {
+        val box = target.on(links) ?: return null
+        return page(box)?.alone(target.query, target.value, title)
+    }
+
     /// Whether [page] is a box's this account is linked to: it stays open while the box does.
     fun shows(page: OrgPageRequest): Boolean = links.any { it.peer == page.peer }
 

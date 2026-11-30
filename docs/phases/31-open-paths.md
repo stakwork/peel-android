@@ -16,6 +16,7 @@ iOS read from `main` (1778b01, #551 merged): `OrgPage.swift`, `Stadeum.swift` (`
   `appNameAndVersion`, `onOrg`), `AgentArtifact` (`parse`: `title` required, `id` else title, text cut at 200, https link with a host and no userinfo, `path` else `app`
   handle; `strutEntry` resolves `app`/`peer`+`job`+`via`/`url`/document-link against a workspace; `asksBeforeOpening`, `tribeAppQuestion`),
   `AgentMessages` (`artifacts(body)` = `metadata.peel.artifacts` of a talk message (no `op`), ≤ 20, metadata ≤ 64 KB; `strutArtifacts(body)` = `metadata.strut`).
+  A box's Jamie's post (`metadata.strut.box`, no `workspace`) is read into `AgentArtifact.box` targets instead: phase 58 (docs/phases/58-box-tribe-cards.md).
 - **`engine/OrgPage.kt`**: `OrgPage.hiveApp(url, hive)` (https on Hive's host, no port or userinfo, exactly `/w/<slug>/apps/<name>`, case-insensitive scheme/host, query/fragment
   ignored); `percentDecode` (Swift `removingPercentEncoding`; `StrutAppLink.decoded` now builds on it); `OrgPageRequest.opening(app, live)` goes through `Openings`.
 - **`engine/Openings.kt`**: `Opening` (`Page`/`ConnectFirst`/`NotPaired(peer)`/`OnMac`), `LinkTap` (`Open`/`ConnectFirst(slug)`/`NotOurs`), `Openings(live, connected)` with `opening(page|handle|app)`,

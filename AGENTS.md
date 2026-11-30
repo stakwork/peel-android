@@ -96,6 +96,8 @@ sections for code that isn't written yet.
   - `engine/AgentArtifact.kt` (`AgentHandle`, `AgentArtifact`, `AgentMessages`), `Openings.kt` (`Opening`, `LinkTap`, `AppLinkHandler`) — the ways things open in the page host
     (`docs/phases/31-open-paths.md`): a Hive link tapped in any message (`ui/apps/PageOpening.kt` `LocalLinkOpener`, provided at `MainTabs`, which also holds the one org page), the agent's
     DM and a tribe's deliverable lines (`ui/apps/AgentArtifactLines.kt`), Talk cards.
+  - `BoxTarget` and `AgentArtifact.boxEntry` (in `engine/AgentArtifact.kt`), `BoxesModel.page(target, title)`, `OrgPageRequest.alone` — a box's Jamie's deliverables in a tribe
+    (`docs/phases/58-box-tribe-cards.md`, strut's tribe-cards-from-a-box.md item 4): `metadata.strut.box` read where there is no `workspace`, opened only on the box linked at exactly that address.
   - `engine/WalletModel.kt` (`WalletConnection`, `WalletMethod`, `WalletRenewal`, `KeysendRecord`, `WalletRecord`, `WalletBudget`) and `Storage` v14 (`wallet_connection`, `keysend`, `invoice.connection/app/preimage`,
     `Storage.Commit.walletBudget`, `walletRecords`, `keepPreimage`) — the app wallet's storage and budget ledger (`docs/phases/32-wallet-storage.md`).
   - `engine/WalletProtocol.kt` (`checkParams`, `resultProblems`, `notificationProblems`, `connectionRequestProblems`, `WalletRefusal`), `AppPayments.kt` (`AppPayments`, `PaymentRunner`, `AppWallet`, `EngineWallet`) and

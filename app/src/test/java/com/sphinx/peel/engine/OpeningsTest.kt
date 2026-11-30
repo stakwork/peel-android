@@ -210,6 +210,23 @@ class OpeningsTest {
         assertEquals(com.sphinx.peel.ui.apps.ArtifactOpening.Action.Link("https://example.com/p"), action(artifact(url = "https://example.com/p")))
     }
 
+    /// A box's deliverable (strut's plans/tribe-cards-from-a-box.md §3): on a box this account is linked to, its short name and a tap
+    /// that opens it there; on any other, its title and "<host> isn't linked here", and no tap.
+    @Test fun `a box's line opens on the box linked here, else says it isn't linked`() {
+        val linked = listOf(BoxFixture.box("https://strut.peel.stakwork.ai"))
+        val plan = AgentArtifact("p", "Plan", box = BoxTarget("https://strut.peel.stakwork.ai/", AgentHandle.File("/jobs/j7/files/plan.md")))
+        val elsewhere = plan.copy(box = BoxTarget("https://strut.other.example", AgentHandle.File("/jobs/j7/files/plan.md")))
+        fun where(a: AgentArtifact, links: List<BoxLink> = linked) = com.sphinx.peel.ui.apps.ArtifactOpening.whereTo(a, links) { openings().opening(it) }
+        fun action(a: AgentArtifact, links: List<BoxLink> = linked) =
+            com.sphinx.peel.ui.apps.ArtifactOpening.action(a, links) { handle, title -> openings().opening(handle, title) }
+        assertEquals("peel", where(plan))
+        assertEquals(com.sphinx.peel.ui.apps.ArtifactOpening.Action.Box(plan.box!!, "Plan"), action(plan))
+        assertEquals("strut.other.example isn't linked here", where(elsewhere))
+        assertNull(action(elsewhere))
+        assertEquals("strut.peel.stakwork.ai isn't linked here", where(plan, links = emptyList()))
+        assertNull(action(plan, links = emptyList()))
+    }
+
     // MARK: A link to another app in the page, Back returning
 
     private val strut = OrgPageRequest("https://acme.sphinx.chat:3355/lab/?app=x&solo=1", "tok", "acme", "Acme", "Board")

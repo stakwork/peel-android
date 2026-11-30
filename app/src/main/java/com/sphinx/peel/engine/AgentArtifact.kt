@@ -91,9 +91,42 @@ sealed class AgentHandle {
     }
 }
 
+/// A deliverable on a Stadeum box (a box's Jamie in a tribe, `metadata.strut.box`; strut's plans/tribe-cards-from-a-box.md §2–3): the
+/// box's address as the post names it, and what that box's own strut UI shows alone, as a handle on that strut: a file
+/// (`/jobs/…`, `/artifacts/…`, or a peer's behind `/peers/<peer>[/peers/<via>]`) or an app (`<name>[@vN]`, never `@<id>/`). Anyone in
+/// a tribe could have written it: it opens only on a box this account is linked to at exactly that address ([on]), with that box's
+/// own token, never by itself.
+data class BoxTarget(val box: String, val handle: AgentHandle) {
+    /// What strut's UI calls it: `artifact` or `app`.
+    val query: String get() = if (handle is AgentHandle.App) "app" else "artifact"
+
+    /// Its value there: the file's path or the app.
+    val value: String
+        get() = when (handle) {
+            is AgentHandle.File -> handle.path
+            is AgentHandle.App -> handle.app
+        }
+
+    /// The box's host as the post names it, for a reader not linked to it.
+    val host: String get() = Seller.host(box) ?: box
+
+    /// The box it opens on: the one of [links] (the account's linked boxes) at exactly [box]'s address, trailing `/` aside. Null for
+    /// any other: a box this account isn't linked to, or a forged address, gets no token.
+    fun on(links: List<BoxLink>): BoxLink? = links.firstOrNull { it.url.trimEnd('/') == box.trimEnd('/') }
+
+    companion object {
+        /// The longest box address read.
+        const val LONGEST_ADDRESS = 512
+
+        /// A post's `box`, if it is an address with a host: the post is read as a box's only then.
+        fun address(value: Any?): String? =
+            (value as? String)?.takeIf { it.length <= LONGEST_ADDRESS && Seller.host(it) != null }
+    }
+}
+
 /// Something an agent's message points to, as strut's reply shape gives it (`{ id, title, kind?, label?, summary?, url? }`) and the
 /// bridge adds to (`path` or `app`, stakwork/sphinx#391): shown by its title; opened by an https link, or on an org's own strut by
-/// its handle.
+/// its handle, or on a Stadeum box by its [box] target.
 data class AgentArtifact(
     val id: String,
     val title: String,
@@ -105,14 +138,18 @@ data class AgentArtifact(
     val url: String? = null,
     /// Where an org's own strut shows it, if the bridge named a place strut would take; anything else is dropped.
     val handle: AgentHandle? = null,
+    /// Where a Stadeum box's own strut shows it (a box's Jamie's post): then [handle] is null.
+    val box: BoxTarget? = null,
 ) {
     /// Whether opening it asks first: an app sent in a tribe, where anyone could have sent it, and which runs with the reader's own
-    /// access to its workspace (docs/hive-tribes.md, "Deliverables").
-    fun asksBeforeOpening(inTribe: Boolean): Boolean = inTribe && handle is AgentHandle.App
+    /// access to its workspace or box (docs/hive-tribes.md, "Deliverables").
+    fun asksBeforeOpening(inTribe: Boolean): Boolean = inTribe && (handle ?: box?.handle) is AgentHandle.App
 
-    /// What that asks: the app and version the link really opens (its title is the sender's words), and the workspace as the person reads it.
+    /// What that asks: the app and version the link really opens (its title is the sender's words), and the workspace or box as the
+    /// person reads it.
     fun tribeAppQuestion(workspace: String): String {
-        val app = handle?.appNameAndVersion?.let { (name, version) -> "\u201c$name\u201d" + (version?.let { " $it" } ?: "") } ?: "this app"
+        val app = (handle ?: box?.handle)?.appNameAndVersion
+            ?.let { (name, version) -> "\u201c$name\u201d" + (version?.let { " $it" } ?: "") } ?: "this app"
         return "Open the app $app from $workspace? Anyone in the tribe could have sent this link."
     }
 
@@ -178,6 +215,40 @@ data class AgentArtifact(
             return null
         }
 
+        /// One of strut's entries on a box's post (`metadata.strut.box`, strut's plans/tribe-cards-from-a-box.md §3): a [BoxTarget] on
+        /// [box], or its https link. Null for an entry with no title, or with neither: no card.
+        fun boxEntry(value: Any?, box: String): AgentArtifact? {
+            val fields = value as? JSONObject ?: return null
+            val read = parse(value) ?: return null
+            val target = boxHandle(fields)?.let { BoxTarget(box, it) }
+            if (target == null && read.url == null) return null
+            return read.copy(handle = null, box = target)
+        }
+
+        /// What a box's own strut UI shows of the entry, and only these: an app by name (and version), or by its document link
+        /// (`?app=`); a strut-relative url under `/jobs/` or `/artifacts/`; a peer's file by its peer, `via` and job (`?artifact=`).
+        /// Null for anything else: a peer's app, a name with `@`, any other route, `//`, `..`, an absolute value.
+        private fun boxHandle(fields: JSONObject): AgentHandle? {
+            fun text(key: String) = (fields.opt(key) as? String)?.takeIf { it.isNotEmpty() }
+            (fields.opt("app") as? JSONObject)?.let { app ->
+                if (text("peer") != null) return null
+                val name = (app.opt("name") as? String)?.takeIf(AgentHandle::isAppName) ?: return null
+                val pinned = (app.opt("version") as? String)?.takeIf { it.isNotEmpty() }?.let { "@$it" } ?: ""
+                return AgentHandle.app(name + pinned)
+            }
+            text("peer")?.let { peer ->
+                val job = text("job") ?: return null
+                val path = text("path") ?: return null
+                val hops = listOf(peer) + listOfNotNull(text("via"))
+                if (!hops.all(AgentHandle::isPeerId)) return null
+                val file = path.split("/").filter { it.isNotEmpty() }.joinToString("/") { encodeComponent(it) }
+                return AgentHandle.file(hops.joinToString("") { "/peers/$it" } + "/jobs/${encodeComponent(job)}/files/" + file)
+            }
+            val url = text("url") ?: return null
+            appOfDocument(url)?.let { app -> return app.takeIf { AgentHandle.isAppName(it.substringBefore('@')) }?.let(AgentHandle::app) }
+            return if (url.startsWith("/jobs/") || url.startsWith("/artifacts/")) AgentHandle.file(url) else null
+        }
+
         private val DOCUMENT = Regex("^/apps/(.+?)(?:/(v\\d{1,6}))?/files/dist/index\\.html$")
 
         /// An app's document link (`/apps/<name>/<vN>/files/dist/index.html`, strut's `appDocumentUrl`) as the app, `name[@vN]`, as Hive
@@ -229,19 +300,25 @@ object AgentMessages {
         return (0 until minOf(entries.length(), AgentArtifact.MOST)).mapNotNull { AgentArtifact.parse(entries.opt(it)) }
     }
 
-    /// What a message points to from strut's own entries in its metadata, `metadata.strut` (`{ workspace, artifacts }`): Jamie's replies
-    /// in a tribe carry them (docs/hive-tribes.md), each resolved against that workspace. Whoever sent the message wrote them, and in a
-    /// tribe that is anyone: an entry opens only against the reader's own pairing with that workspace, never by itself.
+    /// What a message points to from strut's own entries in its metadata, `metadata.strut` (`{ workspace | box, artifacts }`): Jamie's
+    /// replies in a tribe carry them (docs/hive-tribes.md), each resolved against that workspace (Hive's Jamie) or on that box (a
+    /// Stadeum box's Jamie). Whoever sent the message wrote them, and in a tribe that is anyone: an entry opens only against the
+    /// reader's own pairing with that workspace, or link to that box, never by itself.
     fun strutArtifacts(body: String?): List<AgentArtifact> {
         if (body == null || !(body.contains("strut") || body.contains("\\u"))) return emptyList()
         return strutEntries(metadata(body)?.opt("strut"))
     }
 
-    /// strut's entries in `strut` (`{workspace, artifacts}`), each resolved against its workspace (iOS `CallChatWire.artifacts`).
+    /// strut's entries in `strut` (iOS `CallChatWire.artifacts`): with a `workspace` (`{workspace, artifacts}`), each resolved against
+    /// it; with none, `{box, artifacts}`, each a target on that box or its https link, the rest dropped ([AgentArtifact.boxEntry]).
     fun strutEntries(strut: Any?): List<AgentArtifact> {
         val fields = strut as? JSONObject ?: return emptyList()
-        val workspace = fields.opt("workspace") as? String ?: return emptyList()
         val entries = fields.opt("artifacts") as? JSONArray ?: return emptyList()
-        return (0 until minOf(entries.length(), AgentArtifact.MOST)).mapNotNull { AgentArtifact.strutEntry(entries.opt(it), workspace) }
+        val workspace = if (fields.has("workspace")) fields.opt("workspace") as? String ?: return emptyList() else null
+        val box = if (workspace == null) BoxTarget.address(fields.opt("box")) ?: return emptyList() else null
+        return (0 until minOf(entries.length(), AgentArtifact.MOST)).mapNotNull { i ->
+            val entry = entries.opt(i)
+            workspace?.let { AgentArtifact.strutEntry(entry, it) } ?: box?.let { AgentArtifact.boxEntry(entry, it) }
+        }
     }
 }
