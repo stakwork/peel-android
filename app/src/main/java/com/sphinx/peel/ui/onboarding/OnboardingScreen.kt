@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -29,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import com.sphinx.peel.R
 import com.sphinx.peel.ui.ErrorText
 import androidx.compose.ui.text.style.TextAlign
@@ -106,6 +109,9 @@ fun OnboardingScreen(
     var problem by remember { mutableStateOf<String?>(null) }
     var inviteText by remember { mutableStateOf("") }
     var invite by remember { mutableStateOf<com.sphinx.peel.engine.Invite?>(null) }
+    // The invite came from a link (tapped, or off the clipboard): it is applied and locked, never shown or edited
+    // (docs/phases/63-locked-link-invite.md). Typed, pasted and scanned invites leave this false.
+    var inviteFromLink by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -114,9 +120,20 @@ fun OnboardingScreen(
     androidx.compose.runtime.LaunchedEffect(inviteLink) {
         if (inviteLink != null && (step is Step.Welcome || step is Step.Invite)) {
             inviteText = inviteLink
+            inviteFromLink = true
+            invite = null
             path = Path.NEW_ACCOUNT
             problem = null
             step = Step.Invite
+            // Applied right away so the step can say who it is from (the core reads it: off the main thread).
+            // Last, because `onInviteLinkUsed` clears `inviteLink`, which ends this effect.
+            try {
+                invite = withContext(Dispatchers.Default) { InviteLink.parse(inviteLink) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                problem = context.str(R.string.onboarding_link_broken)
+            }
             onInviteLinkUsed()
         }
     }
@@ -225,8 +242,8 @@ fun OnboardingScreen(
                 onCancel = { scanning = false },
             )
         } else StepScaffold(
-            title = stringResource(R.string.onboarding_invite_title),
-            detail = stringResource(R.string.onboarding_invite_detail),
+            title = stringResource(if (inviteFromLink) R.string.onboarding_invite_linked_title else R.string.onboarding_invite_title),
+            detail = stringResource(if (inviteFromLink) R.string.onboarding_invite_linked_detail else R.string.onboarding_invite_detail),
             problem = problem,
             actionLabel = stringResource(R.string.common_continue),
             actionEnabled = inviteText.isNotBlank() && !working,
@@ -252,7 +269,13 @@ fun OnboardingScreen(
                 }
             },
         ) {
-            InviteField(
+            if (inviteFromLink) {
+                InviteApplied(
+                    inviterAlias = invite?.inviterAlias,
+                    failed = problem != null,
+                    onUseDifferent = { inviteFromLink = false; inviteText = ""; invite = null; problem = null },
+                )
+            } else InviteField(
                 text = inviteText,
                 onTextChange = { inviteText = it.take(com.sphinx.peel.engine.InviteLink.MAX_LENGTH + 1) },
                 onScan = { scanning = true },
@@ -361,8 +384,41 @@ private fun InviteField(text: String, onTextChange: (String) -> Unit, onScan: ()
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { clipboard.getText()?.text?.let(onTextChange) }) { Text(stringResource(R.string.common_paste)) }
+            OutlinedButton(onClick = { clipboard.getText()?.text?.let { onTextChange(InviteLink.fromClipboard(it) ?: it.trim()) } }) { Text(stringResource(R.string.common_paste)) }
         }
+    }
+}
+
+/// What the invite step shows for an invite a link brought: applied, from whom if the invite says, and no code. It reads
+/// as one element. "Use a different invite" goes back to the manual field; it never makes the linked code editable.
+/// With a link that did not read (`failed`), the step's problem line says so and only the way out is shown.
+@Composable
+private fun InviteApplied(inviterAlias: String?, failed: Boolean, onUseDifferent: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!failed) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Theme.colors.accent.copy(alpha = 0.12f))
+                    .padding(16.dp)
+                    .semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Theme.colors.accent)
+                Column {
+                    Text(stringResource(R.string.onboarding_invite_applied), style = MaterialTheme.typography.titleMedium, color = Theme.colors.text)
+                    Text(
+                        if (inviterAlias != null) stringResource(R.string.onboarding_invite_applied_from, inviterAlias)
+                        else stringResource(R.string.onboarding_invite_applied_ready),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Theme.colors.secondaryText,
+                    )
+                }
+            }
+        }
+        TextButton(onClick = onUseDifferent) { Text(stringResource(R.string.onboarding_invite_use_different)) }
     }
 }
 
