@@ -124,7 +124,12 @@ private fun AgentArtifactLine(artifact: AgentArtifact, inTribe: Boolean, key: In
                 scope.launch {
                     try {
                         val page = boxes.page(action.target, action.title)
-                        if (page != null) openPage(page) else (boxes.notice ?: boxes.problem)?.let { toast.show(it, ToastType.Error) }
+                        // On the Talk screen, its own page host over the call (closed when the box goes); elsewhere the app's.
+                        when {
+                            page == null -> (boxes.notice ?: boxes.problem)?.let { toast.show(it, ToastType.Error) }
+                            talkOpener != null -> talkOpener.showPage(page)
+                            else -> openPage(page)
+                        }
                     } finally {
                         openingBox = false
                     }

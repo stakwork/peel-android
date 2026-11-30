@@ -467,10 +467,14 @@ object Stadeum {
     /// The Dashboard's Apps row shows only with something to show (iOS
     /// `ChatsTab`: `!stadeum.live.isEmpty || talk.developmentHome != nil`). Android also shows it with a stranger's public app
     /// opened here ([openedApps]: `Storage.openedApps` is not empty; docs/phases/41-worker-onboarding.md): a worker who joined a
-    /// Stadeum through its invite link has no workspace, and Apps is where that worker app opens again.
-    fun showsApps(openedApps: Boolean): Boolean = showsApps(live, developmentHome, openedApps)
+    /// Stadeum through its invite link has no workspace, and Apps is where that worker app opens again. And with a linked box that
+    /// takes a Talk call ([boxHomes], docs/phases/60-box-talk.md): its Talk row is there. (Apps is a tab of its own since
+    /// docs/phases/48-tasks-tab.md, always in the bar, so nothing on screen waits on this now.)
+    fun showsApps(openedApps: Boolean, boxHomes: List<TalkHome> = Boxes.calls.talkHomes): Boolean =
+        showsApps(live, developmentHome, openedApps, boxHomes.isNotEmpty())
 
-    /// One Talk to Jamie row per live workspace, then the development home.
+    /// One Talk to Jamie row per live workspace, then the development home. A linked box's rows are `Boxes.calls.talkHomes`, after
+    /// these, never here: a box is not a workspace.
     val talkHomes: List<TalkHome>
         get() = live.mapNotNull { TalkHome.of(it) } + listOfNotNull(developmentHome)
 
@@ -478,6 +482,6 @@ object Stadeum {
     const val IDENTIFIED_LINE =
         "Hive knows your Sphinx account: in a tribe where Jamie knows who is speaking, your @jamie runs as you."
 
-    internal fun showsApps(live: List<HivePeer>, home: TalkHome?, openedApps: Boolean = false) =
-        live.isNotEmpty() || home != null || openedApps
+    internal fun showsApps(live: List<HivePeer>, home: TalkHome?, openedApps: Boolean = false, boxTalks: Boolean = false) =
+        live.isNotEmpty() || home != null || openedApps || boxTalks
 }

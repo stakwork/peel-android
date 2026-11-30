@@ -26,6 +26,11 @@ import org.json.JSONObject
 // Every call is end-to-end encrypted: Peel makes a fresh key for it, sends it
 // to the home with the call, and joins the room with it, as the home's agent
 // does. The LiveKit server forwards what it cannot read.
+//
+// A linked Stadeum box is a home too (docs/phases/60-box-talk.md, peel's
+// docs/box-talk.md): its own strut, asked as the box's member through
+// `Boxes` ([BoxCalls.talk]), with the same body and checks. Its home keeps
+// no token, and it is never one of Stadeum's workspaces.
 
 /// How Talk reaches a home; a test's stand-in answers without a network.
 fun interface TalkHttp {
@@ -54,24 +59,38 @@ class OkHttpTalk(
 }
 
 /// Where Talk calls: an org's strut and the person's token for it (iOS
-/// `TalkHome`). Never described with its token.
+/// `TalkHome`), or a linked box's strut ([of] a [BoxLink], [isBox]), whose
+/// token stays with the box's link. Never described with its token.
 data class TalkHome(
-    /// The org's peer id ([HivePeer.id]), or [DEVELOPMENT].
+    /// The org's peer id ([HivePeer.id]), [DEVELOPMENT], or a box's `box:<its address>` ([BoxLink.peer]).
     val id: String,
     /// What the person reads.
     val name: String,
     /// The home's strut: https anywhere, http only on this device.
     val url: String,
-    /// The person token for it (strut's `peer:person` scope).
+    /// The person token for it (strut's `peer:person` scope); empty for a box's, whose token stays with its link.
     internal val token: String,
 ) {
     override fun toString() = "TalkHome($id, $url, token not shown)"
+
+    /// A linked box's home: started as the box's member through `Boxes` ([BoxCalls.talk]), never by [startCall].
+    val isBox: Boolean get() = id.startsWith(BOX)
+
+    /// What its row says under its name: a workspace's `@<id>`, a box's host, the development home's address.
+    val caption: String
+        get() = when {
+            id == DEVELOPMENT -> url
+            isBox -> Seller.host(url) ?: url
+            else -> "@$id"
+        }
 
     /// Starts a call with the home's agent in [voice]: `POST /voice/calls`
     /// with the person's token and a fresh [key] for the call, answered with
     /// the room to join. A refusal throws [TalkRefusal] in the home's own
     /// words (400 for a voice it does not know).
     suspend fun startCall(voice: TalkVoice? = null, http: TalkHttp = OkHttpTalk(), key: String = newKey()): TalkTicket {
+        // A box's home has no token of its own: it starts only as the box's member.
+        if (isBox) throw HiveException("Peel calls Jamie on $name only through its link.")
         val base = strutUrl(url) ?: throw HiveException("$name's address is not one Peel sends your sign-in to.")
         val reply = http.post(base.trimEnd('/') + "/voice/calls", callBody(key, voice), token, TIMEOUT_SECONDS, REPLY_LIMIT, "$name's answer")
         if (reply.status != 200) throw TalkRefusal.of(reply.status, reply.body, name)
@@ -81,6 +100,8 @@ data class TalkHome(
     companion object {
         /// The dev setting's id, never a peer id strut gives (those are slugs). Android has no dev setting.
         const val DEVELOPMENT = "@development"
+        /// A box's id begins with this, then its address ([BoxLink.peer]): never a peer id (those are slugs) or [DEVELOPMENT].
+        const val BOX = "box:"
 
         /// The most `POST /voice/calls` may answer: a few short strings and a JWT.
         const val REPLY_LIMIT = 64 * 1024
@@ -89,9 +110,13 @@ data class TalkHome(
         /// A paired org's home: its strut and the person's token from Stadeum.
         /// Null when its address is not one Peel may send the token to, or it has no token.
         fun of(peer: HivePeer): TalkHome? {
-            if (peer.token.isEmpty() || strutUrl(peer.baseUrl) == null) return null
+            if (peer.token.isEmpty() || strutUrl(peer.baseUrl) == null || peer.id.startsWith(BOX)) return null
             return TalkHome(peer.id, peer.name, peer.baseUrl, peer.token)
         }
+
+        /// A linked box's home: `box:<its address>`, named by its short name ([BoxLink.shortName]), with no token. Its history is
+        /// kept by that id, apart from any workspace's.
+        fun of(box: BoxLink): TalkHome = TalkHome(box.peer, box.shortName, box.url, token = "")
 
         /// A strut's address: https anywhere, plain http only on this device
         /// (iOS `Web.isStrut`); no user, query or fragment. Null for anything else.
@@ -265,7 +290,10 @@ sealed class TalkRefusal(message: String) : Exception(message) {
 /// What Jamie made or found in a turn of a Talk call, as the voice agent sends it to the member alone: one text stream on [TOPIC] (in
 /// the room's end-to-end encryption, as the transcript is) whose text is `{ "id", "timestamp" (epoch ms), "artifacts": [strut's
 /// ArtifactRef…] }`. Each entry is resolved against the call's home, the org's strut ([AgentArtifact.strutEntry], iOS
-/// `AgentArtifact(strutEntry:workspace:)`): a card opens on its org's strut in the page host, else its https link.
+/// `AgentArtifact(strutEntry:workspace:)`): a card opens on its org's strut in the page host, else its https link. On a box's call
+/// ([TalkHome.isBox]) each entry is the box's ([AgentArtifact.boxEntry]) on the home's own address, the box Peel itself called, never
+/// one a payload names: anyone with the LiveKit server's key can join a room, so a card opens nothing but that box's own files and
+/// apps, as its member (docs/phases/60-box-talk.md).
 object TalkArtifacts {
     const val TOPIC = "sphinx.artifacts"
     /// The most entries read from one stream.
@@ -281,13 +309,18 @@ object TalkArtifacts {
     /// A stream's payload: its id and its entries, capped.
     data class Batch(val id: String, val artifacts: List<Card>)
 
+    /// The payload in [text], its entries resolved against [home]: an org's on its workspace, a box's on that box's address alone.
+    fun batch(text: String, home: TalkHome): Batch? =
+        if (home.isBox) batch(text) { AgentArtifact.boxEntry(it, home.url) } else batch(text, home.id)
+
     /// The payload in [text], its entries resolved against [workspace] (the home's id); null for malformed JSON or a payload with no id or list.
-    fun batch(text: String, workspace: String): Batch? {
+    fun batch(text: String, workspace: String): Batch? = batch(text) { AgentArtifact.strutEntry(it, workspace) }
+
+    private fun batch(text: String, entry: (Any?) -> Card?): Batch? {
         val json = runCatching { JSONObject(text) }.getOrNull() ?: return null
         val id = (json.opt("id") as? String)?.takeIf { it.isNotEmpty() } ?: return null
         val entries = json.opt("artifacts") as? JSONArray ?: return null
-        val cards = (0 until minOf(entries.length(), MOST)).mapNotNull { i -> AgentArtifact.strutEntry(entries.opt(i), workspace) }
-        return Batch(id, cards)
+        return Batch(id, (0 until minOf(entries.length(), MOST)).mapNotNull { i -> entry(entries.opt(i)) })
     }
 
     /// The entries in [text], at most [MOST]; none for anything malformed.

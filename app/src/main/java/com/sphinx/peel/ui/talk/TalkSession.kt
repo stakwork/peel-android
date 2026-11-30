@@ -223,7 +223,8 @@ class TalkSession(
     /// payload seen before (by its id) adds nothing.
     private fun receivedArtifacts(text: String) {
         if (leaving || text.toByteArray(Charsets.UTF_8).size > TalkArtifacts.MAX_PAYLOAD) return
-        val batch = TalkArtifacts.batch(text, home.id) ?: return
+        // Read against the home Peel called: a box's cards open on that box alone.
+        val batch = TalkArtifacts.batch(text, home) ?: return
         if (!seenArtifacts.add(batch.id)) return
         val anchor = TalkCardAnchor.of(transcript)
         val next = cards + batch.artifacts.mapIndexed { i, card -> TalkCard("${batch.id}/$i", card, anchor) }

@@ -87,6 +87,8 @@ import com.sphinx.peel.ui.toast.ToastType
 /// removes an origin's. An opened app's source is its host. [onBack] null: in the tab, with no Back.
 /// Each linked box's apps are listed after the workspaces' (docs/phases/59-box-apps.md): read as its member beside Hive's, never
 /// waiting on it, under the box's short name, pinned by their own key and opened on the box ([rememberAppOpener]).
+/// Each linked box that takes a Talk call has its Talk row after the workspaces' (docs/phases/60-box-talk.md): its short name, its
+/// host under it, read as its member (`Boxes.calls`) when Apps shows, when a box is linked, and on a pull.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Unit, onOpenPublic: (PublicAppLink) -> Unit, modifier: Modifier = Modifier) {
@@ -117,6 +119,8 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
     // Refresh: a box is read beside Hive, never waiting on it.
     LaunchedEffect(live.map { it.id }, refresh) { Stadeum.readApps() }
     LaunchedEffect(boxUrls, refresh) { boxes.readApps() }
+    // Whether each linked box takes a Talk call: unless read in the last minute, and again on a pull.
+    LaunchedEffect(boxUrls, refresh) { if (boxUrls.isNotEmpty()) Boxes.calls.read(ifOlderThanMs = if (refresh == 0) 60_000 else 0) }
 
     if (onBack != null) BackHandler(onBack = onBack)
     // Conversations: a screen over the list (iOS pushes `TalkHistoryScreen`); Back returns to the list.
@@ -137,7 +141,7 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
     val shown = rows.mapNotNull { (it as? AppsListing.Row.Workspace)?.app }
     val openedShown = rows.mapNotNull { (it as? AppsListing.Row.Opened)?.app }
     // Not while searching: the search is of the apps.
-    val homes = if (query.isEmpty()) Stadeum.talkHomes else emptyList()
+    val homes = if (query.isEmpty()) Stadeum.talkHomes + Boxes.calls.talkHomes else emptyList()
 
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -289,7 +293,7 @@ internal fun TalkRow(home: TalkHome, onClick: () -> Unit, onHistory: () -> Unit)
         Icon(Icons.Filled.GraphicEq, null, Modifier.size(26.dp), tint = Theme.colors.secondaryText)
         Column(Modifier.weight(1f)) {
             Text(home.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = Theme.colors.text)
-            Text(if (home.id == TalkHome.DEVELOPMENT) home.url else "@${home.id}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText)
+            Text(home.caption, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText)
         }
         Icon(Icons.Filled.Mic, stringResource(R.string.misc_apps_talk_on, home.name), tint = Theme.colors.accent)
     }

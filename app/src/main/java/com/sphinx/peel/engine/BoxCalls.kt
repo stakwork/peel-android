@@ -22,17 +22,25 @@ import org.json.JSONObject
 // joins with their own ticket from it (`POST /voice/calls/ticket`), so what they ask Jamie runs as them. Pure but for the HTTP
 // (behind [BoxHttp]), JVM-tested (`BoxCallsTest`). Not ported: Hive's orgs in the call menu (Android never had them:
 // `HiveClient.startCall` is kept unused, docs/phases/26-talk-to-jamie.md).
+//
+// The same read says whether a box takes a Talk call (docs/phases/60-box-talk.md, peel's docs/box-talk.md): any box whose
+// `GET /voice/calls` answers 200 has a voice service, and its strut forwards a 1:1 `POST /voice/calls` (no `mode`) from the person's
+// token to it. Talk to Jamie then lists the box beside the workspaces ([BoxCalls.talkHomes]) and starts its call as the box's member
+// ([BoxCalls.talk]), never through `Stadeum.live`.
 
 /// What a box says of its group calls (`GET /voice/calls`): whether its Jamie can join one now (true once strut's streaming
 /// recognizer has answered), the LiveKit server it joins, and whether it can record a call on the canvas ([record]: false when no
 /// package says what a call records onto, plans/call-canvas.md §8; null from a voice service before that, which always could).
-data class BoxCallStatus(val group: Boolean, val livekit: String, val record: Boolean? = null) {
+/// [talk]: whether it takes a Talk call, true for any answer read from a 200 (it has a voice service, whatever [group] says: the 1:1
+/// call uses strut's recognizer for each turn and does not wait for the streaming one); false for [NONE].
+data class BoxCallStatus(val group: Boolean, val livekit: String, val record: Boolean? = null, val talk: Boolean = true) {
     /// Whether "Record on the canvas" is offered with this box: unless it says it can't.
     val records: Boolean get() = record != false
 
     companion object {
-        /// A box that can't join group calls: a strut from before the routes, or one with no voice service.
-        val NONE = BoxCallStatus(false, "")
+        /// A box that can't join group calls or take a Talk call: a strut from before the routes, one with no voice service, or
+        /// one whose voice service is from before group calls.
+        val NONE = BoxCallStatus(false, "", talk = false)
 
         /// `{ group, livekit, record? }`; null when it is not that. A `record` that is not true or false is as if absent.
         fun parse(body: String): BoxCallStatus? {
@@ -92,11 +100,12 @@ class BoxCallsClient(private val box: BoxLink, private val http: BoxHttp) {
     /// The box as its messages name it.
     private val name: String get() = box.shortName
 
-    /// Whether the box's Jamie can join a group call now, and on which LiveKit. A strut without the route (`404`), or with no
-    /// voice service (`503`), can't.
+    /// Whether the box's Jamie can join a group call now, and on which LiveKit, and whether it takes a Talk call. A strut without
+    /// the route (`404`), one with no voice service or whose voice service is down (`503`), and a voice service from before group
+    /// calls, which has no `GET /calls` (`405`), can do neither.
     suspend fun status(): BoxCallStatus {
         val r = http.call("GET", "${box.url}/voice/calls", null, box.token, LIMIT, STATUS_SECONDS)
-        if (r.status == 404 || r.status == 503) return BoxCallStatus.NONE
+        if (r.status in NO_VOICE) return BoxCallStatus.NONE
         refused(r, "say whether Jamie can join a call")?.let { throw it }
         return BoxCallStatus.parse(r.body) ?: throw BoxException("$name's answer about calls could not be read.")
     }
@@ -128,6 +137,17 @@ class BoxCallsClient(private val box: BoxLink, private val http: BoxHttp) {
         return BoxTicket.parse(r.body, room, box.url) ?: throw BoxException("$name's answer about the call could not be read.")
     }
 
+    /// A Talk call with the box's Jamie (docs/phases/60-box-talk.md): `POST /voice/calls` with an org's home's very body
+    /// ([TalkHome.callBody]: the call's [key], [voice], `artifacts`; no `mode`, so strut's voice service makes a 1:1 call), its answer
+    /// read with the same checks ([TalkTicket.parse]: `wss://`, the token for the room named, `encrypted: true`), and a refusal in the
+    /// box's words ([TalkRefusal]). A 401 is the token's own ([BoxTokenRefused]), which [BoxesModel.asMember] renews once.
+    suspend fun talk(voice: TalkVoice?, key: String): TalkTicket {
+        val r = http.call("POST", "${box.url}/voice/calls", TalkHome.callBody(key, voice), box.token, TalkHome.REPLY_LIMIT, TalkHome.TIMEOUT_SECONDS)
+        if (r.status == 401) throw BoxTokenRefused(name)
+        if (r.status != 200) throw TalkRefusal.of(r.status, r.body, name)
+        return TalkTicket.parse(r.body, name, key)
+    }
+
     /// Null for a 200; else strut's refusal in words, the token's own ([BoxTokenRefused]) for a 401, which
     /// [BoxesModel.asMember] renews once.
     private fun refused(r: BoxResponse, couldNot: String): BoxException? = when (r.status) {
@@ -145,6 +165,9 @@ class BoxCallsClient(private val box: BoxLink, private val http: BoxHttp) {
         const val JOIN_SECONDS = 30L
         /// Short: joining any encrypted call asks every linked box first.
         const val TICKET_SECONDS = 10L
+        /// `GET /voice/calls`'s answers that mean no voice service to call: no route, no (or no answering) voice service, or one from
+        /// before group calls.
+        private val NO_VOICE = setOf(404, 405, 503)
 
         private fun said(body: String): String? =
             (runCatching { JSONObject(body) }.getOrNull()?.opt("error") as? String)?.let { TextLine.clean(it, 200) }?.ifEmpty { null }
@@ -161,8 +184,9 @@ class BoxCalls(
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
-    /// One box's last answer: what it said, or null when it could not be asked.
-    private data class Read(val status: BoxCallStatus?, val atMs: Long)
+    /// One box's last answer: what it said, or null when it could not be asked; and whether it takes a Talk call, as it last said
+    /// (a read that fails keeps what was read before: a box down at that moment says so when the call starts).
+    private data class Read(val status: BoxCallStatus?, val atMs: Long, val talk: Boolean)
 
     /// Each box's last answer, by [key]: its address and its member.
     private var reads: Map<String, Read> by mutableStateOf(emptyMap())
@@ -196,11 +220,11 @@ class BoxCalls(
                 links.map { box ->
                     async {
                         try {
-                            Read(boxes.asMember(box) { clientFor(it).status() }, nowMs())
+                            boxes.asMember(box) { clientFor(it).status() }.let { Read(it, nowMs(), it.talk) }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            Read(null, nowMs())
+                            Read(null, nowMs(), reads[key(box)]?.talk ?: false)
                         }
                     }
                 }.awaitAll()
@@ -209,6 +233,19 @@ class BoxCalls(
         } finally {
             reading = false
         }
+    }
+
+    /// One Talk to Jamie row per linked box that takes a Talk call ([BoxCallStatus.talk]), in the order they were linked (You ›
+    /// Stadeum servers'). A box not read yet has none, so no row shows and then goes; a box forgotten or let go loses its row at
+    /// once. Beside `Stadeum.talkHomes`, never in `Stadeum.live`.
+    val talkHomes: List<TalkHome> get() = boxes.links.filter { reads[key(it)]?.talk == true }.map(TalkHome::of)
+
+    /// Starts a Talk call with [home]'s Jamie, a linked box's ([TalkHome.of]): as the box's member, with the token kept for it now
+    /// ([BoxesModel.asMember]: a token the box refused is renewed once and the call asked again, each time with a fresh key). The
+    /// room to join; throws why not, in words. A box no longer linked is never asked.
+    suspend fun talk(home: TalkHome, voice: TalkVoice?): TalkTicket {
+        val box = boxes.links.firstOrNull { home.isBox && it.peer == home.id } ?: throw BoxException("Peel is no longer linked to ${home.name}.")
+        return boxes.asMember(box) { clientFor(it).talk(voice, TalkHome.newKey()) }
     }
 
     /// The box a call in [chat] brings Jamie from: the one picked there, while it is still offered on [callServer]; else none.
