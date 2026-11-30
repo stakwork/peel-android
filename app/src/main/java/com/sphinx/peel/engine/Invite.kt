@@ -85,7 +85,8 @@ object InviteLink {
     /// once the account is online), and a signup needs the server it names.
     fun parse(text: String, reader: InviteReader = InviteReader.Native, requireServer: Boolean = true): Invite {
         if (text.toByteArray(Charsets.UTF_8).size > MAX_BYTES) throw InviteProblem.TOO_LONG
-        val trimmed = text.trim()
+        // A `peel://join` link becomes the `sphinx.chat` one; the other forms go to the core as they always did.
+        val trimmed = text.trim().let { fromPeelLink(it) ?: it }
         if (trimmed.isEmpty()) throw InviteProblem.NOT_AN_INVITE
         if (trimmed.length > MAX_LENGTH) throw InviteProblem.TOO_LONG
         val parsed = try {
@@ -126,6 +127,29 @@ object InviteLink {
         val sections = link.substring(prefix.length).split('&')
         if (sections.count { it == "action=i" } != 1 || sections.none { it.startsWith("d=") && it.length > 2 }) return null
         return fromDeepLink(SCHEME, "i", link)
+    }
+
+    /// Any form an invite arrives in, as the `sphinx.chat://?…` link the core reads: `peel://join?…` ([fromPeelLink]), strut's join
+    /// link ([fromJoinLink]) or the `sphinx.chat` link itself. Text that is none of them comes back trimmed, for the caller's own
+    /// checks to refuse. Every onboarding invite source (paste, scan, the field) and [parse] go through it.
+    fun normalized(text: String): String {
+        val trimmed = text.trim()
+        return fromClipboard(trimmed) ?: fromPeelLink(trimmed) ?: trimmed
+    }
+
+    /// The invite in `peel://join?action=i&d=…`, as the `sphinx.chat://?…` link with the same query; null for any other text, or
+    /// one that is not an invite (exactly one `action=i`, a non-empty `d=`). No path, user info or fragment: any page can open a
+    /// `peel:` link (iOS `InviteLink.fromPeelLink`).
+    fun fromPeelLink(text: String): String? {
+        if (text.isEmpty() || text.length > MAX_LENGTH || text.any { it.isWhitespace() }) return null
+        val uri = runCatching { java.net.URI(text) }.getOrNull() ?: return null
+        if (uri.scheme?.lowercase() != "peel" || uri.host?.lowercase() != "join") return null
+        if (uri.rawPath.orEmpty().let { it != "" && it != "/" } || uri.rawUserInfo != null || uri.rawFragment != null) return null
+        val query = uri.rawQuery ?: return null
+        val link = "$SCHEME://?$query"
+        val sections = query.split('&')
+        if (sections.count { it == "action=i" } != 1 || sections.none { it.startsWith("d=") && it.length > 2 }) return null
+        return link
     }
 
     /// Strut's join page path (stakwork/strut `src/public-join.ts`): the invite rides after its `#`.

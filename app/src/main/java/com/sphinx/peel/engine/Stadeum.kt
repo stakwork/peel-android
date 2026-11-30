@@ -206,7 +206,7 @@ class StadeumModel(
         status = if (link == null) Status.Off else Status.NeedsPairing
     }
 
-    /// Disconnect: the credential and the tokens gone from this device.
+    /// Disconnect, and "Forget this account" (which removes the pairing too, so a restore pairs again): the credential and the tokens gone from this device.
     /// Stadeum keeps the device until it is revoked there.
     fun disconnect() {
         // Before anything else: what was kept of the workspaces' apps goes with the pairing (and with the account's sign-out).
