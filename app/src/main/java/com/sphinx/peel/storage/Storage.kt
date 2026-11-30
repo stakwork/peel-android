@@ -298,7 +298,7 @@ data class MessageRow(
 /// back). Ported from PeelCore's Storage.swift; no `tribe`/`chatState`/
 /// `payment` tables yet — nothing reads them (no chat UI), so there is
 /// nothing to port them for.
-class Storage(context: Context, account: String = "default") : com.sphinx.peel.engine.SiteLocationStore {
+class Storage(context: Context, account: String = "default") : com.sphinx.peel.engine.SiteLocationStore, com.sphinx.peel.engine.ProposalStore {
     private val appContext = context.applicationContext
     private val dbName = "peel-$account.db"
     private val helper = Helper(appContext, dbName)
@@ -2051,6 +2051,46 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         publicAppsVersionFlow.value += 1
     }
 
+    // MARK: - Proposals (docs/phases/61-box-proposal-cards.md)
+
+    /// Keeps [proposal] as it stands, in place of what was kept of it (iOS `keepProposal`): the record as Peel's own JSON, where it is,
+    /// when it was read, how it ended, the post whose card it is and that post's conversation.
+    override fun keepProposal(proposal: com.sphinx.peel.engine.KeptProposal) {
+        val values = ContentValues().apply {
+            put("source", proposal.source)
+            put("id", proposal.record.id)
+            put("record", proposal.record.toJson().toString())
+            put("readAt", proposal.readAtMs)
+            put("ending", proposal.ending?.kind?.word)
+            put("endedAt", proposal.ending?.atMs)
+            put("tribe", proposal.post?.tribe)
+            put("post", proposal.post?.uuid)
+            put("poster", proposal.post?.poster)
+            put("thread", proposal.post?.thread)
+            put("conversation", proposal.conversation)
+        }
+        helper.writableDatabase.insertWithOnConflict("proposal", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    /// Every proposal kept; a record this build cannot read is left out.
+    override fun proposals(): List<com.sphinx.peel.engine.KeptProposal> =
+        helper.readableDatabase.rawQuery(
+            "SELECT source, record, readAt, ending, endedAt, tribe, post, poster, thread, conversation FROM proposal", null,
+        ).use { c ->
+            fun text(i: Int) = if (c.isNull(i)) null else c.getString(i)
+            buildList {
+                while (c.moveToNext()) {
+                    val record = com.sphinx.peel.engine.ProposalRecord.kept(c.getString(1)) ?: continue
+                    val kind = com.sphinx.peel.engine.KeptProposal.Ending.Kind.of(text(3))
+                    val ending = if (kind != null && !c.isNull(4)) com.sphinx.peel.engine.KeptProposal.Ending(kind, c.getLong(4)) else null
+                    val tribe = text(5)
+                    val uuid = text(6)
+                    val post = if (tribe != null && uuid != null) com.sphinx.peel.engine.TribePost(tribe, uuid, text(7), text(8)) else null
+                    add(com.sphinx.peel.engine.KeptProposal(c.getString(0), record, c.getLong(2), ending, post, text(9)))
+                }
+            }
+        }
+
     /// The spending limit per period, lowered or raised; null (or nothing above 0) asks for every payment (iOS `setSpendingLimit`). False when there is no such connection.
     fun setSpendingLimit(key: String, msat: Long?): Boolean = updateWalletConnection(key) { it.copy(maxAmountMsat = msat?.takeIf { m -> m > 0 }) }
 
@@ -2280,7 +2320,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
 
     companion object {
         /// The schema version the app's database is at (a seam: tests assert it rather than a number of their own).
-        const val VERSION = 19
+        const val VERSION = 20
     }
 
     fun deleteAccount() {
@@ -2316,6 +2356,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             v17(db)
             v18(db)
             v19(db)
+            v20(db)
         }
 
         // Append only, same rule PeelCore's migrator follows: a new version
@@ -2340,6 +2381,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             if (oldVersion < 17) v17(db)
             if (oldVersion < 18) v18(db)
             if (oldVersion < 19) v19(db)
+            if (oldVersion < 20) v20(db)
         }
 
         private fun v1(db: SQLiteDatabase) {
@@ -2731,6 +2773,31 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                 db.execSQL("DROP TRIGGER IF EXISTS messageText_au")
                 db.execSQL("DROP TABLE IF EXISTS messageText")
             }
+        }
+
+        // `proposal` (iOS v30/v31; docs/phases/61-box-proposal-cards.md): a strut proposal as Peel last read it, for a linked box's
+        // Jamie's post in a tribe: where it is (`box:<address>`), its record as Peel's own JSON, when it was read (ms), how and when it
+        // ended for Peel, the post whose card it is (the tribe, the post's uuid, who posted it, the thread it is in when not its own)
+        // and that post's conversation. iOS's `request`, `notAfter`, `answeredAt` and `answer` are for cards Android doesn't draw.
+        private fun v20(db: SQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE proposal (
+                    source TEXT NOT NULL,
+                    id TEXT NOT NULL,
+                    record TEXT NOT NULL,
+                    readAt INTEGER NOT NULL,
+                    ending TEXT,
+                    endedAt INTEGER,
+                    tribe TEXT,
+                    post TEXT,
+                    poster TEXT,
+                    thread TEXT,
+                    conversation TEXT,
+                    PRIMARY KEY (source, id)
+                )
+                """.trimIndent(),
+            )
         }
 
         companion object {

@@ -268,6 +268,9 @@ fun ConversationScreen(
     }
 
     val isTribe = conversation?.isTribe ?: false
+    // A box's Jamie's proposal posts and their outcomes, taken up as the tribe's messages load (docs/phases/61-box-proposal-cards.md):
+    // the cards under them, and their thread's outcomes, wherever the post is drawn (the chat or its thread).
+    LaunchedEffect(messages, isTribe) { if (isTribe) com.sphinx.peel.engine.Boxes.proposals.noticed(messages) }
     val title = if (isAgent) "Peel" else (conversation?.name ?: chat.take(12))
     // In a tribe, how this account appears there (its own name and photo), else the account's (iOS `me(in:)`).
     val tribeIdentity = if (isTribe) engine.tribeIdentity(chat) else null
@@ -1643,6 +1646,11 @@ private fun MessageRowView(
                     if (isAgent) AgentMessages.artifacts(row.body) else AgentMessages.strutArtifacts(row.body)
                 }
                 if (artifacts.isNotEmpty()) AgentArtifactLines(artifacts, Modifier.padding(top = 2.dp), inTribe = !isAgent)
+            }
+            // A linked box's Jamie's proposals, as cards under its post (docs/phases/61-box-proposal-cards.md): filled from the box and
+            // decided there by the person its turn ran as. Only someone else's text post in a tribe.
+            if (isTribe && !row.fromMe && !row.deleted && row.type == TEXT_MESSAGE_TYPE) {
+                com.sphinx.peel.ui.dashboard.BoxProposalCards(row, Modifier.padding(top = 4.dp))
             }
             // Failed, or pending past the 30 s confirmation timeout and
             // unable to have paid: Retry and Discard (`SendRetry`).
