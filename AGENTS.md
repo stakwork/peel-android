@@ -129,6 +129,13 @@ sections for code that isn't written yet.
   - `WorkspaceApp.box`/`isOwn`/`boxListing`/`boxKey` (`engine/WorkspaceApps.kt`), `BoxClient.apps`, `BoxesModel.readApps`/`apps`/`unreadApps`/`page(app)`,
     `AppsListing.apps`/`several`, `AppsOpenDecision.tap`, `ui/apps/AppOpening.kt` (`rememberAppOpener`) — a linked box's apps in Apps (`docs/phases/59-box-apps.md`):
     read as the member, every app but `strut/views`, keyed `box:<url>#<name>`, pinned under Chats' Apps row with no kept record, opened alone on the box; never in `Stadeum`.
+  - `engine/Proposal.kt` (`ProposalRecord`, `ProposalCard`, `BoxProposalPost`, `TribePost`, `KeptProposal`, `ProposalStore`), `engine/BoxProposals.kt`
+    (`BoxProposalsClient`, `ProposalCardView`, `ProposalWords`, `BoxProposals`, `Boxes.proposals`), `Storage` v20 `proposal`, `ui/dashboard/ProposalCards.kt`,
+    `TextLine.block` — a linked box's Jamie's proposal cards in a tribe (`docs/phases/61-box-proposal-cards.md`, peel's box-proposals.md item 4): a post's
+    `metadata.strut` `{ box, conversation, proposals }` read where there is no `workspace` (stubs only), keyed `box:<address>`; the card filled from
+    `GET <kept link>/proposals/:id` as the member (`asMember`) only when the post is taken up (`ConversationScreen` passes a tribe's rows to `noticed`),
+    the card is opened or an outcome arrives, and only when `by.conversation` is the post's; decided on the box (`POST …/decide`) by the reader whose
+    link's actor is `by.actor`; an outcome from the same poster in the post's thread ends it. No Hive tribe cards, no end-of-chat list.
   - `engine/BoxCalls.kt` (`BoxCallStatus`, `BoxTicket`, `BoxCallsClient`, `BoxCalls`, `Boxes.calls`), `engine/CallEncryption.kt` (`CallEncryption`,
     `CanvasRecording`), `CallLink.encryptionKey`, `CallServer.isMediaServer`/`ticketOn`, `ui/dashboard/CallJamieItems.kt` — Jamie from a box in a
     group call (`docs/phases/56-box-group-calls.md`): the call menu's box pick and "Record on the canvas", the box asked in before the link

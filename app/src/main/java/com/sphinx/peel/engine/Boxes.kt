@@ -486,4 +486,7 @@ object Boxes {
 
     /// The boxes in group calls ([BoxCalls]): Jamie in a chat's call menu, and the person's own ticket into a call one is in.
     val calls: BoxCalls by lazy { BoxCalls(model, dispatcher = Dispatchers.Main.immediate) }
+
+    /// The boxes' Jamies' proposals in tribes ([BoxProposals]): the cards under their posts, filled and decided on the box.
+    val proposals: BoxProposals by lazy { BoxProposals(model, dispatcher = Dispatchers.Main.immediate) }
 }
