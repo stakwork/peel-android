@@ -7,10 +7,10 @@ import org.junit.Test
 
 /// Chats' one list (docs/phases/64-chats-one-list.md; PeelCore's `latestListsEveryChatNewestFirst`).
 class ChatSectionsTest {
-    private fun row(chat: String, isTribe: Boolean = false, unread: Long = 0, at: Long? = null) =
+    private fun row(chat: String, isTribe: Boolean = false, unread: Long = 0, at: Long? = null, isNew: Boolean = false) =
         ConversationRow(
             chat, alias = chat, photoUrl = null, isTribe = isTribe, lastContent = null, lastTimestamp = at,
-            lastFromMe = null, unread = unread,
+            lastFromMe = null, unread = unread, isNew = isNew,
         )
 
     private fun invite(code: String) = InviteRecord(code, "l", 1, null, null, "t", InviteRecord.Status.READY, 0)
@@ -27,6 +27,12 @@ class ChatSectionsTest {
         // Never trimmed: no "Show all".
         val many = (1..40).map { row("c$it", at = 100L - it) }
         assertEquals(40, ChatSections.latest(many, "agent").size)
+    }
+
+    @Test
+    fun `new contacts come first, newest first, the rest in order`() {
+        val list = listOf(row("t1", at = 50), row("n1", at = 40, isNew = true), row("d1", at = 30), row("n2", at = 20, isNew = true))
+        assertEquals(listOf("n1", "n2", "t1", "d1"), ChatSections.latest(list, "agent").map { it.chat })
     }
 
     @Test
