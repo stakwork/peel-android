@@ -80,6 +80,35 @@ object InviteLink {
     /// confirmed for Peel (open question in docs/phases/21-invites.md).
     const val SCHEME = "sphinx.chat"
 
+    /// Peel's own invite link, `peel://join?action=i&d=…`: the same query as the [SCHEME] link (iOS `InviteLink.fromPeelLink`).
+    /// It is what Peel makes ([toPeelLink]); every link read here is handed on as the [SCHEME] form, which the core reads.
+    const val PEEL_SCHEME = "peel"
+    private const val PEEL_HOST = "join"
+
+    /// `link` (a `sphinx.chat://?…` invite) as `peel://join?…`, the same query; anything else is returned as it is.
+    fun toPeelLink(link: String): String =
+        if (link.startsWith("$SCHEME://?", ignoreCase = true)) "$PEEL_SCHEME://$PEEL_HOST?${link.substring(SCHEME.length + 4)}" else link
+
+    /// The invite in `peel://join?action=i&d=…`, as the `sphinx.chat://?…` link with the same query; null for any other text, or
+    /// one that is not an invite (exactly one `action=i`, a non-empty `d=`). No path, user info or fragment: any page can open a
+    /// `peel:` link (iOS `fromPeelLink`).
+    fun fromPeelLink(text: String?): String? {
+        if (text.isNullOrEmpty() || text.length > MAX_LENGTH || text.any { it.isWhitespace() }) return null
+        val uri = runCatching { java.net.URI(text) }.getOrNull() ?: return null
+        if (uri.scheme?.lowercase() != PEEL_SCHEME || uri.host?.lowercase() != PEEL_HOST) return null
+        if (!uri.rawPath.isNullOrEmpty() && uri.rawPath != "/") return null
+        if (uri.rawUserInfo != null || uri.rawFragment != null) return null
+        val query = uri.rawQuery ?: return null
+        return invite("$SCHEME://?$query")
+    }
+
+    /// `link` when it is a `sphinx.chat://?…` link with exactly one `action=i` and a `d=` that says something.
+    private fun invite(link: String): String? {
+        val sections = link.substring("$SCHEME://?".length).split('&')
+        if (sections.count { it == "action=i" } != 1 || sections.none { it.startsWith("d=") && it.length > 2 }) return null
+        return link
+    }
+
     /// Reads what was pasted or scanned: the full link, or the bare `d=…`
     /// the core also reads. An invite must say who sent it (they are added
     /// once the account is online), and a signup needs the server it names.
@@ -105,14 +134,19 @@ object InviteLink {
         )
     }
 
-    /// The text of an incoming `sphinx.chat://?action=i&d=…` link, or null for any other URI (so a
-    /// link for something else, a tribe say, never lands in the invite field).
+    /// The text of an incoming `sphinx.chat://?action=i&d=…` or `peel://join?action=i&d=…` link (the latter as the
+    /// `sphinx.chat://?…` link with the same query), or null for any other URI (so a link for something else, a tribe say,
+    /// never lands in the invite field).
     fun fromDeepLink(scheme: String?, action: String?, uri: String?): String? {
-        if (scheme?.lowercase() != SCHEME || action != "i" || uri.isNullOrBlank()) return null
-        return uri
+        if (action != "i" || uri.isNullOrBlank()) return null
+        return when (scheme?.lowercase()) {
+            SCHEME -> uri
+            PEEL_SCHEME -> fromPeelLink(uri)
+            else -> null
+        }
     }
 
-    /// An invite link on the clipboard (docs/phases/46-invite-from-clipboard.md): strut's join page copies
+    /// An invite link on the clipboard, `peel://join?…` too (docs/phases/46-invite-from-clipboard.md): strut's join page copies
     /// `sphinx.chat://?action=i&d=…` as it downloads Peel, since nothing carries a tapped link across an install; a worker
     /// may instead have copied the join link itself from the message it came in (`https://<strut>/public/join#action=i&…`,
     /// [fromJoinLink]), which is taken as the same `sphinx.chat://?` link (docs/phases/51-pasted-invite.md). Only a whole
@@ -121,11 +155,12 @@ object InviteLink {
     fun fromClipboard(text: String?): String? {
         val trimmed = text?.trim() ?: return null
         if (trimmed.isEmpty() || trimmed.length > MAX_LENGTH || trimmed.any { it.isWhitespace() }) return null
-        val prefix = "$SCHEME://?"
-        val link = if (trimmed.startsWith(prefix, ignoreCase = true)) trimmed else fromJoinLink(trimmed) ?: return null
-        val sections = link.substring(prefix.length).split('&')
-        if (sections.count { it == "action=i" } != 1 || sections.none { it.startsWith("d=") && it.length > 2 }) return null
-        return fromDeepLink(SCHEME, "i", link)
+        val link = when {
+            trimmed.startsWith("$SCHEME://?", ignoreCase = true) -> trimmed
+            trimmed.startsWith("$PEEL_SCHEME://", ignoreCase = true) -> return fromPeelLink(trimmed)
+            else -> fromJoinLink(trimmed) ?: return null
+        }
+        return invite(link)
     }
 
     /// Strut's join page path (stakwork/strut `src/public-join.ts`): the invite rides after its `#`.
