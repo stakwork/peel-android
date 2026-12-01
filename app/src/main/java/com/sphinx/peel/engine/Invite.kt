@@ -40,10 +40,12 @@ data class Invite(
 /// The messages for the invite cases are iOS's own where it has them.
 class InviteProblem(message: String) : Exception(message) {
     companion object {
-        val NOT_AN_INVITE get() = InviteProblem("That doesn't look like a Sphinx invite.")
-        val TOO_LONG get() = InviteProblem("That is too long to be a Sphinx invite.")
+        val NOT_AN_INVITE get() = InviteProblem("That doesn't look like a Peel invite.")
+        val TOO_LONG get() = InviteProblem("That is too long to be a Peel invite.")
         val NO_INVITER get() = InviteProblem("That invite names nobody to add.")
         val NO_SERVER get() = InviteProblem("The invite does not say which server to use.")
+        /// A server named without TLS (to another machine) or unreadable (`ServerAddress.named`).
+        val UNUSABLE_SERVER get() = InviteProblem("The invite names a server Peel can't use.")
     }
 }
 
@@ -76,22 +78,29 @@ object InviteLink {
     /// A pasted whole document is refused before it is walked (iOS `maxLength * 4` bytes).
     private const val MAX_BYTES = MAX_LENGTH * 4
 
-    /// The deep link: `sphinx.chat://?action=i&d=…`. The scheme is the official apps' and is not
-    /// confirmed for Peel (open question in docs/phases/21-invites.md).
+    /// The official apps' invite link, `sphinx.chat://?action=i&d=…`: still read everywhere (the Sphinx apps', strut's, and
+    /// invites Peel made before sphinx-rs v0.8.46), shown and handed on as its [PEEL_SCHEME] form.
     const val SCHEME = "sphinx.chat"
 
-    /// Peel's own invite link, `peel://join?action=i&d=…`: the same query as the [SCHEME] link (iOS `InviteLink.fromPeelLink`).
-    /// It is what Peel makes ([toPeelLink]); every link read here is handed on as the [SCHEME] form, which the core reads.
+    /// Peel's own invite link, `peel://join?action=i&d=…`: the same sections as the [SCHEME] link (iOS `InviteLink`). The core
+    /// reads it as it reads the [SCHEME] one and makes it (`makePeelInvite`, sphinx-rs v0.8.46, stakwork/sphinx#453), so every
+    /// invite read here is handed on, shown and parsed as this form.
     const val PEEL_SCHEME = "peel"
     private const val PEEL_HOST = "join"
+    private const val PEEL_PREFIX = "$PEEL_SCHEME://$PEEL_HOST?"
+    private const val SPHINX_PREFIX = "$SCHEME://?"
 
-    /// `link` (a `sphinx.chat://?…` invite) as `peel://join?…`, the same query; anything else is returned as it is.
-    fun toPeelLink(link: String): String =
-        if (link.startsWith("$SCHEME://?", ignoreCase = true)) "$PEEL_SCHEME://$PEEL_HOST?${link.substring(SCHEME.length + 4)}" else link
+    /// `link`, an invite link of either form, as `peel://join?…` with the same sections: what is shown, copied and shared.
+    /// Anything else (not an invite link, or one whose result would not read back) is returned as it is.
+    fun toPeelLink(link: String): String {
+        val sections = sections(link)?.takeIf { invite(link) != null } ?: return link
+        val shared = PEEL_PREFIX + sections
+        return if (fromPeelLink(shared) == shared) shared else link
+    }
 
-    /// The invite in `peel://join?action=i&d=…`, as the `sphinx.chat://?…` link with the same query; null for any other text, or
-    /// one that is not an invite (exactly one `action=i`, a non-empty `d=`). No path, user info or fragment: any page can open a
-    /// `peel:` link (iOS `fromPeelLink`).
+    /// The invite in `peel://join?action=i&d=…`, as `peel://join?<the same query>` (the scheme and host in lower case); null
+    /// for any other text, or one that is not an invite (exactly one `action=i`, a non-empty `d=`). No path, user info or
+    /// fragment: any page can open a `peel:` link (iOS `fromPeelLink`).
     fun fromPeelLink(text: String?): String? {
         if (text.isNullOrEmpty() || text.length > MAX_LENGTH || text.any { it.isWhitespace() }) return null
         val uri = runCatching { java.net.URI(text) }.getOrNull() ?: return null
@@ -99,13 +108,18 @@ object InviteLink {
         if (!uri.rawPath.isNullOrEmpty() && uri.rawPath != "/") return null
         if (uri.rawUserInfo != null || uri.rawFragment != null) return null
         val query = uri.rawQuery ?: return null
-        return invite("$SCHEME://?$query")
+        return invite(PEEL_PREFIX + query)
     }
 
-    /// `link` when it is a `sphinx.chat://?…` link with exactly one `action=i` and a `d=` that says something.
+    /// What follows either link's prefix, in any case; null for other text.
+    private fun sections(link: String): String? = listOf(PEEL_PREFIX, SPHINX_PREFIX)
+        .firstOrNull { link.startsWith(it, ignoreCase = true) }
+        ?.let { link.substring(it.length) }
+
+    /// `link` when it is an invite link of either form with exactly one `action=i` and a `d=` that says something.
     private fun invite(link: String): String? {
-        val sections = link.substring("$SCHEME://?".length).split('&')
-        if (sections.count { it == "action=i" } != 1 || sections.none { it.startsWith("d=") && it.length > 2 }) return null
+        val parts = sections(link)?.split('&') ?: return null
+        if (parts.count { it == "action=i" } != 1 || parts.none { it.startsWith("d=") && it.length > 2 }) return null
         return link
     }
 
@@ -114,8 +128,8 @@ object InviteLink {
     /// once the account is online), and a signup needs the server it names.
     fun parse(text: String, reader: InviteReader = InviteReader.Native, requireServer: Boolean = true): Invite {
         if (text.toByteArray(Charsets.UTF_8).size > MAX_BYTES) throw InviteProblem.TOO_LONG
-        // A `peel://join` link becomes the `sphinx.chat` one; the other forms go to the core as they always did.
-        val trimmed = text.trim().let { fromPeelLink(it) ?: it }
+        // Every invite form as its `peel://join` link, which the core reads; anything else goes to the core as it came.
+        val trimmed = normalized(text)
         if (trimmed.isEmpty()) throw InviteProblem.NOT_AN_INVITE
         if (trimmed.length > MAX_LENGTH) throw InviteProblem.TOO_LONG
         val parsed = try {
@@ -126,7 +140,10 @@ object InviteLink {
         if (parsed.code.isBlank()) throw InviteProblem.NOT_AN_INVITE
         val inviter = parsed.inviterContactInfo?.let { ContactCode.contactInfo(it.trim()) } ?: throw InviteProblem.NO_INVITER
         val server = parsed.lspHost?.trim()?.takeIf { it.isNotEmpty() }
+        // A signup needs a server Peel connects to (TLS, or this device): checked here, before Continue, as iOS's
+        // `Engine.signupInvite` does, so a malformed one never gets past the invite step.
         if (requireServer && server == null) throw InviteProblem.NO_SERVER
+        if (requireServer && runCatching { ServerAddress.named(server!!) }.isFailure) throw InviteProblem.UNUSABLE_SERVER
         return Invite(
             code = parsed.code,
             server = server,
@@ -135,13 +152,13 @@ object InviteLink {
         )
     }
 
-    /// The text of an incoming `sphinx.chat://?action=i&d=…` or `peel://join?action=i&d=…` link (the latter as the
-    /// `sphinx.chat://?…` link with the same query), or null for any other URI (so a link for something else, a tribe say,
-    /// never lands in the invite field).
+    /// The text of an incoming `sphinx.chat://?action=i&d=…` or `peel://join?action=i&d=…` link, as its `peel://join?…` link
+    /// (a `sphinx.chat` one that is not a whole invite comes as it is, for [parse] to refuse), or null for any other URI (so a
+    /// link for something else, a tribe say, never lands in the invite field).
     fun fromDeepLink(scheme: String?, action: String?, uri: String?): String? {
         if (action != "i" || uri.isNullOrBlank()) return null
         return when (scheme?.lowercase()) {
-            SCHEME -> uri
+            SCHEME -> toPeelLink(uri)
             PEEL_SCHEME -> fromPeelLink(uri)
             else -> null
         }
@@ -150,33 +167,34 @@ object InviteLink {
     /// An invite link on the clipboard, `peel://join?…` too (docs/phases/46-invite-from-clipboard.md): strut's join page copies
     /// `sphinx.chat://?action=i&d=…` as it downloads Peel, since nothing carries a tapped link across an install; a worker
     /// may instead have copied the join link itself from the message it came in (`https://<strut>/public/join#action=i&…`,
-    /// [fromJoinLink]), which is taken as the same `sphinx.chat://?` link (docs/phases/51-pasted-invite.md). Only a whole
-    /// link, held to [fromDeepLink]'s rule (`action=i`) and naming a `d=`; anything else someone copied is null, so it never
-    /// lands in the invite field.
+    /// [fromJoinLink]) (docs/phases/51-pasted-invite.md). Each is taken as its `peel://join?…` link. Only a whole link, held
+    /// to [fromDeepLink]'s rule (`action=i`) and naming a `d=`; anything else someone copied is null, so it never lands in the
+    /// invite field.
     fun fromClipboard(text: String?): String? {
         val trimmed = text?.trim() ?: return null
         if (trimmed.isEmpty() || trimmed.length > MAX_LENGTH || trimmed.any { it.isWhitespace() }) return null
         val link = when {
-            trimmed.startsWith("$SCHEME://?", ignoreCase = true) -> trimmed
+            trimmed.startsWith(SPHINX_PREFIX, ignoreCase = true) -> trimmed
             trimmed.startsWith("$PEEL_SCHEME://", ignoreCase = true) -> return fromPeelLink(trimmed)
             else -> fromJoinLink(trimmed) ?: return null
         }
-        return invite(link)
+        return invite(link)?.let(::toPeelLink)
     }
 
-    /// Any form an invite arrives in, as the `sphinx.chat://?…` link the core reads: `peel://join?…` ([fromPeelLink]), strut's join
-    /// link ([fromJoinLink]) or the `sphinx.chat` link itself. Text that is none of them comes back trimmed, for the caller's own
-    /// checks to refuse. Every onboarding invite source (paste, scan, the field) and [parse] go through it.
+    /// Any form an invite arrives in, as its `peel://join?…` link, which the core reads: `peel://join?…` ([fromPeelLink]),
+    /// strut's join link ([fromJoinLink]) or a `sphinx.chat` link. Text that is none of them comes back trimmed, for the
+    /// caller's own checks to refuse. Every onboarding invite source (paste, scan, the field) and [parse] go through it.
     fun normalized(text: String): String {
         val trimmed = text.trim()
-        return fromClipboard(trimmed) ?: fromPeelLink(trimmed) ?: trimmed
+        return fromClipboard(trimmed) ?: trimmed
     }
 
     /// Strut's join page path (stakwork/strut `src/public-join.ts`): the invite rides after its `#`.
     private const val JOIN_PATH = "/public/join"
 
     /// The invite in strut's join link, `https://<strut>/public/join[?lang=…]#action=i&d=…&c=…&a=…`, as the
-    /// `sphinx.chat://?action=i&…` link the page itself opens Peel with; null for any other text. https only, no user info, the
+    /// `sphinx.chat://?action=i&…` link with the same sections ([fromClipboard] hands it on as its `peel://join` form); null
+    /// for any other text. https only, no user info, the
     /// path exactly the join page's; the part after `#` is taken as the page takes it (a `sphinx.chat://?` before it dropped).
     fun fromJoinLink(text: String): String? {
         val hash = text.indexOf('#').takeIf { it >= 0 } ?: return null

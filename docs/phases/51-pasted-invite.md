@@ -62,5 +62,12 @@ cannot pay for its key exchange to the inviter (`not enough balance`), so the in
   `sphinx.chat://?…` link (anything else comes back trimmed). The paste button, the QR scan result and Continue use it;
   `InviteLink.parse` converts a `peel://join` link before the core reads it. Android has no intent filter for `peel://join`,
   so a tapped one is not opened by Peel yet.
+- **Since 2026-12-01 (sphinx-rs v0.8.46, stakwork/sphinx#453):** the core reads `peel://join?action=i&…` itself and makes it
+  (`makePeelInvite`), so nothing is converted to `sphinx.chat://` any more. `normalized`, `fromClipboard`, `fromDeepLink` and
+  `fromPeelLink` give every invite form (a `peel://join` link, a `sphinx.chat://?…` link, strut's join link) as its
+  `peel://join?…` link; that is what the invite field shows and what `parse` hands the core. `Engine.makeInvite` makes
+  `peel://join?…` invites; `InviteRecord.shareLink` still turns one made as `sphinx.chat://?…` into `peel://join`. The scanner
+  and the invite errors say "Peel invite". (The manifest has had a `peel://join` intent filter since #156, so a tapped one opens
+  Peel.)
 - **A tapped invite on a phone that already has an account** shows the `invite_ignored_account_exists` toast (`PeelApp`), once;
   its `a=` app still opens as before.

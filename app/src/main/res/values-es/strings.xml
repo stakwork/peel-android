@@ -10,8 +10,8 @@
     <string name="common_dismiss">Descartar</string>
 
     <!-- Messages for failures the engine and account code raise in English (ui/ErrorText.kt) -->
-    <string name="err_not_an_invite">Eso no parece una invitación de Sphinx.</string>
-    <string name="err_invite_too_long">Eso es demasiado largo para ser una invitación de Sphinx.</string>
+    <string name="err_not_an_invite">Eso no parece una invitación de Peel.</string>
+    <string name="err_invite_too_long">Eso es demasiado largo para ser una invitación de Peel.</string>
     <string name="err_invite_no_inviter">Esa invitación no indica a nadie para agregar.</string>
     <string name="err_invite_no_server">La invitación no indica qué servidor usar.</string>
     <string name="err_not_confirmed">Aún sin confirmar. Si sigue así, pide una nueva invitación.</string>
@@ -37,7 +37,7 @@
     <string name="onboarding_invite_detail">El enlace o código que alguien te envió.</string>
     <string name="onboarding_scan_qr">Escanear código QR</string>
     <string name="onboarding_scan_prompt">Apunta la cámara al código QR de la invitación.</string>
-    <string name="onboarding_not_an_invite_code">Ese código no es una invitación de Sphinx.</string>
+    <string name="onboarding_not_an_invite_code">Ese código no es una invitación de Peel.</string>
     <string name="onboarding_name_title">¿Cómo quieres que te llamen?</string>
     <string name="onboarding_invited_you">%1$s te invitó.</string>
     <string name="onboarding_invite_linked_title">Te han invitado</string>
@@ -148,7 +148,7 @@
     <string name="scan_label_open_peel">Abrir en Peel</string>
     <string name="scan_label_open_host_peel">Abrir %1$s en Peel</string>
     <string name="scan_label_link_box">Vincular un servidor Stadeum</string>
-    <string name="scan_label_invite">Invitación de Sphinx</string>
+    <string name="scan_label_invite">Invitación de Peel</string>
     <string name="scan_label_contact">Contacto</string>
     <string name="scan_label_tribe">Tribu</string>
     <string name="scan_label_invoice">Factura Lightning</string>

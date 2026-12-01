@@ -15,6 +15,7 @@ class InviteLinkTest {
     private val lsp = "03" + "cd".repeat(32)
     private val info = "${key}_${lsp}_123456"
     private val link = "sphinx.chat://?action=i&d=abc"
+    private val peelLink = "peel://join?action=i&d=abc"
 
     private fun reader(
         code: String = "c0de", host: String? = "lsp.example:8883", inviter: String? = info, alias: String? = "Alice",
@@ -39,8 +40,8 @@ class InviteLinkTest {
     @Test
     fun `garbage the core cannot read is not an invite`() {
         val failing = InviteReader { throw IllegalArgumentException("no") }
-        assertEquals("That doesn't look like a Sphinx invite.", refused("hello", failing))
-        assertEquals("That doesn't look like a Sphinx invite.", refused("   ", failing))
+        assertEquals("That doesn't look like a Peel invite.", refused("hello", failing))
+        assertEquals("That doesn't look like a Peel invite.", refused("   ", failing))
     }
 
     @Test
@@ -67,6 +68,29 @@ class InviteLinkTest {
         assertNull(InviteLink.parse(link, reader(host = " "), requireServer = false).server)
     }
 
+    /// Checked on the invite step, so a malformed invite never gets past it (iOS `Engine.signupInvite`).
+    @Test
+    fun `an invite naming a server Peel can't use is refused for a signup, not for adding the inviter`() {
+        for (host in listOf("lsp.example", "mqtt://lsp.example:1883", "ftp://lsp.example:21")) {
+            assertEquals(host, "The invite names a server Peel can't use.", refused(link, reader(host = host)))
+            assertEquals(host, host, InviteLink.parse(link, reader(host = host), requireServer = false).server)
+        }
+        // TLS by default, or plaintext to this device only.
+        assertEquals("lsp.example:8883", InviteLink.parse(peelLink, reader()).server)
+        assertEquals("mqtt://127.0.0.1:1883", InviteLink.parse(peelLink, reader(host = "mqtt://127.0.0.1:1883")).server)
+    }
+
+    @Test
+    fun `either form of a well-formed invite passes the check, a malformed one does not`() {
+        for (good in listOf(peelLink, link, "https://s.example/public/join#action=i&d=abc")) {
+            assertEquals(good, "lsp.example:8883", InviteLink.parse(good, reader()).server)
+        }
+        val core = InviteReader { qr -> if (qr.contains("d=abc")) InviteFields("c0de", "lsp.example:8883", info, null) else throw IllegalArgumentException() }
+        for (bad in listOf("peel://join?action=i", "peel://join?action=i&x=1", "hello")) {
+            assertEquals(bad, "That doesn't look like a Peel invite.", refused(bad, core))
+        }
+    }
+
     @Test
     fun `the inviter's contact info is normalised and a blank alias dropped`() {
         val invite = InviteLink.parse(link, reader(inviter = info.uppercase(), alias = "  "))
@@ -76,7 +100,7 @@ class InviteLinkTest {
 
     @Test
     fun `only an invite link prefills the invite step`() {
-        assertEquals("sphinx.chat://?action=i&d=abc", InviteLink.fromDeepLink("sphinx.chat", "i", "sphinx.chat://?action=i&d=abc"))
+        assertEquals(peelLink, InviteLink.fromDeepLink("sphinx.chat", "i", "sphinx.chat://?action=i&d=abc"))
         assertEquals("x", InviteLink.fromDeepLink("SPHINX.CHAT", "i", "x"))
         assertNull(InviteLink.fromDeepLink("sphinx.chat", "tribeV2", "x"))
         assertNull(InviteLink.fromDeepLink("https", "i", "x"))
@@ -127,21 +151,22 @@ class InviteLinkTest {
         // Only a section named exactly `a`.
         assertNull(InviteLink.appOf("$link&aa=$worker"))
         assertNull(InviteLink.appOf("$link&app=$worker"))
-        // The invite is read from the whole link, `a=` and all, as the core reads it (it passes over `a=`).
+        // The invite is read from the whole link, `a=` and all, as the core reads it (it passes over `a=`), as its peel://join form.
         var seen = ""
         val withApp = "$link&a=$worker"
         InviteLink.parse(withApp, InviteReader { seen = it; InviteFields("c0de", "lsp.example:8883", info, null) })
-        assertEquals(withApp, seen)
+        assertEquals("$peelLink&a=$worker", seen)
     }
 
     @Test
     fun `an invite link on the clipboard is taken whole with its app, and nothing else someone copied is`() {
         val app = "https%3A%2F%2Fs.example%2F%3Fapp%3Dstrut%252Fworker%26solo%3D1%26public%3D1"
         val copied = "sphinx.chat://?action=i&d=abc&c=BBBB&a=$app"
-        assertEquals(copied, InviteLink.fromClipboard(copied))
-        assertEquals("trimmed", copied, InviteLink.fromClipboard("  $copied\n"))
+        val asPeel = "peel://join?action=i&d=abc&c=BBBB&a=$app"
+        assertEquals(asPeel, InviteLink.fromClipboard(copied))
+        assertEquals("trimmed", asPeel, InviteLink.fromClipboard("  $copied\n"))
         assertEquals("https://s.example/?app=strut%2Fworker&solo=1&public=1", InviteLink.appOf(InviteLink.fromClipboard(copied)!!)?.url)
-        assertEquals("SPHINX.CHAT://?action=i&d=abc", InviteLink.fromClipboard("SPHINX.CHAT://?action=i&d=abc"))
+        assertEquals(peelLink, InviteLink.fromClipboard("SPHINX.CHAT://?action=i&d=abc"))
         for (other in listOf(
             null, "", "   ", "hello", "d=abc", "action=i&d=abc",
             "sphinx.chat://?action=tribeV2&pubkey=x",
@@ -158,7 +183,7 @@ class InviteLinkTest {
 
     @Test
     fun `strut's join link copied from a message is taken from the clipboard as the link the page opens Peel with`() {
-        val asTapped = "sphinx.chat://?action=i&d=abc&c=BBBB&a=$tasks"
+        val asTapped = "peel://join?action=i&d=abc&c=BBBB&a=$tasks"
         assertEquals(asTapped, InviteLink.fromClipboard(joinLink))
         assertEquals(asTapped, InviteLink.fromClipboard("\n$joinLink "))
         // The page's own `?lang=`, an upper-case scheme, and a `sphinx.chat://?` after the `#` (the page drops it too).
@@ -195,19 +220,20 @@ class InviteLinkTest {
         assertEquals(want, InviteLink.appOf("d=abc&c=BBBB&a=$tasks")?.url)
         // A join link with no `a=` opens nothing; the invite is read as before.
         assertNull(InviteLink.appOf("https://s.example/public/join#action=i&d=abc"))
-        // Whatever form it came in, the core is handed the text whole (it finds `d=`/`c=` by prefix and passes over the rest).
+        // Whatever form it came in, the core is handed its peel://join link with every section (it finds `d=`/`c=` by prefix and
+        // passes over the rest).
         var seen = ""
         InviteLink.parse(joinLink, InviteReader { seen = it; InviteFields("c0de", "lsp.example:8883", info, null) })
-        assertEquals(joinLink, seen)
+        assertEquals("peel://join?action=i&d=abc&c=BBBB&a=$tasks", seen)
     }
 
     @Test
-    fun `every form of an invite normalizes to the sphinx link`() {
-        assertEquals(link, InviteLink.normalized("peel://join?action=i&d=abc"))
-        assertEquals(link, InviteLink.normalized("PEEL://JOIN/?action=i&d=abc"))
-        assertEquals(link, InviteLink.normalized("  https://s.example/public/join#action=i&d=abc\n"))
-        assertEquals(link, InviteLink.normalized(" $link "))
-        assertEquals("sphinx.chat://?action=i&d=abc&a=x", InviteLink.normalized("peel://join?action=i&d=abc&a=x"))
+    fun `every form of an invite normalizes to the peel join link`() {
+        assertEquals(peelLink, InviteLink.normalized("peel://join?action=i&d=abc"))
+        assertEquals(peelLink, InviteLink.normalized("PEEL://JOIN/?action=i&d=abc"))
+        assertEquals(peelLink, InviteLink.normalized("  https://s.example/public/join#action=i&d=abc\n"))
+        assertEquals(peelLink, InviteLink.normalized(" $link "))
+        assertEquals("peel://join?action=i&d=abc&a=x", InviteLink.normalized("peel://join?action=i&d=abc&a=x"))
     }
 
     @Test
@@ -224,15 +250,25 @@ class InviteLinkTest {
         assertEquals(Invite("c0de", "lsp.example:8883", info, "Alice"), InviteLink.parse("peel://join?action=i&d=abc", reader()))
     }
 
+    /// The core (sphinx-rs v0.8.46) reads `peel://join` itself, so every invite form reaches it as that link.
     @Test
-    fun `a peel join link is read as the sphinx chat link with the same query, strictly`() {
+    fun `the core is handed the peel join link for every form`() {
+        for (text in listOf(peelLink, link, "  $link\n", "https://s.example/public/join#action=i&d=abc", "PEEL://JOIN?action=i&d=abc")) {
+            var seen = ""
+            InviteLink.parse(text, InviteReader { seen = it; InviteFields("c", "h:1", info, null) })
+            assertEquals(text, peelLink, seen)
+        }
+    }
+
+    @Test
+    fun `a peel join link is kept with its query, strictly`() {
         val query = "action=i&d=abc&c=BBBB&a=https%3A%2F%2Fs.example%2F"
-        val taken = "sphinx.chat://?$query"
+        val taken = "peel://join?$query"
         assertEquals(taken, InviteLink.fromPeelLink("peel://join?$query"))
         assertEquals(taken, InviteLink.fromPeelLink("PEEL://JOIN/?$query"))
         assertEquals(taken, InviteLink.fromDeepLink("peel", "i", "peel://join?$query"))
         assertEquals(taken, InviteLink.fromClipboard("  peel://join?$query\n"))
-        assertEquals("sphinx.chat://?action=i&d=abc", InviteLink.fromDeepLink("sphinx.chat", "i", "sphinx.chat://?action=i&d=abc"))
+        assertEquals(peelLink, InviteLink.fromDeepLink("sphinx.chat", "i", "sphinx.chat://?action=i&d=abc"))
         for (other in listOf(
             null, "", "peel://join", "peel://join?", "peel://join?action=i", "peel://join?action=i&d=", "peel://join?d=abc",
             "peel://join?action=i&action=i&d=abc", "peel://join?action=tribeV2&d=abc", "peel://join/x?action=i&d=abc",
@@ -253,7 +289,12 @@ class InviteLinkTest {
         assertEquals("peel://join?action=i&d=abc", InviteLink.toPeelLink("SPHINX.CHAT://?action=i&d=abc"))
         assertEquals("nothing", InviteLink.toPeelLink("nothing"))
         val link = "sphinx.chat://?action=i&d=abc&c=BBBB"
-        assertEquals(link, InviteLink.fromPeelLink(InviteLink.toPeelLink(link)))
+        assertEquals("peel://join?action=i&d=abc&c=BBBB", InviteLink.fromPeelLink(InviteLink.toPeelLink(link)))
+        // Made as peel://join since sphinx-rs v0.8.46: shared as made.
+        assertEquals(peelLink, InviteLink.toPeelLink(peelLink))
+        assertEquals(peelLink, InviteLink.toPeelLink("PEEL://JOIN?action=i&d=abc"))
+        assertEquals("peel://join?action=i", InviteLink.toPeelLink("peel://join?action=i"))
+        assertEquals(peelLink, InviteRecord("c", peelLink, 1, null, null, "t", InviteRecord.Status.READY, 0).shareLink)
         assertEquals("peel://join?action=i&d=abc", InviteRecord("c", "sphinx.chat://?action=i&d=abc", 1, null, null, "t", InviteRecord.Status.READY, 0).shareLink)
     }
 }
