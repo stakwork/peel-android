@@ -31,6 +31,21 @@ class TalkOpenerTest {
         assertNull(opener.page)
     }
 
+    /// docs/phases/60-box-talk.md: a box's card on its Talk call opens here, and goes, with its token, once the box does.
+    @Test fun `a box's page stays while its box is linked and goes when it is not`() {
+        val box = com.sphinx.peel.engine.BoxFixture.box("https://strut.peel.stakwork.ai")
+        val page = box.home.alone("artifact", "/jobs/j1/files/plan.md", "Plan")!!
+        var links = listOf(box)
+        val shows = { p: OrgPageRequest -> links.any { it.peer == p.peer } }
+        val opener = TalkOpener()
+        opener.showPage(page)
+        opener.workspacesChanged(emptyList(), shows)
+        assertEquals(page, opener.page)
+        links = emptyList()
+        opener.workspacesChanged(listOf(acme), shows)
+        assertNull(opener.page)
+    }
+
     @Test fun `a link keeps nothing and goes as it is`() {
         val opener = TalkOpener()
         assertEquals("https://example.com/x?a=1", opener.link("https://example.com/x?a=1"))

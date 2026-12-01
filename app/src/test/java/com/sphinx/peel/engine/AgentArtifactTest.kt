@@ -226,6 +226,125 @@ class AgentArtifactTest {
         assertTrue(AgentMessages.strutArtifacts(body("""{"strut":"x"}""")).isEmpty())
     }
 
+    // MARK: A box's post (`metadata.strut.box`, strut's plans/tribe-cards-from-a-box.md §2–3)
+
+    private val boxAddress = "https://strut.peel.stakwork.ai"
+    private fun boxPost(entries: String, box: String = "\"$boxAddress\"") =
+        AgentMessages.strutEntries(JSONObject("""{"box":$box,"conversation":"host/sphinx/3f9a","run":"r1","artifacts":[$entries]}"""))
+
+    /// The plan's §2 example, read as §3's table maps it.
+    @Test fun `a box's post is read as targets on that box`() {
+        val read = boxPost(
+            """{"id":"plan","kind":"markdown","title":"Plan","url":"/jobs/j7/files/plan.md"},
+            {"id":"board","kind":"app","title":"Board","label":"App","app":{"name":"acme/board","version":"v3"}},
+            {"id":"brief","kind":"markdown","title":"Brief","peer":"openlaw","job":"j9","path":"brief.md"},
+            {"id":"pr","kind":"pull_request","title":"PR #12","url":"https://github.com/acme/web/pull/12"}""",
+        )
+        assertEquals(listOf("Plan", "Board", "Brief", "PR #12"), read.map { it.title })
+        assertEquals(
+            listOf(
+                BoxTarget(boxAddress, AgentHandle.File("/jobs/j7/files/plan.md")),
+                BoxTarget(boxAddress, AgentHandle.App("acme/board@v3")),
+                BoxTarget(boxAddress, AgentHandle.File("/peers/openlaw/jobs/j9/files/brief.md")),
+                null,
+            ),
+            read.map { it.box },
+        )
+        // Never a Hive handle: a box is no org of Stadeum's.
+        assertTrue(read.all { it.handle == null })
+        assertEquals(listOf(null, null, null, "https://github.com/acme/web/pull/12"), read.map { it.url })
+        assertEquals("App", read[1].label)
+        assertEquals(listOf("artifact", "app", "artifact"), read.take(3).map { it.box!!.query })
+        assertEquals(listOf("/jobs/j7/files/plan.md", "acme/board@v3", "/peers/openlaw/jobs/j9/files/brief.md"), read.take(3).map { it.box!!.value })
+        assertEquals("strut.peel.stakwork.ai", read[0].box!!.host)
+    }
+
+    @Test fun `each entry maps as the table says`() {
+        val read = boxPost(
+            """{"id":"a","title":"Live","app":{"name":"board"}},
+            {"id":"b","title":"Doc","url":"/apps/infinite-canvas/v21/files/dist/index.html"},
+            {"id":"c","title":"Active doc","url":"/apps/tools%2Fboard/files/dist/index.html"},
+            {"id":"d","title":"Run file","url":"/artifacts/1792155720000/shots/001.png"},
+            {"id":"e","title":"Job file","url":"/jobs/peer%2Fj-1/files/docs/Lisbon%20plan.md"},
+            {"id":"f","title":"Far","peer":"web","via":"billing","job":"peer/j-7","path":"/shots/a b.png"}""",
+        )
+        assertEquals(
+            listOf(
+                AgentHandle.App("board"),
+                AgentHandle.App("infinite-canvas@v21"),
+                AgentHandle.App("tools/board"),
+                AgentHandle.File("/artifacts/1792155720000/shots/001.png"),
+                AgentHandle.File("/jobs/peer%2Fj-1/files/docs/Lisbon%20plan.md"),
+                AgentHandle.File("/peers/web/peers/billing/jobs/peer%2Fj-7/files/shots/a%20b.png"),
+            ),
+            read.map { it.box?.handle },
+        )
+    }
+
+    /// Anything else is no card: absolute values, `//`, `..`, other routes, bad names, a peer's app.
+    @Test fun `anything else on a box is no card`() {
+        val read = boxPost(
+            """{"id":"1","title":"Plain http","url":"http://strut.peel.stakwork.ai/jobs/j/files/x"},
+            {"id":"2","title":"Other host","url":"//evil.example/jobs/j/files/x"},
+            {"id":"3","title":"Up","url":"/jobs/j/files/../secrets.json"},
+            {"id":"4","title":"Escaped up","url":"/jobs/j/files/%2e%2e/secrets.json"},
+            {"id":"5","title":"Route","url":"/workflows/job/runs/r1"},
+            {"id":"6","title":"Peers url","url":"/peers/web/jobs/j/files/x"},
+            {"id":"7","title":"App data","url":"/apps/board/v1/files/data.json"},
+            {"id":"8","title":"Org app","app":{"name":"@acme/board"}},
+            {"id":"9","title":"Bad name","app":{"name":"../board"}},
+            {"id":"10","title":"Bad version","app":{"name":"board","version":"latest"}},
+            {"id":"11","title":"Peer app","peer":"web","app":{"name":"board"}},
+            {"id":"12","title":"Bad peer","peer":"a/b","job":"j","path":"x.md"},
+            {"id":"13","title":"Peer up","peer":"web","job":"j","path":"../../secrets.json"},
+            {"id":"14","title":"No job","peer":"web","path":"x.md"},
+            {"id":"15","title":"Doc of org app","url":"/apps/%40acme%2Fboard/files/dist/index.html"},
+            {"id":"16","title":"Javascript","url":"javascript:alert(1)"},
+            {"id":"17","title":"Path only","path":"/jobs/j/files/x.md"},
+            {"id":"18","title":"Nothing"},
+            {"id":"19","url":"/jobs/j/files/x.md"},
+            {"id":"ok","title":"Kept","url":"/jobs/j/files/x.md"}""",
+        )
+        assertEquals(listOf("Kept"), read.map { it.title })
+    }
+
+    @Test fun `a post with a workspace is Hive's, and one without a box reads as none`() {
+        val both = AgentMessages.strutEntries(JSONObject("""{"workspace":"acme","box":"$boxAddress","artifacts":[{"id":"p","title":"Plan","url":"/jobs/j/files/p.md"}]}"""))
+        assertEquals(AgentHandle.File("/peers/acme/jobs/j/files/p.md"), both.single().handle)
+        assertNull(both.single().box)
+        for (box in listOf("null", "5", "\"\"", "\"not an address\"", "\"javascript:alert(1)\"", "\"https://${"a".repeat(600)}.example\"")) {
+            assertTrue(box, boxPost("""{"id":"p","title":"Plan","url":"/jobs/j/files/p.md"}""", box = box).isEmpty())
+        }
+        assertTrue(AgentMessages.strutEntries(JSONObject("""{"artifacts":[{"id":"p","title":"Plan","url":"/jobs/j/files/p.md"}]}""")).isEmpty())
+        // A tribe's post carries it in `metadata.strut`.
+        val post = body("""{"strut":{"box":"$boxAddress","artifacts":[{"id":"p","title":"Plan","url":"/jobs/j/files/p.md"}]}}""")
+        assertEquals(BoxTarget(boxAddress, AgentHandle.File("/jobs/j/files/p.md")), AgentMessages.strutArtifacts(post).single().box)
+    }
+
+    /// Only a box linked at exactly the post's address, trailing `/` aside: a forged or lookalike address gets no token.
+    @Test fun `a target opens only on the box linked at its exact address`() {
+        val linked = listOf(BoxFixture.box("https://strut.other.example"), BoxFixture.box(boxAddress), BoxFixture.box("https://x.example/lab"))
+        fun on(box: String) = BoxTarget(box, AgentHandle.File("/jobs/j/files/x.md")).on(linked)?.url
+        assertEquals(boxAddress, on(boxAddress))
+        assertEquals(boxAddress, on("$boxAddress/"))
+        assertEquals(boxAddress, on("$boxAddress//"))
+        assertEquals("https://x.example/lab", on("https://x.example/lab/"))
+        for (other in listOf(
+            "http://strut.peel.stakwork.ai", "https://STRUT.peel.stakwork.ai", "https://strut.peel.stakwork.ai.evil.example",
+            "https://evil.example/strut.peel.stakwork.ai", "https://strut.peel.stakwork.ai:8443", "https://strut.peel.stakwork.ai/lab",
+            "https://user@strut.peel.stakwork.ai", "https://x.example", "https://x.example/lab/x",
+        )) assertNull(other, on(other))
+        assertNull(BoxTarget(boxAddress, AgentHandle.File("/jobs/j/files/x.md")).on(emptyList()))
+    }
+
+    @Test fun `a box's app asks first naming the app`() {
+        val app = AgentArtifact("b", "Board", box = BoxTarget(boxAddress, AgentHandle.App("acme/board@v3")))
+        assertTrue(app.asksBeforeOpening(inTribe = true))
+        assertFalse(app.asksBeforeOpening(inTribe = false))
+        assertEquals("Open the app “acme/board” v3 from peel? Anyone in the tribe could have sent this link.", app.tribeAppQuestion("peel"))
+        assertFalse(AgentArtifact("p", "Plan", box = BoxTarget(boxAddress, AgentHandle.File("/jobs/j/files/p.md"))).asksBeforeOpening(inTribe = true))
+    }
+
     // MARK: A tribe's app asks first
 
     @Test fun `a tribes app asks first naming what it opens`() {

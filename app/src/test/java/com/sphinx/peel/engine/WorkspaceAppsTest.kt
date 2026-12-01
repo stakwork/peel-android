@@ -78,6 +78,14 @@ class WorkspaceAppsTest {
         assertFalse(Stadeum.showsApps(emptyList(), null, openedApps = false))
         assertTrue(Stadeum.showsApps(listOf(HivePeer("w1", "https://w1.example.com", "t", null)), null, openedApps = false))
     }
+
+    // docs/phases/60-box-talk.md: a linked box that takes a Talk call has its row in Apps, with no workspace.
+    @Test
+    fun `gate follows a linked box that talks`() {
+        assertTrue(Stadeum.showsApps(emptyList(), null, boxTalks = true))
+        assertTrue(Stadeum.showsApps(openedApps = false, boxHomes = listOf(TalkHome.of(BoxFixture.box("https://strut.peel.stakwork.ai")))))
+        assertFalse(Stadeum.showsApps(openedApps = false, boxHomes = emptyList()))
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)

@@ -358,6 +358,11 @@ class OrgPageRequest(
     fun app(link: StrutAppLink, title: String? = this.title): OrgPageRequest? =
         StrutUI.page(url, "app", link.app.app, input = link.input)?.let { OrgPageRequest(it, token, peer, workspace, title) }
 
+    /// [value] as [query] (`artifact` or `app`) alone on this strut's UI, as a page of its own with this page's token (a box's
+    /// deliverable in a tribe, [BoxTarget]). Null when this page's address is not a URL.
+    fun alone(query: String, value: String, title: String? = this.title): OrgPageRequest? =
+        StrutUI.page(url, query, value)?.let { OrgPageRequest(it, token, peer, workspace, title) }
+
     /// The script that hands the token to strut's UI (its `strut/apiKey` in `sessionStorage`), run before the page's own and only
     /// in its folder on the org's origin. The strings as JSON literals, no `/` escaped: the literals are a script's, never inside
     /// a tag. As iOS's `handOver`, character for character.

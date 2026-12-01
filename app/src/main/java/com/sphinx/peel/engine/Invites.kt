@@ -7,7 +7,7 @@ import uniffi.sphinxrs.SphinxException
 import uniffi.sphinxrs.addContact as coreAddContact
 import uniffi.sphinxrs.cancelInvite as coreCancelInvite
 import uniffi.sphinxrs.codeFromInvite as coreCodeFromInvite
-import uniffi.sphinxrs.makeInvite as coreMakeInvite
+import uniffi.sphinxrs.makePeelInvite as coreMakePeelInvite
 
 /// Contacts and invites on the engine. Ported from PeelCore's `Engine+Contacts.swift`,
 /// `Engine+Messages.swift` (`addContact`) and `Engine+Account.swift` (`addInviterIfPending`).
@@ -145,8 +145,9 @@ suspend fun Engine.makeInvite(
             ordered = true,
         ) { time, state ->
             // The official apps also pass the tribes host and the config's default tribe; with
-            // none (production's is empty) the core leaves the tribe out. The inviter is this account.
-            coreMakeInvite(seed, time, state, "${server.host}:${server.port}", amountMsat.toULong(), alias, null, null, null, null)
+            // none (production's is empty) the core leaves the tribe out. The inviter is this account. The link comes back
+            // as `peel://join?action=i&…` (sphinx-rs v0.8.46), kept and shared as made.
+            coreMakePeelInvite(seed, time, state, "${server.host}:${server.port}", amountMsat.toULong(), alias, null, null, null, null)
         }
     } catch (e: NotConnectedException) {
         record?.tag?.let { storage.markSendStatus(it, SendStatus.FAILED) }

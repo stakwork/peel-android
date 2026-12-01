@@ -1,7 +1,7 @@
 package com.sphinx.peel.engine
 
 /// What Copy and Share send for an invite someone made: a short message with the context a stranger needs and an https
-/// join link, in place of the bare `sphinx.chat://?…` link (which a messenger does not make tappable and a phone without
+/// join link, in place of the bare `peel://join?…` link (which a messenger does not make tappable and a phone without
 /// Peel cannot open). The words are string resources, passed in as templates so this stays pure and JVM-tested. The QR
 /// code keeps the raw link. [InviteLink.find] reads the link back out of the whole message when it is pasted.
 object InviteShare {

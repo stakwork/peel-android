@@ -105,6 +105,7 @@ object CallController {
             store.otherCall = { phase?.title }
             store.preflight = ::talkPreflight
             store.onChanged = ::talkChanged
+            store.startBox = { home, voice -> Boxes.calls.talk(home, voice) }
         }
         ProcessLifecycleOwner.get().lifecycle.addObserver(LifecycleEventObserver { _, event ->
             when (event) {

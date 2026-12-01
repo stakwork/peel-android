@@ -163,6 +163,10 @@ data class BoxLink(
     val person: String get() = person(name, actor) ?: ""
     /// The id its page carries ([home]), which says whose page it is ([BoxesModel.shows]).
     val peer: String get() = "box:$url"
+    /// Its id as a peer of the Mac's own strut, which a deliverable from its Jamie in the agent's DM names as its first hop
+    /// (`/peers/peel/…`, `@peel/<app>`): its [shortName] (iOS `BoxLink.peerID`; peel's docs/box-agent-peer.md, D1). Not to be
+    /// confused with [peer], its page's id here.
+    val peerId: String get() = shortName
 
     override fun toString() = "box link to $host"
 
@@ -208,6 +212,19 @@ data class BoxLink(
             val scheme = uri.scheme?.lowercase()
             if (Seller.isLoopback(host)) return allowsLoopback && scheme in listOf("http", "https")
             return scheme == "https"
+        }
+
+        /// The servers of [links] the Mac puts on its own strut as peers beside [workspaces] (iOS `BoxLink.peers(of:besides:allowsLoopback:)`;
+        /// peel's docs/box-agent-peer.md), in the order linked: each one Peel sends a token to ([reachable]), whose short name is a
+        /// peer id that no workspace and no server linked before it has (it waits off strut until the other goes), and whose member's
+        /// actor can begin a thread there (one strut id segment). Android puts nothing on a strut: it reads this to know which server
+        /// a deliverable from the agent's DM names, the same one the Mac handed the turn to.
+        fun peers(links: List<BoxLink>, workspaces: List<HivePeer>, allowsLoopback: Boolean): List<BoxLink> {
+            val taken = workspaces.mapTo(mutableSetOf()) { it.id }
+            return links.filter { link ->
+                reachable(link.url, allowsLoopback) && AgentHandle.isPeerId(link.peerId) &&
+                    AgentHandle.isId(link.actor) && '/' !in link.actor && taken.add(link.peerId)
+            }
         }
 
         /// The links kept in [store], none when nothing is. Throws when what is kept cannot be read: it is never written over then.
@@ -328,6 +345,21 @@ class BoxClient(val box: String, private val http: BoxHttp = OkHttpBox()) {
         if (r.status == 401) return false
         if (r.status != 200) throw failure(r.status, r.body, linking = false, couldNot = "check Peel's link")
         return true
+    }
+
+    /// The apps the box lists to [link]'s member (`GET /apps` with the token, the answer at most [APPS_LIMIT]): every one but the
+    /// libraries, pinned as a tab or not ([WorkspaceApp.boxListing]; docs/phases/59-box-apps.md). A 401 is the token refused
+    /// ([BoxTokenRefused], which [BoxesModel.asMember] renews once); any other refusal is an [AppsReadException] with its status
+    /// (a 403 or 404 lists none for the box).
+    suspend fun apps(link: BoxLink): List<WorkspaceApp> {
+        val r = http.call("GET", "$box/apps", null, link.token, APPS_LIMIT, 20)
+        if (r.status == 401) throw BoxTokenRefused(name)
+        if (r.status != 200) throw AppsReadException(r.status)
+        return try {
+            WorkspaceApp.boxListing(r.body, box)
+        } catch (_: org.json.JSONException) {
+            throw BoxException("$name's list of apps could not be read.")
+        }
     }
 
     private suspend fun request(method: String, path: String, json: String?): BoxResponse =

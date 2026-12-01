@@ -5,6 +5,9 @@ Status: written **without a build**: not compiled, not run, not device-tested, n
 `Sources/PeelUI/TalkStore.swift`/`TalkWave.swift`, `Apps/Shared/TalkSession.swift`/`TalkView.swift`. Read against LiveKit
 Android **2.29.2** (the version in `gradle/libs.versions.toml`), whose sources were checked on GitHub, not compiled against.
 
+Since phase 60 ([60-box-talk.md](60-box-talk.md)) a linked Stadeum box is a home too: a Talk row after the workspaces', started as
+the box's member through `Boxes.calls`, never one of Stadeum's workspaces.
+
 ## Built
 - **`engine/Talk.kt`** (pure, JVM-tested in `TalkTest`; HTTP behind `TalkHttp`, like `HiveHttp`):
   - `TalkHome(id, name, url, token)`: `TalkHome.of(HivePeer)` = the peer's strut + its Stadeum token; null for an address that is

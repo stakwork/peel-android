@@ -232,6 +232,73 @@ class BoxesTest {
         assertNull(router.orgPage)
     }
 
+    /// A box's deliverable in a tribe (strut's plans/tribe-cards-from-a-box.md §3) opens alone on that box's own strut UI, under its
+    /// mount, with the member's token as the first request's bearer and never in the address, renewed once on a 401. A target on any
+    /// other address, a lookalike included, is never sent a token: no request at all.
+    @Test fun `a box's deliverable opens alone on that box as its member`() = runBlocking {
+        val box = strut(apps = { bearer -> if (bearer == "strut-person.renewed") BoxResponse(200, """{"apps":[]}""") else BoxResponse(401, "{}") })
+        val base = "http://127.0.0.1:3400/lab"
+        val store = MemoryBoxStore()
+        BoxLink.write(listOf(BoxFixture.box(base)), store)
+        val model = model(mapOf(base to box))
+        model.open(store)
+
+        val plan = model.page(BoxTarget("$base/", AgentHandle.File("/peers/openlaw/jobs/j9/files/brief.md")), "Brief")!!
+        assertEquals("$base/?artifact=%2Fpeers%2Fopenlaw%2Fjobs%2Fj9%2Ffiles%2Fbrief.md&solo=1", plan.url)
+        assertEquals(mapOf("Authorization" to "Bearer strut-person.renewed"), plan.request.headers)
+        assertEquals("Brief", plan.title)
+        assertTrue(model.shows(plan))
+        assertFalse(plan.url.contains("strut-person"))
+        val board = model.page(BoxTarget(base, AgentHandle.App("acme/board@v3")), "Board")!!
+        assertEquals("$base/?app=acme%2Fboard%40v3&solo=1", board.url)
+
+        val asked = box.calls.size
+        for (other in listOf("http://127.0.0.1:3400", "http://127.0.0.1:3401/lab", "http://127.0.0.1:3400/lab/x", "https://127.0.0.1:3400/lab")) {
+            assertNull(other, model.page(BoxTarget(other, AgentHandle.File("/jobs/j/files/x.md")), "X"))
+        }
+        assertEquals(asked, box.calls.size)
+    }
+
+    /// A deliverable from a linked server's Jamie in the agent's DM (peel's docs/box-agent-peer.md, D5; iOS
+    /// `BoxesTests.aServersLinkIsFollowedAndItsJamiesDeliverableOpensOnIt`): its first hop names the server by its short name, as the
+    /// Mac's strut has it, and it opens alone on that server's own strut UI as its member, that hop taken off and a second kept for
+    /// the server's own read-through; the token checked first and renewed once on a 401, never in the address. A handle naming
+    /// another, or none, opens nothing and asks no server. Two servers of one short name: the first linked is the one; a workspace
+    /// with that id comes before both.
+    @Test fun `a server's deliverable from the agent opens on it as its member`() = runBlocking {
+        val box = strut(apps = { bearer -> if (bearer == "strut-person.renewed") BoxResponse(200, """{"apps":[]}""") else BoxResponse(401, "{}") })
+        val base = "http://127.0.0.1:3400/lab"
+        val store = MemoryBoxStore()
+        BoxLink.write(listOf(BoxFixture.box(base), BoxFixture.box("http://127.0.0.1:3401")), store)
+        val model = model(mapOf(base to box))
+        model.open(store)
+
+        assertEquals(listOf(base), model.peers(emptyList()).map { it.url })
+        assertTrue(model.peers(listOf(HivePeer("127.0.0.1", "https://acme.sphinx.chat/lab", "t", "Acme"))).isEmpty())
+        val server = model.peers(emptyList()).single()
+        assertEquals("127.0.0.1", server.peerId)
+
+        val plan = model.page(server, AgentHandle.file("/peers/127.0.0.1/jobs/j7/files/plan.md")!!, "Plan")!!
+        assertEquals("$base/?artifact=%2Fjobs%2Fj7%2Ffiles%2Fplan.md&solo=1", plan.url)
+        assertEquals(mapOf("Authorization" to "Bearer strut-person.renewed"), plan.request.headers)
+        assertEquals("Plan", plan.title)
+        assertFalse(plan.url.contains("strut-person"))
+        assertTrue(model.shows(plan))
+        val board = model.page(server, AgentHandle.app("@127.0.0.1/board@v3")!!, "Board")!!
+        assertEquals("$base/?app=board%40v3&solo=1", board.url)
+        assertEquals(mapOf("Authorization" to "Bearer strut-person.renewed"), board.request.headers)
+        // A file its Jamie read from another server keeps that hop, for the server's own read-through.
+        val report = model.page(server, AgentHandle.file("/peers/127.0.0.1/peers/lab/jobs/j2/files/report.md")!!, "Report")!!
+        assertEquals("$base/?artifact=%2Fpeers%2Flab%2Fjobs%2Fj2%2Ffiles%2Freport.md&solo=1", report.url)
+
+        val asked = box.calls.size
+        assertNull(model.page(server, AgentHandle.file("/peers/acme/jobs/j7/files/plan.md")!!, "Plan"))
+        assertNull(model.page(server, AgentHandle.app("@acme/board")!!, "Board"))
+        assertNull(model.page(server, AgentHandle.file("/jobs/j7/files/plan.md")!!, "Plan"))
+        assertNull(model.page(server, AgentHandle.app("board")!!, "Board"))
+        assertEquals(asked, box.calls.size)
+    }
+
     /// A box the box still refuses after a fresh token is let go too; a box that answers neither is said and kept.
     @Test fun `a box that refuses a fresh token is let go`() = runBlocking {
         val refuses = strut(apps = { BoxResponse(401, "{}") })

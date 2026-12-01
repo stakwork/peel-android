@@ -43,10 +43,11 @@ object Signup {
         pin: String,
         network: String = "bitcoin",
     ): Engine = withContext(Dispatchers.Default) {
+        // An invite Peel can't sign up with is an [InviteProblem]: onboarding starts again from the welcome screen.
         val address = try {
             ServerAddress.named(invite.server ?: throw InviteProblem.NO_SERVER)
         } catch (e: IllegalArgumentException) {
-            throw Failed(e.message ?: "The invite names a server Peel can't use.")
+            throw InviteProblem.UNUSABLE_SERVER
         }
         if (invite.inviterContactInfo == null) throw InviteProblem.NO_INVITER
         val name = alias.trim()

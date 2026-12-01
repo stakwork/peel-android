@@ -64,6 +64,11 @@ picked box (or No Jamie) and a menu, the line under it in iOS's words with boxes
 your boxes…" while they are read; a box that could not be read is said under the row (with Try again when no box could be).
 Strings in `strings_people.xml`, Spanish too.
 
+## Deliverables
+
+A box's Jamie's replies name the box (`metadata.strut.box`), and their deliverables are cards that open on that box for a reader
+linked to it: phase 58 (docs/phases/58-box-tribe-cards.md).
+
 ## Decided
 
 - **Boxes only.** Hive's tribe linking (`jamieLinks`, `linkTribe`, `unlinkTribe`) stays unported (`Hive.kt`).

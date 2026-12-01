@@ -10,8 +10,8 @@
     <string name="common_dismiss">Descartar</string>
 
     <!-- Messages for failures the engine and account code raise in English (ui/ErrorText.kt) -->
-    <string name="err_not_an_invite">Eso no parece una invitación de Sphinx.</string>
-    <string name="err_invite_too_long">Eso es demasiado largo para ser una invitación de Sphinx.</string>
+    <string name="err_not_an_invite">Eso no parece una invitación de Peel.</string>
+    <string name="err_invite_too_long">Eso es demasiado largo para ser una invitación de Peel.</string>
     <string name="err_invite_no_inviter">Esa invitación no indica a nadie para agregar.</string>
     <string name="err_invite_no_server">La invitación no indica qué servidor usar.</string>
     <string name="err_not_confirmed">Aún sin confirmar. Si sigue así, pide una nueva invitación.</string>
@@ -28,6 +28,7 @@
     <!-- Onboarding -->
     <string name="onboarding_welcome">Te damos la bienvenida a Peel</string>
     <string name="onboarding_tagline">Mensajes privados, pagos y un asistente que trabaja para ti.</string>
+    <string name="invite_ignored_account_exists">Esta invitación es para crear una cuenta nueva. Peel ya tiene una cuenta en este teléfono. Para usar la invitación, ve a Tú → Olvidar esta cuenta primero.</string>
     <string name="onboarding_join">Unirme con una invitación</string>
     <string name="onboarding_restore">Restaurar con palabras de recuperación</string>
     <string name="onboarding_no_invite">¿No tienes invitación? Pídesela a un amigo que use Peel.</string>
@@ -36,9 +37,15 @@
     <string name="onboarding_invite_detail">El enlace o código que alguien te envió.</string>
     <string name="onboarding_scan_qr">Escanear código QR</string>
     <string name="onboarding_scan_prompt">Apunta la cámara al código QR de la invitación.</string>
-    <string name="onboarding_not_an_invite_code">Ese código no es una invitación de Sphinx.</string>
+    <string name="onboarding_not_an_invite_code">Ese código no es una invitación de Peel.</string>
     <string name="onboarding_name_title">¿Cómo quieres que te llamen?</string>
     <string name="onboarding_invited_you">%1$s te invitó.</string>
+    <string name="onboarding_invite_linked_title">Te han invitado</string>
+    <string name="onboarding_invite_invited_you_to_peel">te invitó a Peel</string>
+    <string name="onboarding_invite_invited_by">Invitación de %1$s</string>
+    <string name="onboarding_invite_ready">Tu invitación está lista</string>
+    <string name="onboarding_invite_use_different">Usar otra invitación</string>
+    <string name="onboarding_link_broken">Este enlace de invitación no funciona. Pide una invitación nueva.</string>
     <string name="onboarding_name_label">Nombre</string>
     <string name="onboarding_words_detail">Escríbelas en orden o pega las doce.</string>
     <string name="onboarding_words_invalid">Esas doce palabras no forman una cuenta válida. Revisa cada una.</string>
@@ -106,32 +113,24 @@
     <string name="chats_title">Chats</string>
     <string name="chats_threads">Hilos</string>
     <string name="chats_mentions">Menciones</string>
-    <string name="chats_unread">No leídos</string>
-    <string name="chats_recent">Recientes</string>
-    <string name="chats_separated">Separados</string>
-    <string name="chats_tribes">Tribus</string>
-    <string name="chats_direct">Mensajes directos</string>
-    <string name="chats_show_all_chats">Mostrar los %1$d chats</string>
-    <string name="chats_show_all_tribes">Mostrar las %1$d tribus</string>
-    <string name="chats_show_all_people">Mostrar las %1$d personas</string>
-    <string name="chats_show_fewer">Mostrar menos</string>
     <string name="chats_join_tribe">Unirme a una tribu</string>
     <string name="chats_create_tribe">Crear una tribu</string>
     <string name="chats_add_contact">Agregar contacto</string>
     <string name="chats_invite_someone">Invitar a alguien</string>
-    <string name="chats_no_results">Sin resultados para \"%1$s\"</string>
-    <string name="chats_search_hint">Buscar chats</string>
-    <string name="chats_clear">Borrar</string>
     <string name="chats_restoring">Restaurando tus chats</string>
     <string name="chats_restoring_detail">Aparecerán aquí a medida que lleguen. Esto puede tardar un poco.</string>
     <string name="chats_none_yet">Aún no hay chats</string>
-    <string name="chats_none_detail">Únete a una tribu o agrega a alguien abajo y aparecerán aquí.</string>
+    <string name="chats_none_detail">Añade a alguien o únete a una tribu, y aparecerán aquí.</string>
     <string name="chats_connected">Conectado</string>
     <string name="chats_not_connected">Sin conexión</string>
     <string name="chats_on_call">En una llamada</string>
     <string name="chats_muted">Silenciado</string>
     <string name="chats_new">NUEVO</string>
     <string name="chats_invite">Invitación</string>
+    <string name="chats_pages">Menciones e hilos</string>
+    <string name="chats_show_on_chats">Mostrar en Chats</string>
+    <string name="chats_new_chat">Nuevo chat</string>
+    <string name="chats_remove_from_chats">Quitar de Chats</string>
 
     <plurals name="duration_seconds">
         <item quantity="one">%1$d segundo</item>
@@ -149,7 +148,7 @@
     <string name="scan_label_open_peel">Abrir en Peel</string>
     <string name="scan_label_open_host_peel">Abrir %1$s en Peel</string>
     <string name="scan_label_link_box">Vincular un servidor Stadeum</string>
-    <string name="scan_label_invite">Invitación de Sphinx</string>
+    <string name="scan_label_invite">Invitación de Peel</string>
     <string name="scan_label_contact">Contacto</string>
     <string name="scan_label_tribe">Tribu</string>
     <string name="scan_label_invoice">Factura Lightning</string>

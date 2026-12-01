@@ -12,19 +12,27 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /// The strut boxes this account is linked to (strut's plans/people-and-hosts.md §2.1; [BoxLink]; iOS `PeelUI/Boxes.swift`,
 /// docs/phases/45-box-link.md): a box's `peel://strut/link` waits for the person's yes ("Link Peel to <host> as <name>?"), is signed
 /// with the account's key and kept beside Stadeum's pairing ([BoxStore]), its token renewed by signing again about daily while the
 /// account is open. A box whose member removed the link (`403 not_linked`) is let go and said once. Opening one shows its own strut
-/// UI as the member, where its apps are listed and opened ([home]). Observable: its state is Compose state.
+/// UI as the member, where its apps are listed and opened ([home]); its apps are also listed in Apps beside Hive's, read as its member
+/// ([readApps], [apps]) and each opened alone on the box ([page] of an app; docs/phases/59-box-apps.md). Observable: its state is
+/// Compose state.
 ///
 /// [dispatcher] is where its work runs and its state changes: the main thread in the app (iOS's `@MainActor`), so nothing here
 /// races the screens that read it.
 class BoxesModel(
     private val clientFor: (String) -> BoxClient = { BoxClient(it, sharedHttp) },
-    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val now: () -> Instant = { Instant.now() },
     /// How long the renewal loop waits (milliseconds).
     private val sleep: suspend (Long) -> Unit = { delay(it) },
@@ -42,6 +50,22 @@ class BoxesModel(
     var problem: String? by mutableStateOf(null)
     /// A box let go because its member removed the link there: said once.
     var notice: String? by mutableStateOf(null)
+
+    /// Each box's apps as last read ([readApps]), by its address. In memory only, never kept (no [PinnedAppRecord] for a box's
+    /// app: a box answers directly, so its pinned apps show once it does).
+    private var appsByBox: Map<String, List<WorkspaceApp>> by mutableStateOf(emptyMap())
+    /// The boxes (their addresses) that did not answer the last read.
+    private var unreadAppBoxes: Set<String> by mutableStateOf(emptySet())
+    /// Whether a read of the boxes' apps is under way.
+    var readingApps: Boolean by mutableStateOf(false); private set
+    private val appsReading = Mutex()
+
+    /// The linked boxes' apps as last read, in the order the boxes were linked: listed in Apps beside the workspaces' and pinned
+    /// under Chats' Apps row (docs/phases/59-box-apps.md). A box forgotten or let go takes its apps at once.
+    val apps: List<WorkspaceApp> get() = links.flatMap { appsByBox[it.url].orEmpty() }
+
+    /// The linked boxes that did not answer the last read of their apps: Apps names them ("Couldn't read … just now").
+    val unreadApps: List<BoxLink> get() = links.filter { it.url in unreadAppBoxes }
 
     /// Signs a box's challenge with the open account's key ([Engine.signBoxLink]); null while no account is open.
     var sign: (suspend (BoxChallenge) -> VisitorSignature)? = null
@@ -91,6 +115,8 @@ class BoxesModel(
         linking = null
         problem = null
         notice = null
+        appsByBox = emptyMap()
+        unreadAppBoxes = emptySet()
     }
 
     /// The account is forgotten: its boxes go with it, since the links are its key's (iOS `Profile.delete`). A restore links again
@@ -183,6 +209,7 @@ class BoxesModel(
         try {
             BoxLink.write(kept, store)
             links = kept
+            forgetApps(box.url)
             problem = null
         } catch (e: Exception) {
             problem = noted(e, "forget ${box.shortName}")
@@ -222,6 +249,38 @@ class BoxesModel(
         }
     }
 
+    /// [target] alone on its box's own strut UI as the member (a box's deliverable in a tribe; strut's plans/tribe-cards-from-a-box.md
+    /// §3), titled [title]: through [page], so its token is checked first and renewed once on a 401. Only on a box this account is
+    /// linked to at exactly the target's address ([BoxTarget.on]); null for any other, or with why in [problem] (or [notice]).
+    suspend fun page(target: BoxTarget, title: String?): OrgPageRequest? {
+        val box = target.on(links) ?: return null
+        return page(box)?.alone(target.query, target.value, title)
+    }
+
+    /// [app], one of a linked box's apps ([WorkspaceApp.box]), alone on that box's own strut UI as its member (`?app=<name>&solo=1`),
+    /// titled with its title (docs/phases/59-box-apps.md): through [page], so its token is checked first and renewed once on a 401,
+    /// and never in the address. Null for an app of no box linked here, or with why in [problem] (or [notice]).
+    suspend fun page(app: WorkspaceApp): OrgPageRequest? {
+        val box = links.firstOrNull { it.url == app.box } ?: return null
+        return page(box)?.alone("app", app.name, app.title)
+    }
+
+    // A server's Jamie from the agent (peel's docs/box-agent-peer.md, D5)
+
+    /// The linked servers the Mac puts on its strut as peers beside [workspaces] ([BoxLink.peers]): the ones the agent hands a
+    /// turn to, and whose deliverables in the agent's DM open on them ([page] of a handle).
+    fun peers(workspaces: List<HivePeer>): List<BoxLink> = BoxLink.peers(links, workspaces, allowsLoopback)
+
+    /// A deliverable from [server]'s Jamie in the agent's DM, its handle naming the server by its id on the Mac's strut
+    /// (`/peers/peel/…`, `@peel/<app>`; iOS `Boxes.page(on:showing:title:)`): alone on the server's own strut UI as its member,
+    /// titled [title], that hop taken off ([AgentHandle.onOrg]) and a second kept for the server's own read-through. Through [page],
+    /// so its token is checked first and renewed once on a 401, and never in the address. Null for a handle naming another, or
+    /// with why in [problem] (or [notice]).
+    suspend fun page(server: BoxLink, handle: AgentHandle, title: String?): OrgPageRequest? {
+        val shown = handle.onOrg?.takeIf { it.peer == server.peerId } ?: return null
+        return page(server)?.alone(shown.query, shown.value, title)
+    }
+
     /// Whether [page] is a box's this account is linked to: it stays open while the box does.
     fun shows(page: OrgPageRequest): Boolean = links.any { it.peer == page.peer }
 
@@ -242,6 +301,63 @@ class BoxesModel(
             throw gone
         } ?: throw BoxException(unlinked(kept))
         return call(renewed)
+    }
+
+    // A box's apps (docs/phases/59-box-apps.md)
+
+    /// Reads each linked box's apps as its member (`GET /apps`, [asMember]: a refused token renewed once), together, each box's
+    /// published as it answers. One that does not answer (no network, a timeout, a 5xx) keeps what it listed and is named
+    /// ([unreadApps]); one that refuses otherwise (403, 404) lists none; one whose link is gone, or that refuses even a renewed
+    /// token, is let go ([notice]) and its apps go with it. One read at a time: a second waits for the first, then reads again
+    /// (Refresh). Runs on the model's thread, whoever calls it; cancelled with its caller, what answered stays.
+    suspend fun readApps() = withContext(dispatcher) {
+        appsReading.withLock {
+            val gen = generation
+            val boxes = links
+            // Boxes no longer linked take their apps.
+            appsByBox = appsByBox.filterKeys { url -> boxes.any { it.url == url } }
+            if (boxes.isEmpty()) {
+                unreadAppBoxes = emptySet()
+                return@withLock
+            }
+            readingApps = true
+            try {
+                val unread = coroutineScope {
+                    boxes.map { box -> async { box.url.takeIf { !readApps(box, gen) } } }.awaitAll().filterNotNull()
+                }
+                if (gen == generation) unreadAppBoxes = unread.toSet()
+            } finally {
+                readingApps = false
+            }
+        }
+    }
+
+    /// [box]'s apps read as its member and published; false when it did not answer, or refused.
+    private suspend fun readApps(box: BoxLink, gen: Int): Boolean {
+        val read: PeerRead = try {
+            PeerRead.Answered(asMember(box) { clientFor(it.url).apps(it) })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: BoxTokenRefused) {
+            // Refused even a renewed token: let go, as [home] lets one go (iOS `asMember`).
+            if (gen == generation) links.firstOrNull { it.url == box.url }?.let { drop(it) }
+            PeerRead.Failed(401)
+        } catch (e: Exception) {
+            PeerRead.failed(e)
+        }
+        // The account closed, or the box was forgotten or let go, meanwhile: nothing is published for it.
+        if (gen != generation || links.none { it.url == box.url }) return read is PeerRead.Answered
+        when (read) {
+            is PeerRead.Answered -> appsByBox = appsByBox + (box.url to read.apps)
+            is PeerRead.Failed -> if (read.lostAccess) appsByBox = appsByBox - box.url
+        }
+        return read is PeerRead.Answered
+    }
+
+    /// [url]'s apps gone: its box forgotten, let go, or linked again as another member.
+    private fun forgetApps(url: String) {
+        appsByBox = appsByBox - url
+        unreadAppBoxes = unreadAppBoxes - url
     }
 
     // Renewing
@@ -305,9 +421,12 @@ class BoxesModel(
         if (unreadable) return
         val kept = links.toMutableList()
         val at = kept.indexOfFirst { it.url == link.url }
+        // Linked again as another member: what the box listed to the one before is not theirs.
+        val another = at >= 0 && kept[at].actor != link.actor
         if (at >= 0) kept[at] = link else kept += link
         BoxLink.write(kept, store)
         links = kept
+        if (another) forgetApps(link.url)
         problem = null
     }
 
@@ -318,6 +437,7 @@ class BoxesModel(
         val kept = links.filter { it.url != box.url }
         runCatching { BoxLink.write(kept, store) }
         links = kept
+        forgetApps(box.url)
         notice = unlinked(box)
     }
 
@@ -382,4 +502,7 @@ object Boxes {
 
     /// The boxes in group calls ([BoxCalls]): Jamie in a chat's call menu, and the person's own ticket into a call one is in.
     val calls: BoxCalls by lazy { BoxCalls(model, dispatcher = Dispatchers.Main.immediate) }
+
+    /// The boxes' Jamies' proposals in tribes ([BoxProposals]): the cards under their posts, filled and decided on the box.
+    val proposals: BoxProposals by lazy { BoxProposals(model, dispatcher = Dispatchers.Main.immediate) }
 }

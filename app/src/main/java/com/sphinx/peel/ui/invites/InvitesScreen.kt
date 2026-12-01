@@ -192,7 +192,7 @@ fun InviteDetailScreen(engine: Engine, storage: Storage, code: String, onClose: 
     val cancelFailedText = stringResource(R.string.ppl_invite_cancel_failed)
     val couldNotRemoveText = stringResource(R.string.ppl_could_not_remove)
     val shareText = InviteShare.message(
-        invite.link, storage.value(Setting.ALIAS), invite.message,
+        invite.shareLink, storage.value(Setting.ALIAS), invite.message,
         stringResource(R.string.ppl_invite_share_named), stringResource(R.string.ppl_invite_share_anon),
     )
     val shareSubject = stringResource(R.string.ppl_invite_share_subject)
@@ -239,7 +239,7 @@ fun InviteDetailScreen(engine: Engine, storage: Storage, code: String, onClose: 
                 Modifier.size(248.dp).clip(RoundedCornerShape(20.dp)).background(if (ready) Color.White else Theme.colors.fieldFill),
                 contentAlignment = Alignment.Center,
             ) {
-                if (ready) QrCodeImage(invite.link, size = 224.dp, contentDescription = stringResource(R.string.ppl_invite_qr))
+                if (ready) QrCodeImage(invite.shareLink, size = 224.dp, contentDescription = stringResource(R.string.ppl_invite_qr))
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -308,7 +308,7 @@ fun InviteDetailScreen(engine: Engine, storage: Storage, code: String, onClose: 
     if (enlarged) {
         Dialog(onDismissRequest = { enlarged = false }) {
             Box(Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White).clickable { enlarged = false }.padding(16.dp)) {
-                QrCodeImage(invite.link, size = 300.dp, contentDescription = stringResource(R.string.ppl_invite_qr))
+                QrCodeImage(invite.shareLink, size = 300.dp, contentDescription = stringResource(R.string.ppl_invite_qr))
             }
         }
     }

@@ -22,10 +22,11 @@ class TalkOpener {
     /// iOS `opener.opened = .link(url)`: the address to open outside the app, as it is (no Hive handling on the call screen).
     fun link(url: String): String = url
 
-    /// iOS `.onChange(of: live)`: a page whose workspace is no longer in use goes, with its token.
-    fun workspacesChanged(live: List<HivePeer>) {
+    /// iOS `.onChange(of: live)`: a page whose workspace is no longer in use goes, with its token; so does a linked box's page once
+    /// its box goes ([shows]: `BoxesModel.shows`, forgotten or let go; docs/phases/60-box-talk.md). The call stays up.
+    fun workspacesChanged(live: List<HivePeer>, shows: (OrgPageRequest) -> Boolean = { false }) {
         val shown = page ?: return
-        if (!shown.isLive(live)) page = null
+        if (!shown.isLive(live) && !shows(shown)) page = null
     }
 
     /// The sheet's close, or the call screen going away.
