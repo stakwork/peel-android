@@ -51,6 +51,11 @@ class ContactCodeTest {
         assertEquals(info, viaLink.contactInfo)
         assertEquals("Alice", viaLink.inviterName)
         assertEquals(info, ContactCode.read("d=abc", reader).contactInfo)
+        // Peel's own link reaches the core as it is (sphinx-rs v0.8.46 reads it).
+        var seen = ""
+        val peel = ContactCode.read("peel://join?action=i&d=abc", InviteReader { seen = it; InviteFields("c", null, info, "Ann") })
+        assertEquals(info, peel.contactInfo)
+        assertEquals("peel://join?action=i&d=abc", seen)
     }
 
     @Test

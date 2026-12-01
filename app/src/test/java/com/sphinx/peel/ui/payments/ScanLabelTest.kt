@@ -24,7 +24,8 @@ class ScanLabelTest {
 
     @Test
     fun `sphinx links`() {
-        assertEquals("Sphinx invite", label("sphinx.chat://?action=i&d=abc"))
+        assertEquals("Peel invite", label("sphinx.chat://?action=i&d=abc"))
+        assertEquals("Peel invite", label("peel://join?action=i&d=abc"))
         assertEquals("Tribe", label("sphinx.chat://?action=tribeV2&pubkey=$key&host=tribes.example.com"))
         assertEquals("Tribe", label("peel://tribe?pubkey=$key&host=tribes.example.com"))
     }

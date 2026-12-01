@@ -138,7 +138,7 @@ class MainActivity : FragmentActivity() {
         inviteLink = link
         // A worker's invite link (`&a=`, docs/phases/41-worker-onboarding.md) also names a public app: it goes the way a
         // `peel://open` link does, so it opens once the account is unlocked: at once for an account already here (whose invite
-        // part is ignored, as before), after signup for a new one. A link with no valid `a=` is only the invite, as before. Either way
+        // part is ignored, with a notice, see `PeelApp`), after signup for a new one. A link with no valid `a=` is only the invite, as before. Either way
         // its page signs the account in as you with no sheet (docs/phases/49-invite-signs-in.md).
         InviteLink.appOf(link)?.let {
             publicLink = it
@@ -247,6 +247,16 @@ private fun PeelApp(
             storage.rememberPublicApp(link)
             if (invited) WalletHost.grantInvitePage(link, StorageWalletConnections(storage), System.currentTimeMillis() / 1000)
         })
+    }
+    // An invite is for a new account only: with one here it is ignored (its `a=` app still opens, below), and the person is told
+    // why and what to do instead, once (iOS `PhoneRouter.take(invite:)`).
+    val toast = LocalToast.current
+    val inviteIgnored = appContext.getString(com.sphinx.peel.R.string.invite_ignored_account_exists)
+    androidx.compose.runtime.LaunchedEffect(inviteLink) {
+        if (inviteLink != null && secretStore.hasMnemonic) {
+            toast.show(inviteIgnored, com.sphinx.peel.ui.toast.ToastType.Info)
+            onInviteLinkUsed()
+        }
     }
     val unlocked = screen is Screen.Home
     androidx.compose.runtime.LaunchedEffect(publicLink, unlocked) {

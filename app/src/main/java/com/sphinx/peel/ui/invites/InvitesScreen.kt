@@ -232,15 +232,15 @@ fun InviteDetailScreen(engine: Engine, storage: Storage, code: String, onClose: 
                 Modifier.size(248.dp).clip(RoundedCornerShape(20.dp)).background(if (ready) Color.White else Theme.colors.fieldFill),
                 contentAlignment = Alignment.Center,
             ) {
-                if (ready) QrCodeImage(invite.link, size = 224.dp, contentDescription = stringResource(R.string.ppl_invite_qr))
+                if (ready) QrCodeImage(invite.shareLink, size = 224.dp, contentDescription = stringResource(R.string.ppl_invite_qr))
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 InviteButton(
                     stringResource(R.string.ppl_copy_invite), Icons.Filled.ContentCopy, enabled = shareable, modifier = Modifier.weight(1f),
-                ) { AndroidClipboardAccess.sensitive(context).copy(invite.link, SensitiveClipboard.DEFAULT_CLEAR_MS * 2) }
+                ) { AndroidClipboardAccess.sensitive(context).copy(invite.shareLink, SensitiveClipboard.DEFAULT_CLEAR_MS * 2) }
                 InviteButton(stringResource(R.string.ppl_share), Icons.Filled.Share, enabled = shareable, modifier = Modifier.weight(1f)) {
-                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, invite.link)
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, invite.shareLink)
                     context.startActivity(Intent.createChooser(send, context.str(R.string.ppl_share_invite)))
                 }
                 InviteButton(stringResource(R.string.ppl_qr), Icons.Filled.QrCode, enabled = ready, modifier = Modifier.weight(1f)) { enlarged = true }
@@ -301,7 +301,7 @@ fun InviteDetailScreen(engine: Engine, storage: Storage, code: String, onClose: 
     if (enlarged) {
         Dialog(onDismissRequest = { enlarged = false }) {
             Box(Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White).clickable { enlarged = false }.padding(16.dp)) {
-                QrCodeImage(invite.link, size = 300.dp, contentDescription = stringResource(R.string.ppl_invite_qr))
+                QrCodeImage(invite.shareLink, size = 300.dp, contentDescription = stringResource(R.string.ppl_invite_qr))
             }
         }
     }

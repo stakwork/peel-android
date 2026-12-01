@@ -19,7 +19,7 @@ object ErrorText {
         InviteProblem.NO_SERVER.message!! to R.string.err_invite_no_server,
         SignupRules.NOT_CONFIRMED to R.string.err_not_confirmed,
         "Enter a name." to R.string.err_enter_name,
-        "The invite names a server Peel can't use." to R.string.err_unusable_server,
+        InviteProblem.UNUSABLE_SERVER.message!! to R.string.err_unusable_server,
         "Could not save the account." to R.string.err_could_not_save,
         "The server did not answer in time." to R.string.err_server_timeout,
         "No registration answer came back in time." to R.string.err_no_registration_answer,
