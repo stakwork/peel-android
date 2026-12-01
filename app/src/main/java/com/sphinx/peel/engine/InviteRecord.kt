@@ -14,8 +14,8 @@ import java.util.Locale
 data class InviteRecord(
     /// The code the server knows it by: 64 hex characters.
     val code: String,
-    /// The whole invite (`sphinx.chat://?action=i&…`), for the QR code and to copy. Like the
-    /// words, never logged.
+    /// The whole invite as the core made it: `peel://join?action=i&…` since sphinx-rs v0.8.46,
+    /// `sphinx.chat://?action=i&…` before. Like the words, never logged.
     val link: String,
     /// What was paid into it; the server may keep part as its fee.
     val amountMsat: Long,
@@ -54,7 +54,8 @@ data class InviteRecord(
         }
     }
 
-    /// The invite as it is shared (QR code, copy, send): Peel's own `peel://join?…`. [link] stays the core's form, as stored.
+    /// The invite as it is shared (QR code, copy, send): Peel's own `peel://join?…`, also for one made as `sphinx.chat://?…`.
+    /// [link] stays as the core made it.
     val shareLink: String get() = InviteLink.toPeelLink(link)
 
     /// Still waiting to be used: listed as open, and may be cancelled.

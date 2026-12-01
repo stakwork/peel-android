@@ -36,7 +36,7 @@ sealed class ContactCode {
             val trimmed = text.trim()
             if (trimmed.isEmpty() || trimmed.length > InviteLink.MAX_LENGTH) throw problem("notACode")
             if (trimmed.lowercase().startsWith("${InviteLink.SCHEME}://")) return link(trimmed, reader)
-            // Peel's own invite link is the invite its query makes in the official apps' form.
+            // Peel's own invite link, which the core reads as it is.
             InviteLink.fromPeelLink(trimmed)?.let { return inviter(it, reader) }
             // Peel's own tribe link is a tribe, joined elsewhere, as the sphinx.chat one is; any other peel:// link is no code.
             if (trimmed.lowercase().startsWith("peel://")) {
