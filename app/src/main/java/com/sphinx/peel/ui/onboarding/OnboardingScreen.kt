@@ -3,6 +3,7 @@ package com.sphinx.peel.ui.onboarding
 import com.sphinx.peel.ui.str
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,7 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import com.sphinx.peel.R
 import com.sphinx.peel.ui.ErrorText
 import androidx.compose.ui.text.style.TextAlign
@@ -243,7 +245,7 @@ fun OnboardingScreen(
             )
         } else StepScaffold(
             title = stringResource(if (inviteFromLink) R.string.onboarding_invite_linked_title else R.string.onboarding_invite_title),
-            detail = stringResource(if (inviteFromLink) R.string.onboarding_invite_linked_detail else R.string.onboarding_invite_detail),
+            detail = if (inviteFromLink) null else stringResource(R.string.onboarding_invite_detail),
             problem = problem,
             actionLabel = stringResource(R.string.common_continue),
             actionEnabled = inviteText.isNotBlank() && !working,
@@ -268,13 +270,17 @@ fun OnboardingScreen(
                     working = false
                 }
             },
+            // Rarely wanted, so a plain link under Continue rather than a second button beside the card.
+            belowAction = if (inviteFromLink) {
+                {
+                    TextButton(onClick = { inviteFromLink = false; inviteText = ""; invite = null; problem = null }) {
+                        Text(stringResource(R.string.onboarding_invite_use_different), color = Theme.colors.link)
+                    }
+                }
+            } else null,
         ) {
             if (inviteFromLink) {
-                InviteApplied(
-                    inviterAlias = invite?.inviterAlias,
-                    failed = problem != null,
-                    onUseDifferent = { inviteFromLink = false; inviteText = ""; invite = null; problem = null },
-                )
+                if (problem == null) InviteApplied(inviterAlias = invite?.inviterAlias)
             } else InviteField(
                 text = inviteText,
                 onTextChange = { inviteText = it.take(com.sphinx.peel.engine.InviteLink.MAX_LENGTH + 1) },
@@ -389,36 +395,33 @@ private fun InviteField(text: String, onTextChange: (String) -> Unit, onScan: ()
     }
 }
 
-/// What the invite step shows for an invite a link brought: applied, from whom if the invite says, and no code. It reads
-/// as one element. "Use a different invite" goes back to the manual field; it never makes the linked code editable.
-/// With a link that did not read (`failed`), the step's problem line says so and only the way out is shown.
+/// What the invite step shows for an invite a link brought, as the iPhone does: who sent it if the invite says, and no
+/// code. It reads as one element. With a link that did not read, the step's problem line shows instead, and "Use a
+/// different invite" (under Continue) goes back to the manual field; it never makes the linked code editable.
 @Composable
-private fun InviteApplied(inviterAlias: String?, failed: Boolean, onUseDifferent: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!failed) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Theme.colors.accent.copy(alpha = 0.12f))
-                    .padding(16.dp)
-                    .semantics(mergeDescendants = true) {},
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Theme.colors.accent)
-                Column {
-                    Text(stringResource(R.string.onboarding_invite_applied), style = MaterialTheme.typography.titleMedium, color = Theme.colors.text)
-                    Text(
-                        if (inviterAlias != null) stringResource(R.string.onboarding_invite_applied_from, inviterAlias)
-                        else stringResource(R.string.onboarding_invite_applied_ready),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Theme.colors.secondaryText,
-                    )
-                }
+private fun InviteApplied(inviterAlias: String?) {
+    val alias = inviterAlias?.trim()?.takeIf { it.isNotEmpty() }
+    val label = if (alias != null) stringResource(R.string.onboarding_invite_invited_by, alias) else stringResource(R.string.onboarding_invite_ready)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(9.dp))
+            .background(Theme.colors.fieldFill)
+            .border(1.dp, Theme.colors.inputBorder, RoundedCornerShape(9.dp))
+            .padding(16.dp)
+            .clearAndSetSemantics { contentDescription = label },
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Verified, contentDescription = null, tint = Theme.colors.accent, modifier = Modifier.size(28.dp))
+        if (alias != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(alias, style = MaterialTheme.typography.titleMedium, color = Theme.colors.text)
+                Text(stringResource(R.string.onboarding_invite_invited_you_to_peel), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText)
             }
+        } else {
+            Text(stringResource(R.string.onboarding_invite_ready), style = MaterialTheme.typography.titleMedium, color = Theme.colors.text)
         }
-        TextButton(onClick = onUseDifferent) { Text(stringResource(R.string.onboarding_invite_use_different)) }
     }
 }
 
@@ -474,18 +477,23 @@ private fun StepScaffold(
     totalSteps: Int? = null,
     onBack: (() -> Unit)? = null,
     onAction: () -> Unit = {},
+    belowAction: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     Scaffold(
         bottomBar = {
             if (!hideAction) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 16.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Button(
                         onClick = onAction,
                         enabled = actionEnabled && !working,
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Theme.colors.button, contentColor = Theme.colors.buttonText),
                     ) { Text(actionLabel) }
+                    belowAction?.invoke()
                 }
             }
         },

@@ -41,11 +41,10 @@
     <string name="onboarding_not_an_invite_code">That code isn\'t a Sphinx invite.</string>
     <string name="onboarding_name_title">What should people call you?</string>
     <string name="onboarding_invited_you">%1$s invited you.</string>
-    <string name="onboarding_invite_linked_title">Your invite</string>
-    <string name="onboarding_invite_linked_detail">It came with the link you opened.</string>
-    <string name="onboarding_invite_applied">Invite applied</string>
-    <string name="onboarding_invite_applied_from">From %1$s</string>
-    <string name="onboarding_invite_applied_ready">Your invite link is ready. Tap Continue.</string>
+    <string name="onboarding_invite_linked_title">You\'re invited</string>
+    <string name="onboarding_invite_invited_you_to_peel">invited you to Peel</string>
+    <string name="onboarding_invite_invited_by">Invited by %1$s</string>
+    <string name="onboarding_invite_ready">Your invite is ready</string>
     <string name="onboarding_invite_use_different">Use a different invite</string>
     <string name="onboarding_link_broken">This invite link doesn\'t work. Ask for a new invite.</string>
     <string name="onboarding_name_label">Name</string>

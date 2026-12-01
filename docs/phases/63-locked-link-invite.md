@@ -13,10 +13,12 @@ editable or shown.
 - **`OnboardingScreen` remembers where the invite came from** (`inviteFromLink`): true when a tapped `sphinx.chat://` link or the
   clipboard handoff (`inviteLink`, phases 41, 46) filled it in; typed, pasted and scanned invites leave it false.
 - **A linked invite is parsed at once** (`InviteLink.parse`, off the main thread) so the step can say who it is from.
-- **The invite step shows "Invite applied"** instead of the field: a check icon, "From <inviter>" (or "Your invite link is ready.
-  Tap Continue."), read as one element. The code is never shown. A link that does not read shows "This invite link doesn't work.
-  Ask for a new invite." and only the way out.
-- **"Use a different invite"** clears the invite and returns to the normal manual field; it does not make the linked code editable.
+- **The invite step reads "You're invited"** instead of the field, matching the iPhone: a card with the verified seal, the
+  inviter's name over "invited you to Peel" (or "Your invite is ready" when the invite names no one), read as one element
+  ("Invited by <inviter>"). The code is never shown. A link that does not read shows "This invite link doesn't work. Ask for a new
+  invite." and only the way out.
+- **"Use a different invite"**, a text link under Continue (rarely wanted), clears the invite and returns to the normal manual
+  field; it does not make the linked code editable.
 - Continue, Back and the Welcome round trip behave as before (the invite stays in memory; the locked view returns with it); a new
   link replaces it. A restore never reads it.
 - **Manual Paste normalises** like iOS: `InviteLink.fromClipboard(text) ?: text.trim()`, so a strut join link or a link with
@@ -25,7 +27,7 @@ editable or shown.
 
 ## UNTESTED (needs a device)
 
-- Tap an invite link on a new install: "Invite applied" with the inviter, no code; Continue goes to the name step; Back returns to it.
+- Tap an invite link on a new install: "You're invited" with the inviter, no code; Continue goes to the name step; Back returns to it.
 - "Use a different invite" shows the empty field; Paste of a join link or a link with spaces fills in the `sphinx.chat://?` link.
 - A broken link (change a character in `d=`): the error shows, and the way out works.
 - TalkBack reads the card as one item.
