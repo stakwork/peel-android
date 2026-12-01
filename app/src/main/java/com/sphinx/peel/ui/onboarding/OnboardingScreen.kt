@@ -213,6 +213,18 @@ fun OnboardingScreen(
                 }
                 pin = ""
                 confirmation = ""
+            } catch (e: com.sphinx.peel.engine.InviteProblem) {
+                // Signing up failed over the invite itself (nothing was made): back to the welcome screen with
+                // everything typed forgotten, a linked invite too, and why on it.
+                problem = ErrorText.text(context, e, R.string.err_not_an_invite)
+                inviteText = ""
+                invite = null
+                inviteFromLink = false
+                name = ""
+                pin = ""
+                confirmation = ""
+                enteredWords = List(12) { "" }
+                step = Step.Welcome
             } catch (e: Exception) {
                 problem = ErrorText.text(context, e, R.string.err_could_not_save)
                 confirmation = ""

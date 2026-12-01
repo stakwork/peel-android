@@ -44,6 +44,8 @@ class InviteProblem(message: String) : Exception(message) {
         val TOO_LONG get() = InviteProblem("That is too long to be a Peel invite.")
         val NO_INVITER get() = InviteProblem("That invite names nobody to add.")
         val NO_SERVER get() = InviteProblem("The invite does not say which server to use.")
+        /// A server named without TLS (to another machine) or unreadable (`ServerAddress.named`).
+        val UNUSABLE_SERVER get() = InviteProblem("The invite names a server Peel can't use.")
     }
 }
 
@@ -138,7 +140,10 @@ object InviteLink {
         if (parsed.code.isBlank()) throw InviteProblem.NOT_AN_INVITE
         val inviter = parsed.inviterContactInfo?.let { ContactCode.contactInfo(it.trim()) } ?: throw InviteProblem.NO_INVITER
         val server = parsed.lspHost?.trim()?.takeIf { it.isNotEmpty() }
+        // A signup needs a server Peel connects to (TLS, or this device): checked here, before Continue, as iOS's
+        // `Engine.signupInvite` does, so a malformed one never gets past the invite step.
         if (requireServer && server == null) throw InviteProblem.NO_SERVER
+        if (requireServer && runCatching { ServerAddress.named(server!!) }.isFailure) throw InviteProblem.UNUSABLE_SERVER
         return Invite(
             code = parsed.code,
             server = server,

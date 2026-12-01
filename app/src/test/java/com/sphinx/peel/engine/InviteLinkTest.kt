@@ -68,6 +68,29 @@ class InviteLinkTest {
         assertNull(InviteLink.parse(link, reader(host = " "), requireServer = false).server)
     }
 
+    /// Checked on the invite step, so a malformed invite never gets past it (iOS `Engine.signupInvite`).
+    @Test
+    fun `an invite naming a server Peel can't use is refused for a signup, not for adding the inviter`() {
+        for (host in listOf("lsp.example", "mqtt://lsp.example:1883", "ftp://lsp.example:21")) {
+            assertEquals(host, "The invite names a server Peel can't use.", refused(link, reader(host = host)))
+            assertEquals(host, host, InviteLink.parse(link, reader(host = host), requireServer = false).server)
+        }
+        // TLS by default, or plaintext to this device only.
+        assertEquals("lsp.example:8883", InviteLink.parse(peelLink, reader()).server)
+        assertEquals("mqtt://127.0.0.1:1883", InviteLink.parse(peelLink, reader(host = "mqtt://127.0.0.1:1883")).server)
+    }
+
+    @Test
+    fun `either form of a well-formed invite passes the check, a malformed one does not`() {
+        for (good in listOf(peelLink, link, "https://s.example/public/join#action=i&d=abc")) {
+            assertEquals(good, "lsp.example:8883", InviteLink.parse(good, reader()).server)
+        }
+        val core = InviteReader { qr -> if (qr.contains("d=abc")) InviteFields("c0de", "lsp.example:8883", info, null) else throw IllegalArgumentException() }
+        for (bad in listOf("peel://join?action=i", "peel://join?action=i&x=1", "hello")) {
+            assertEquals(bad, "That doesn't look like a Peel invite.", refused(bad, core))
+        }
+    }
+
     @Test
     fun `the inviter's contact info is normalised and a blank alias dropped`() {
         val invite = InviteLink.parse(link, reader(inviter = info.uppercase(), alias = "  "))
