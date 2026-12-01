@@ -52,3 +52,12 @@ cannot pay for its key exchange to the inviter (`not enough balance`), so the in
 
 - Paste the join link into "Paste your invite" on a new install: signup, then the Tasks tab opens signed in.
 - Copy the join link, install Peel, open it: the invite step is filled in.
+
+## Invite checked on the invite screen (2026-12)
+
+Continue on the invite screen now checks the invite there, with a spinner on the button and any problem shown on that screen:
+it is read (code, inviter, `ServerAddress.named`), then the mixer's `POST /api/invite/check` (`engine/InviteCheck.kt`; the host
+is the invite's broker `mqtt-broker.X` → `https://mixer.X`, other hosts skip the check) says whether the code is still good.
+Used or cancelled, rate-limited (429) and offline stay on the screen. It fails open: a mixer without the route (404/405) or one
+that cannot be reached lets the user on to Name. The redeem at Confirm PIN is unchanged and stays the final word. The code is
+only in the POST body, never in a URL or a log.

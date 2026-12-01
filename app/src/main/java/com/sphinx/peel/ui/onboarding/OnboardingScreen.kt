@@ -50,7 +50,10 @@ import kotlinx.coroutines.withContext
 import com.sphinx.peel.account.Account
 import com.sphinx.peel.account.SecretStore
 import com.sphinx.peel.account.Signup
+import com.sphinx.peel.engine.InviteCheck
 import com.sphinx.peel.engine.InviteLink
+import com.sphinx.peel.engine.InviteProblem
+import com.sphinx.peel.engine.ServerAddress
 import com.sphinx.peel.engine.PublicAppLink
 import com.sphinx.peel.engine.Engine
 import com.sphinx.peel.storage.Setting
@@ -58,6 +61,9 @@ import com.sphinx.peel.storage.Storage
 import com.sphinx.peel.ui.components.PinBoxes
 import com.sphinx.peel.ui.components.WordEntry
 import com.sphinx.peel.ui.theme.Theme
+
+/// The invite's server address is unreadable or plaintext to another machine (`ServerAddress.named` refused it).
+private class UnusableServer : Exception()
 
 private enum class Path { NEW_ACCOUNT, RESTORE }
 
@@ -235,16 +241,40 @@ fun OnboardingScreen(
             totalSteps = 3,
             onBack = ::back,
             onAction = {
-                // The core reads it (a native call): off the main thread.
+                // Checked here, before a name and two PINs: the core reads it (a native call) off the main
+                // thread, then the mixer is asked whether the code is still good. The register at the end
+                // still redeems it; an endpoint that cannot answer lets the user on.
                 working = true
+                problem = null
                 scope.launch {
                     try {
-                        invite = withContext(Dispatchers.Default) { InviteLink.parse(inviteText) }
-                        // A worker's invite names the app to open after signup (`a=`): kept as a tapped link's is, so a
-                        // pasted or scanned one opens it too.
-                        InviteLink.appOf(inviteText.trim())?.let(onInviteApp)
-                        problem = null
-                        step = Step.Name
+                        val read = withContext(Dispatchers.Default) {
+                            InviteLink.parse(inviteText).also {
+                                // Only the server address failing is "a server Peel can't use"; as `Signup.create` words it.
+                                try { ServerAddress.named(it.server ?: throw InviteProblem.NO_SERVER) }
+                                catch (e: IllegalArgumentException) { throw UnusableServer() }
+                            }
+                        }
+                        val result = if (!InviteCheck.isOnline(context)) InviteCheck.Result.Offline
+                        else InviteCheck.checkOffMain(read.code, read.server ?: "")
+                        android.util.Log.i("PeelInvite", result.logLine)
+                        val words = when (result) {
+                            InviteCheck.Result.Invalid -> R.string.onboarding_invite_used
+                            InviteCheck.Result.RateLimited -> R.string.onboarding_invite_rate_limited
+                            InviteCheck.Result.Offline -> R.string.onboarding_invite_offline
+                            else -> null
+                        }
+                        if (words != null) {
+                            problem = context.str(words)
+                        } else {
+                            invite = read
+                            // A worker's invite names the app to open after signup (`a=`): kept as a tapped link's is, so a
+                            // pasted or scanned one opens it too.
+                            InviteLink.appOf(inviteText.trim())?.let(onInviteApp)
+                            step = Step.Name
+                        }
+                    } catch (e: UnusableServer) {
+                        problem = context.str(R.string.err_unusable_server)
                     } catch (e: Exception) {
                         problem = ErrorText.text(context, e, R.string.err_not_an_invite)
                     }
@@ -254,7 +284,7 @@ fun OnboardingScreen(
         ) {
             InviteField(
                 text = inviteText,
-                onTextChange = { inviteText = it.take(com.sphinx.peel.engine.InviteLink.MAX_LENGTH + 1) },
+                onTextChange = { inviteText = it.take(com.sphinx.peel.engine.InviteLink.MAX_LENGTH + 1); problem = null },
                 onScan = { scanning = true },
             )
         }
