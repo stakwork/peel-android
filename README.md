@@ -28,7 +28,7 @@ its own data, account and keys, installed beside Peel. Unset, nothing changes.
 PEEL_DEV_APP=true ./gradlew installDebug
 ```
 
-Set it once for yourself with `PEEL_DEV_APP=true` in `~/.gradle/gradle.properties`. Both apps answer `sphinx.chat://` and
+Set it once for yourself with `PEEL_DEV_APP=true` in `~/.gradle/gradle.properties`. Both apps answer `peel://join`, `sphinx.chat://` and
 `peel://open` links, so Android asks which one opens a link. Peel Dev has no push (the Firebase plugin is not applied to it);
 it stays connected over MQTT while open. Being a debug build, its web views can be inspected from
 desktop Chrome (`chrome://inspect`).

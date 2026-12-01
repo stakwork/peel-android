@@ -41,8 +41,34 @@ object TextLine {
         if (word.isNotEmpty()) words += word.toString()
         var line = words.joinToString(" ")
         while (line.contains("<<<")) line = line.replace("<<<", "<< <")
-        if (line.codePointCount(0, line.length) <= max) return line
+        return cut(line, max)
+    }
+
+    /// [text] as a block of at most [max] characters that keeps its line breaks, tabs and indentation (iOS `TextLine.block`):
+    /// every other control character dropped, line and paragraph separators as line breaks, the hidden characters [clean] drops
+    /// dropped too, each line's trailing whitespace gone, a run of blank lines cut to one, and no run of three `<` left. For words
+    /// someone else wrote that are read in full (a proposal's summary, a field's value), where one line would lose their shape.
+    fun block(text: String, max: Int): String {
+        val kept = StringBuilder()
+        text.codePoints().forEach { cp ->
+            val type = Character.getType(cp)
+            when {
+                cp == '\n'.code || cp == '\t'.code -> kept.appendCodePoint(cp)
+                type == Character.LINE_SEPARATOR.toInt() || type == Character.PARAGRAPH_SEPARATOR.toInt() -> kept.append('\n')
+                type == Character.CONTROL.toInt() || hidden(cp) -> Unit
+                else -> kept.appendCodePoint(cp)
+            }
+        }
+        var block = kept.split('\n').joinToString("\n") { it.trimEnd() }
+        while (block.contains("\n\n\n")) block = block.replace("\n\n\n", "\n\n")
+        while (block.contains("<<<")) block = block.replace("<<<", "<< <")
+        return cut(block.trim(), max)
+    }
+
+    /// [text] cut to `max - 1` characters and an ellipsis when longer than [max].
+    private fun cut(text: String, max: Int): String {
+        if (text.codePointCount(0, text.length) <= max) return text
         val keep = (max - 1).coerceAtLeast(0)
-        return line.substring(0, line.offsetByCodePoints(0, keep)) + "…"
+        return text.substring(0, text.offsetByCodePoints(0, keep)) + "…"
     }
 }

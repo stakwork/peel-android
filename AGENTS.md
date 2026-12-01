@@ -96,6 +96,14 @@ sections for code that isn't written yet.
   - `engine/AgentArtifact.kt` (`AgentHandle`, `AgentArtifact`, `AgentMessages`), `Openings.kt` (`Opening`, `LinkTap`, `AppLinkHandler`) — the ways things open in the page host
     (`docs/phases/31-open-paths.md`): a Hive link tapped in any message (`ui/apps/PageOpening.kt` `LocalLinkOpener`, provided at `MainTabs`, which also holds the one org page), the agent's
     DM and a tribe's deliverable lines (`ui/apps/AgentArtifactLines.kt`), Talk cards.
+  - `BoxTarget` and `AgentArtifact.boxEntry` (in `engine/AgentArtifact.kt`), `BoxesModel.page(target, title)`, `OrgPageRequest.alone` — a box's Jamie's deliverables in a tribe
+    (`docs/phases/58-box-tribe-cards.md`, strut's tribe-cards-from-a-box.md item 4): `metadata.strut.box` read where there is no `workspace`, opened only on the box linked at exactly that address.
+  - `BoxCallStatus.talk`, `BoxCallsClient.talk`, `BoxCalls.talkHomes`/`talk` (in `engine/BoxCalls.kt`), `TalkHome.of(BoxLink)`/`isBox`/`caption`, `TalkArtifacts.batch(text, home)`, `TalkStore.startBox`/`start`,
+    `TalkOpener.workspacesChanged(live, shows)` — Talk to Jamie on a linked box (`docs/phases/60-box-talk.md`, peel's box-talk.md item 2): a Talk row in Apps per box whose `GET /voice/calls`
+    answers 200, started as the box's member (`BoxesModel.asMember`), its cards on that box alone; a box's `TalkHome` keeps no token and is never in `Stadeum.live`.
+  - `BoxLink.peerId`/`BoxLink.peers` (in `engine/BoxLink.kt`), `BoxesModel.peers`/`page(server, handle, title)`, `ArtifactOpening.server`/`Action.Server` (in `ui/apps/AgentArtifactLines.kt`) — a linked
+    server's deliverables in the agent's DM (`docs/phases/62-server-agent-artifacts.md`, peel's box-agent-peer.md item 4): a handle's first hop naming a server the Mac puts on its strut (its short
+    name) opens on that server as its member, the hop taken off; a live workspace with the id keeps it; never in a tribe.
   - `engine/WalletModel.kt` (`WalletConnection`, `WalletMethod`, `WalletRenewal`, `KeysendRecord`, `WalletRecord`, `WalletBudget`) and `Storage` v14 (`wallet_connection`, `keysend`, `invoice.connection/app/preimage`,
     `Storage.Commit.walletBudget`, `walletRecords`, `keepPreimage`) — the app wallet's storage and budget ledger (`docs/phases/32-wallet-storage.md`).
   - `engine/WalletProtocol.kt` (`checkParams`, `resultProblems`, `notificationProblems`, `connectionRequestProblems`, `WalletRefusal`), `AppPayments.kt` (`AppPayments`, `PaymentRunner`, `AppWallet`, `EngineWallet`) and
@@ -121,6 +129,16 @@ sections for code that isn't written yet.
   - `engine/BoxPlaces.kt` (`BoxPlaces`, `PlacesClient`), `engine/BoxJamies.kt` (`TribeJamie`, `BoxJamies`, `Boxes.jamies`), `BoxesModel.asMember`,
     `Engine.approveWaitingMember`/`incoming`, `ui/details/TribeJamieSection.kt` — Jamie in a tribe from a box (`docs/phases/54-jamie-from-a-box.md`,
     strut's jamie-in-tribes item 7): the owner's Jamie row picks a linked box (`/people/places`), Jamie's join approved by the box's key.
+  - `WorkspaceApp.box`/`isOwn`/`boxListing`/`boxKey` (`engine/WorkspaceApps.kt`), `BoxClient.apps`, `BoxesModel.readApps`/`apps`/`unreadApps`/`page(app)`,
+    `AppsListing.apps`/`several`, `AppsOpenDecision.tap`, `ui/apps/AppOpening.kt` (`rememberAppOpener`) — a linked box's apps in Apps (`docs/phases/59-box-apps.md`):
+    read as the member, every app but `strut/views`, keyed `box:<url>#<name>`, pinned under Chats' Apps row with no kept record, opened alone on the box; never in `Stadeum`.
+  - `engine/Proposal.kt` (`ProposalRecord`, `ProposalCard`, `BoxProposalPost`, `TribePost`, `KeptProposal`, `ProposalStore`), `engine/BoxProposals.kt`
+    (`BoxProposalsClient`, `ProposalCardView`, `ProposalWords`, `BoxProposals`, `Boxes.proposals`), `Storage` v20 `proposal`, `ui/dashboard/ProposalCards.kt`,
+    `TextLine.block` — a linked box's Jamie's proposal cards in a tribe (`docs/phases/61-box-proposal-cards.md`, peel's box-proposals.md item 4): a post's
+    `metadata.strut` `{ box, conversation, proposals }` read where there is no `workspace` (stubs only), keyed `box:<address>`; the card filled from
+    `GET <kept link>/proposals/:id` as the member (`asMember`) only when the post is taken up (`ConversationScreen` passes a tribe's rows to `noticed`),
+    the card is opened or an outcome arrives, and only when `by.conversation` is the post's; decided on the box (`POST …/decide`) by the reader whose
+    link's actor is `by.actor`; an outcome from the same poster in the post's thread ends it. No Hive tribe cards, no end-of-chat list.
   - `engine/BoxCalls.kt` (`BoxCallStatus`, `BoxTicket`, `BoxCallsClient`, `BoxCalls`, `Boxes.calls`), `engine/CallEncryption.kt` (`CallEncryption`,
     `CanvasRecording`), `CallLink.encryptionKey`, `CallServer.isMediaServer`/`ticketOn`, `ui/dashboard/CallJamieItems.kt` — Jamie from a box in a
     group call (`docs/phases/56-box-group-calls.md`): the call menu's box pick and "Record on the canvas", the box asked in before the link
@@ -135,7 +153,7 @@ sections for code that isn't written yet.
     (`docs/phases/48-tasks-tab.md`): first in the bar once a `strut/worker` page was opened, its page kept alive (composed, not placed) behind the other tabs; Apps lists the other public apps.
   - `ui/dashboard/ChatsScreen.kt`, `ChatSections.kt` (`ChatSections.items`/`latest`, `ChatsPage`), `SidebarLayout.kt` (`pinnedPages`,
     `recentApps`, `withPagePinned`, `withOpened`, `recent`; `pinnedApps` read only), `ui/components/CapsuleChip.kt`, Recent in
-    `ui/apps/AppsScreen.kt` — Chats as one list (`docs/phases/58-chats-one-list.md`, port of the iPhone's 2026-11-27 change): invites,
+    `ui/apps/AppsScreen.kt` — Chats as one list (`docs/phases/64-chats-one-list.md`, port of the iPhone's 2026-11-27 change): invites,
     Peel's row, then every chat newest first; ••• for Mentions and Threads; each of those pages pins itself as a chip above the list
     (`PagePinButton`, in its bar); the bolt and New chat;
     no sections, search or pinned apps. Apps shows the apps opened last and no longer pins.

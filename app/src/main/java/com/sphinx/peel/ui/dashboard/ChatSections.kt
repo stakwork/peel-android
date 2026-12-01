@@ -3,7 +3,7 @@ package com.sphinx.peel.ui.dashboard
 import com.sphinx.peel.engine.InviteRecord
 import com.sphinx.peel.storage.ConversationRow
 
-/// Chats' one list (docs/phases/58-chats-one-list.md; PeelCore's `ChatSections.latest` and the iPhone's `ChatList`, Tom
+/// Chats' one list (docs/phases/64-chats-one-list.md; PeelCore's `ChatSections.latest` and the iPhone's `ChatList`, Tom
 /// 2026-11-27): the pending invites first, then Peel's own row (the agent's DM), then every other chat newest first, unread ones in
 /// place (bold with their counts, `ChatRow`). No Unread / Tribes / Direct messages sections, no "Show all", no search.
 /// `Storage.conversations` is already newest first, so the order is kept as read, as PeelCore keeps `conversations`'.

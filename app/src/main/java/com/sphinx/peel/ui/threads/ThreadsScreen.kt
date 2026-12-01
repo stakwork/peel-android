@@ -130,7 +130,7 @@ fun ThreadsScreen(
             if (unreadChats.isNotEmpty()) {
                 TextButton(onClick = { markRead(unreadChats) }) { Text(stringResource(R.string.ppl_mark_all_read), color = Theme.colors.accent) }
             }
-            // Shows Threads as a chip above the chats, or takes it off (docs/phases/58-chats-one-list.md).
+            // Shows Threads as a chip above the chats, or takes it off (docs/phases/64-chats-one-list.md).
             PagePinButton(ChatsPage.THREADS, storage)
         }
         if (!loaded) {

@@ -96,7 +96,7 @@ import kotlinx.coroutines.withContext
 /// New chat forms from the New chat menu or the empty state.
 enum class DashboardRoute { THREADS, MENTIONS, ADD_CONTACT, INVITE, JOIN_TRIBE, CREATE_TRIBE }
 
-/// "Chats" (docs/phases/58-chats-one-list.md; the iPhone's `ChatsTab`, Tom 2026-11-27): one list, newest first. The bar: More
+/// "Chats" (docs/phases/64-chats-one-list.md; the iPhone's `ChatsTab`, Tom 2026-11-27): one list, newest first. The bar: More
 /// (•••, Mentions and Threads with what is new) on the left, the title, then the
 /// connection bolt (unchanged) and New chat (Add contact, Invite someone, Join a tribe, Create a tribe). No search, no floating
 /// button.

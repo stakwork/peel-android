@@ -307,7 +307,7 @@ fun MainTabs(
     LaunchedEffect(appsPage) { if (appsPage != null) tab = MainTab.APPS }
     LaunchedEffect(live.map { it.id }, boxes.links.map { it.url }, orgPage) { pages.workspacesChanged(live, boxes::shows) }
     val talkOpener = remember { com.sphinx.peel.ui.talk.TalkOpener() }
-    LaunchedEffect(live.map { it.id }) { talkOpener.workspacesChanged(live) }
+    LaunchedEffect(live.map { it.id }, boxes.links.map { it.url }) { talkOpener.workspacesChanged(live, boxes::shows) }
     // The call screen gone: its sheet goes with it.
     LaunchedEffect(talk.home == null) { if (talk.home == null) talkOpener.close() }
     // A tapped Hive link to an app opens it when its workspace is paired here. Otherwise it says to connect that workspace first and
@@ -439,7 +439,7 @@ fun MainTabs(
     // Over the call screen too: the call goes on behind it (the session is the store's, not the screen's).
     shownPage?.takeIf { !pages.orgInApps }?.let { com.sphinx.peel.ui.apps.OrgPageScreen(it, engine.walletHost, onClose = pages::closeOrg, locations = storage) }
     // A Talk card's page: a sheet over the call screen (iOS `.sheet(item: $opener.opened)`); the call goes on behind it.
-    talkOpener.page?.takeIf { talk.home != null && it.isLive(live) }?.let {
+    talkOpener.page?.takeIf { talk.home != null && (it.isLive(live) || boxes.shows(it)) }?.let {
         com.sphinx.peel.ui.apps.OrgPageScreen(it, engine.walletHost, onClose = talkOpener::close, locations = storage)
     }
     }

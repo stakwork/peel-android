@@ -14,7 +14,7 @@ import org.json.JSONObject
 /// ...) are carried through untouched, so a database shared with the Swift apps loses nothing, and a layout saved before a field
 /// existed keeps that field's default. Device-local, as in PeelCore (it is not in the preferences file).
 ///
-/// Since Chats became one list (docs/phases/58-chats-one-list.md, the iPhone's 2026-11-27 change), Android no longer pins apps:
+/// Since Chats became one list (docs/phases/64-chats-one-list.md, the iPhone's 2026-11-27 change), Android no longer pins apps:
 /// [pinnedApps] is the pins as saved (by the Mac, or by Android before), read only for Stadeum's launch records (`PinnedAppRecord`,
 /// as on the iPhone, where `Layout.pinnedApps` stays for the Mac), never shown as pins and never changed here.
 data class SidebarLayout(

@@ -106,7 +106,7 @@ fun MentionsScreen(
             }
             Spacer(Modifier.width(12.dp))
             Text(stringResource(R.string.ppl_mentions), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = Theme.colors.text, modifier = Modifier.weight(1f))
-            // Shows Mentions as a chip above the chats, or takes it off (docs/phases/58-chats-one-list.md).
+            // Shows Mentions as a chip above the chats, or takes it off (docs/phases/64-chats-one-list.md).
             PagePinButton(ChatsPage.MENTIONS, storage)
         }
         val loadError = error

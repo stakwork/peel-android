@@ -435,6 +435,8 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
         model.sign = { challenge -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { engine.signBoxLink(challenge) } }
         model.accountName = { storage.value(com.sphinx.peel.storage.Setting.ALIAS)?.takeIf { it.isNotBlank() } }
         model.open(com.sphinx.peel.account.KeystoreBoxStore(context.applicationContext))
+        // The proposal cards kept for this account's tribes (docs/phases/61-box-proposal-cards.md).
+        com.sphinx.peel.engine.Boxes.proposals.open(storage)
         var first = true
         val observer = LifecycleEventObserver { _, event ->
             if (event != Lifecycle.Event.ON_RESUME) return@LifecycleEventObserver
@@ -444,6 +446,7 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             model.close()
+            com.sphinx.peel.engine.Boxes.proposals.close()
             model.sign = null
             model.accountName = null
         }

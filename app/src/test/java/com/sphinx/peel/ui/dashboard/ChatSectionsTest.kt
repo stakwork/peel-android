@@ -5,7 +5,7 @@ import com.sphinx.peel.storage.ConversationRow
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/// Chats' one list (docs/phases/58-chats-one-list.md; PeelCore's `latestListsEveryChatNewestFirst`).
+/// Chats' one list (docs/phases/64-chats-one-list.md; PeelCore's `latestListsEveryChatNewestFirst`).
 class ChatSectionsTest {
     private fun row(chat: String, isTribe: Boolean = false, unread: Long = 0, at: Long? = null) =
         ConversationRow(

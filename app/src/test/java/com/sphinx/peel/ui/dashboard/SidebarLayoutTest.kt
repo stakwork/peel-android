@@ -8,7 +8,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/// The saved layout (docs/phases/58-chats-one-list.md; PeelCore's `pagesPinInOrder`, `openedAppsAreRecentNewestFirst`). Under
+/// The saved layout (docs/phases/64-chats-one-list.md; PeelCore's `pagesPinInOrder`, `openedAppsAreRecentNewestFirst`). Under
 /// Robolectric for `org.json`.
 @RunWith(RobolectricTestRunner::class)
 class SidebarLayoutTest {
