@@ -114,7 +114,8 @@ object InviteLink {
     /// once the account is online), and a signup needs the server it names.
     fun parse(text: String, reader: InviteReader = InviteReader.Native, requireServer: Boolean = true): Invite {
         if (text.toByteArray(Charsets.UTF_8).size > MAX_BYTES) throw InviteProblem.TOO_LONG
-        val trimmed = text.trim()
+        // A `peel://join` link becomes the `sphinx.chat` one; the other forms go to the core as they always did.
+        val trimmed = text.trim().let { fromPeelLink(it) ?: it }
         if (trimmed.isEmpty()) throw InviteProblem.NOT_AN_INVITE
         if (trimmed.length > MAX_LENGTH) throw InviteProblem.TOO_LONG
         val parsed = try {
@@ -161,6 +162,14 @@ object InviteLink {
             else -> fromJoinLink(trimmed) ?: return null
         }
         return invite(link)
+    }
+
+    /// Any form an invite arrives in, as the `sphinx.chat://?…` link the core reads: `peel://join?…` ([fromPeelLink]), strut's join
+    /// link ([fromJoinLink]) or the `sphinx.chat` link itself. Text that is none of them comes back trimmed, for the caller's own
+    /// checks to refuse. Every onboarding invite source (paste, scan, the field) and [parse] go through it.
+    fun normalized(text: String): String {
+        val trimmed = text.trim()
+        return fromClipboard(trimmed) ?: fromPeelLink(trimmed) ?: trimmed
     }
 
     /// Strut's join page path (stakwork/strut `src/public-join.ts`): the invite rides after its `#`.

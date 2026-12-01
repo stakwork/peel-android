@@ -239,7 +239,7 @@ fun OnboardingScreen(
                 accept = { text ->
                     // Whatever it holds is untrusted text: only an invite is taken.
                     val ok = runCatching { InviteLink.parse(text) }.isSuccess
-                    if (ok) { inviteText = text; scanning = false; null } else context.str(R.string.onboarding_not_an_invite_code)
+                    if (ok) { inviteText = InviteLink.normalized(text); scanning = false; null } else context.str(R.string.onboarding_not_an_invite_code)
                 },
                 onCancel = { scanning = false },
             )
@@ -261,7 +261,7 @@ fun OnboardingScreen(
                         invite = withContext(Dispatchers.Default) { InviteLink.parse(inviteText) }
                         // A worker's invite names the app to open after signup (`a=`): kept as a tapped link's is, so a
                         // pasted or scanned one opens it too.
-                        InviteLink.appOf(inviteText.trim())?.let(onInviteApp)
+                        InviteLink.appOf(InviteLink.normalized(inviteText))?.let(onInviteApp)
                         problem = null
                         step = Step.Name
                     } catch (e: Exception) {
@@ -390,7 +390,7 @@ private fun InviteField(text: String, onTextChange: (String) -> Unit, onScan: ()
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { clipboard.getText()?.text?.let { onTextChange(InviteLink.fromClipboard(it) ?: it.trim()) } }) { Text(stringResource(R.string.common_paste)) }
+            OutlinedButton(onClick = { clipboard.getText()?.text?.let { onTextChange(InviteLink.normalized(it)) } }) { Text(stringResource(R.string.common_paste)) }
         }
     }
 }

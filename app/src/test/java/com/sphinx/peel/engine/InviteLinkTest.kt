@@ -202,6 +202,29 @@ class InviteLinkTest {
     }
 
     @Test
+    fun `every form of an invite normalizes to the sphinx link`() {
+        assertEquals(link, InviteLink.normalized("peel://join?action=i&d=abc"))
+        assertEquals(link, InviteLink.normalized("PEEL://JOIN/?action=i&d=abc"))
+        assertEquals(link, InviteLink.normalized("  https://s.example/public/join#action=i&d=abc\n"))
+        assertEquals(link, InviteLink.normalized(" $link "))
+        assertEquals("sphinx.chat://?action=i&d=abc&a=x", InviteLink.normalized("peel://join?action=i&d=abc&a=x"))
+    }
+
+    @Test
+    fun `text that is no invite comes back trimmed`() {
+        assertEquals("not an invite", InviteLink.normalized("  not an invite "))
+        for (text in listOf(
+            "peel://join", "peel://join?action=i", "peel://join?action=i&d=", "peel://join?action=i&action=i&d=abc",
+            "peel://join/x?action=i&d=abc", "peel://join?action=i&d=abc#x", "peel://open?action=i&d=abc",
+        )) assertEquals(text, InviteLink.normalized(text))
+    }
+
+    @Test
+    fun `parse reads a peel join link`() {
+        assertEquals(Invite("c0de", "lsp.example:8883", info, "Alice"), InviteLink.parse("peel://join?action=i&d=abc", reader()))
+    }
+
+    @Test
     fun `a peel join link is read as the sphinx chat link with the same query, strictly`() {
         val query = "action=i&d=abc&c=BBBB&a=https%3A%2F%2Fs.example%2F"
         val taken = "sphinx.chat://?$query"

@@ -833,6 +833,12 @@ private fun YouMain(
                         // this one's coreState (Storage.kt, `deleteAccount`).
                         withContext(Dispatchers.Default) {
                             storage.deleteAccount()
+                            // The pairing and the boxes' links are files of their own: removed here too, whether or not the
+                            // models above had their stores open (forgetting clears everything, as on iOS; a restore pairs again).
+                            runCatching { com.sphinx.peel.account.KeystoreHiveStore(appContext).delete() }
+                            runCatching { com.sphinx.peel.account.KeystoreBoxStore(appContext).delete() }
+                            // Talk to Jamie's saved conversations are this account's.
+                            runCatching { java.io.File(appContext.filesDir, "talk_history").deleteRecursively() }
                             com.sphinx.peel.push.PushNameStore.forContext(appContext).clear()
                             com.sphinx.peel.push.PushRegistrar.accountForgotten(appContext)
                             secretStore.deleteMnemonic()

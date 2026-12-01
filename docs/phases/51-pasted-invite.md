@@ -52,3 +52,15 @@ cannot pay for its key exchange to the inviter (`not enough balance`), so the in
 
 - Paste the join link into "Paste your invite" on a new install: signup, then the Tasks tab opens signed in.
 - Copy the join link, install Peel, open it: the invite step is filled in.
+
+## Follow-up: forget, `peel://join`, ignored invites (port of peel's fresh-install fix)
+
+- **Forget this account** now also deletes the Hive pairing (`KeystoreHiveStore`, so a restore pairs again), the box links
+  (`KeystoreBoxStore`) and Talk to Jamie's saved conversations (`filesDir/talk_history`), beside the push key and token it
+  already cleared. No fresh-install wipe is needed here: uninstall clears all data (`allowBackup=false`).
+- **`InviteLink.normalized(text)`** turns `peel://join?action=i&d=…`, strut's join link and `sphinx.chat://?…` into the
+  `sphinx.chat://?…` link (anything else comes back trimmed). The paste button, the QR scan result and Continue use it;
+  `InviteLink.parse` converts a `peel://join` link before the core reads it. Android has no intent filter for `peel://join`,
+  so a tapped one is not opened by Peel yet.
+- **A tapped invite on a phone that already has an account** shows the `invite_ignored_account_exists` toast (`PeelApp`), once;
+  its `a=` app still opens as before.

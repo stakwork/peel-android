@@ -28,6 +28,7 @@
     <!-- Onboarding -->
     <string name="onboarding_welcome">Te damos la bienvenida a Peel</string>
     <string name="onboarding_tagline">Mensajes privados, pagos y un asistente que trabaja para ti.</string>
+    <string name="invite_ignored_account_exists">Esta invitación es para crear una cuenta nueva. Peel ya tiene una cuenta en este teléfono. Para usar la invitación, ve a Tú → Olvidar esta cuenta primero.</string>
     <string name="onboarding_join">Unirme con una invitación</string>
     <string name="onboarding_restore">Restaurar con palabras de recuperación</string>
     <string name="onboarding_no_invite">¿No tienes invitación? Pídesela a un amigo que use Peel.</string>
