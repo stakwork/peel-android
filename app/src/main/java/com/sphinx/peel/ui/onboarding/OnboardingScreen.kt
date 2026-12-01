@@ -3,6 +3,7 @@ package com.sphinx.peel.ui.onboarding
 import com.sphinx.peel.ui.str
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -29,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import com.sphinx.peel.R
 import com.sphinx.peel.ui.ErrorText
 import androidx.compose.ui.text.style.TextAlign
@@ -106,6 +111,9 @@ fun OnboardingScreen(
     var problem by remember { mutableStateOf<String?>(null) }
     var inviteText by remember { mutableStateOf("") }
     var invite by remember { mutableStateOf<com.sphinx.peel.engine.Invite?>(null) }
+    // The invite came from a link (tapped, or off the clipboard): it is applied and locked, never shown or edited
+    // (docs/phases/63-locked-link-invite.md). Typed, pasted and scanned invites leave this false.
+    var inviteFromLink by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -114,9 +122,20 @@ fun OnboardingScreen(
     androidx.compose.runtime.LaunchedEffect(inviteLink) {
         if (inviteLink != null && (step is Step.Welcome || step is Step.Invite)) {
             inviteText = inviteLink
+            inviteFromLink = true
+            invite = null
             path = Path.NEW_ACCOUNT
             problem = null
             step = Step.Invite
+            // Applied right away so the step can say who it is from (the core reads it: off the main thread).
+            // Last, because `onInviteLinkUsed` clears `inviteLink`, which ends this effect.
+            try {
+                invite = withContext(Dispatchers.Default) { InviteLink.parse(inviteLink) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                problem = context.str(R.string.onboarding_link_broken)
+            }
             onInviteLinkUsed()
         }
     }
@@ -225,8 +244,8 @@ fun OnboardingScreen(
                 onCancel = { scanning = false },
             )
         } else StepScaffold(
-            title = stringResource(R.string.onboarding_invite_title),
-            detail = stringResource(R.string.onboarding_invite_detail),
+            title = stringResource(if (inviteFromLink) R.string.onboarding_invite_linked_title else R.string.onboarding_invite_title),
+            detail = if (inviteFromLink) null else stringResource(R.string.onboarding_invite_detail),
             problem = problem,
             actionLabel = stringResource(R.string.common_continue),
             actionEnabled = inviteText.isNotBlank() && !working,
@@ -251,8 +270,18 @@ fun OnboardingScreen(
                     working = false
                 }
             },
+            // Rarely wanted, so a plain link under Continue rather than a second button beside the card.
+            belowAction = if (inviteFromLink) {
+                {
+                    TextButton(onClick = { inviteFromLink = false; inviteText = ""; invite = null; problem = null }) {
+                        Text(stringResource(R.string.onboarding_invite_use_different), color = Theme.colors.link)
+                    }
+                }
+            } else null,
         ) {
-            InviteField(
+            if (inviteFromLink) {
+                if (problem == null) InviteApplied(inviterAlias = invite?.inviterAlias)
+            } else InviteField(
                 text = inviteText,
                 onTextChange = { inviteText = it.take(com.sphinx.peel.engine.InviteLink.MAX_LENGTH + 1) },
                 onScan = { scanning = true },
@@ -366,6 +395,36 @@ private fun InviteField(text: String, onTextChange: (String) -> Unit, onScan: ()
     }
 }
 
+/// What the invite step shows for an invite a link brought, as the iPhone does: who sent it if the invite says, and no
+/// code. It reads as one element. With a link that did not read, the step's problem line shows instead, and "Use a
+/// different invite" (under Continue) goes back to the manual field; it never makes the linked code editable.
+@Composable
+private fun InviteApplied(inviterAlias: String?) {
+    val alias = inviterAlias?.trim()?.takeIf { it.isNotEmpty() }
+    val label = if (alias != null) stringResource(R.string.onboarding_invite_invited_by, alias) else stringResource(R.string.onboarding_invite_ready)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(9.dp))
+            .background(Theme.colors.fieldFill)
+            .border(1.dp, Theme.colors.inputBorder, RoundedCornerShape(9.dp))
+            .padding(16.dp)
+            .clearAndSetSemantics { contentDescription = label },
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Verified, contentDescription = null, tint = Theme.colors.accent, modifier = Modifier.size(28.dp))
+        if (alias != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(alias, style = MaterialTheme.typography.titleMedium, color = Theme.colors.text)
+                Text(stringResource(R.string.onboarding_invite_invited_you_to_peel), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText)
+            }
+        } else {
+            Text(stringResource(R.string.onboarding_invite_ready), style = MaterialTheme.typography.titleMedium, color = Theme.colors.text)
+        }
+    }
+}
+
 @Composable
 private fun Welcome(problem: String?, onNewAccount: () -> Unit, onRestore: () -> Unit) {
     Column(
@@ -418,18 +477,23 @@ private fun StepScaffold(
     totalSteps: Int? = null,
     onBack: (() -> Unit)? = null,
     onAction: () -> Unit = {},
+    belowAction: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     Scaffold(
         bottomBar = {
             if (!hideAction) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 16.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Button(
                         onClick = onAction,
                         enabled = actionEnabled && !working,
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Theme.colors.button, contentColor = Theme.colors.buttonText),
                     ) { Text(actionLabel) }
+                    belowAction?.invoke()
                 }
             }
         },

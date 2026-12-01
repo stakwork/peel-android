@@ -212,6 +212,32 @@ class BoxLinkTest {
         assertEquals("strut.stadeum.stakwork.ai", box.host)
     }
 
+    /// The servers the Mac puts on its own strut as peers, under their short names, beside the workspaces (iOS
+    /// `BoxLinkTests.aServerGoesOnPeelsStrutUnderItsShortName`; peel's docs/box-agent-peer.md): only one Peel sends a token to, whose
+    /// short name is a peer id no workspace and no server linked before it has, and whose member can begin a thread there. What a
+    /// deliverable in the agent's DM names by its first hop is one of these, or none.
+    @Test fun `a server is a peer under its short name only where the Mac puts it`() {
+        fun link(url: String, actor: String = "alice") = BoxFixture.box(url).copy(actor = actor)
+        val peel = link("https://peel.stakwork.ai")
+        val links = listOf(
+            peel, link("https://peel.example.com"), link("https://strut.lab.example.com/strut"), link("http://plain.example.com"),
+            link("https://acme.example.com"), link("https://odd.example.com", actor = "Evan F"),
+            link("https://deep.example.com", actor = "alice/x"), link("https://nl.example.com", actor = "alice\n"),
+            link("http://127.0.0.1:3410"), link("http://[::1]:3411"),
+        )
+        val workspaces = listOf(HivePeer("acme", "https://acme.sphinx.chat/lab", "t", "Acme"))
+        assertEquals(listOf("peel", "lab"), BoxLink.peers(links, workspaces, allowsLoopback = false).map { it.peerId })
+        // On this device's own address only in a debug build; `::1` is no peer id.
+        assertEquals(listOf("peel", "lab", "127.0.0.1"), BoxLink.peers(links, workspaces, allowsLoopback = true).map { it.peerId })
+        // The second "peel" goes on once the first is gone; "acme" once no workspace has it.
+        assertEquals(
+            listOf("peel.example.com", "strut.lab.example.com", "acme.example.com"),
+            BoxLink.peers(links.drop(1), emptyList(), allowsLoopback = false).map { it.host },
+        )
+        assertEquals("peel", peel.peerId)
+        assertEquals("box:https://peel.stakwork.ai", peel.peer)
+    }
+
     /// Due a day after the last renewal, or within a day of the token's end.
     @Test fun `a box is due daily and before its token ends`() {
         val now = BoxFixture.now

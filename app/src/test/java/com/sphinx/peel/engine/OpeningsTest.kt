@@ -227,6 +227,53 @@ class OpeningsTest {
         assertNull(action(plan, links = emptyList()))
     }
 
+    /// A deliverable from a linked server's Jamie in the agent's DM (peel's docs/box-agent-peer.md, D5), its first hop the server's
+    /// short name as the Mac's strut has it: a file or an app names the server and a tap opens it there, as the member, a second hop
+    /// kept. A workspace here with that id keeps it, whether or not the server is offered. In a tribe, where anyone could have named
+    /// the server, and for an id no server linked here has, it says it isn't connected and opens nothing.
+    @Test fun `a server's deliverable from the agent opens on the server linked here`() {
+        val server = BoxFixture.box("https://peel.stakwork.ai")
+        val linked = listOf(server)
+        val plan = artifact(AgentHandle.file("/peers/peel/jobs/j7/files/plan.md"))
+        val board = artifact(AgentHandle.app("@peel/board@v3"))
+        val report = artifact(AgentHandle.file("/peers/peel/peers/lab/jobs/j2/files/report.md"))
+        val globex = artifact(AgentHandle.file("/peers/globex/jobs/j7/files/plan.md"))
+        fun servers(live: List<HivePeer>) = BoxLink.peers(linked, live, allowsLoopback = false)
+        fun where(a: AgentArtifact, live: List<HivePeer> = listOf(acme), servers: List<BoxLink> = servers(live), inTribe: Boolean = false) =
+            com.sphinx.peel.ui.apps.ArtifactOpening.whereTo(a, linked, servers, inTribe) { openings(live).opening(it) }
+        fun action(a: AgentArtifact, live: List<HivePeer> = listOf(acme), servers: List<BoxLink> = servers(live), inTribe: Boolean = false) =
+            com.sphinx.peel.ui.apps.ArtifactOpening.action(a, linked, servers, inTribe) { handle, title -> openings(live).opening(handle, title) }
+
+        for (a in listOf(plan, board, report)) {
+            assertEquals("peel", where(a))
+            assertEquals(com.sphinx.peel.ui.apps.ArtifactOpening.Action.Server(server, a.handle!!, "Plan"), action(a))
+        }
+        // It opens on the server before its link.
+        val linkToo = plan.copy(url = "https://example.com/plan")
+        assertEquals("peel", where(linkToo))
+        assertEquals(com.sphinx.peel.ui.apps.ArtifactOpening.Action.Server(server, plan.handle!!, "Plan"), action(linkToo))
+
+        // A workspace here named peel keeps its own, the server off the Mac's strut; even offered the server, the workspace's.
+        val workspace = listOf(acme, HivePeer("peel", "https://peel.sphinx.chat", "jwt-peel", "Peel workspace"))
+        assertTrue(servers(workspace).isEmpty())
+        assertEquals("Peel workspace", where(plan, workspace))
+        assertEquals(com.sphinx.peel.ui.apps.ArtifactOpening.Action.Page(plan.handle!!, "Plan"), action(plan, workspace))
+        assertEquals("Peel workspace", where(plan, workspace, servers = linked))
+        assertEquals(com.sphinx.peel.ui.apps.ArtifactOpening.Action.Page(plan.handle!!, "Plan"), action(plan, workspace, servers = linked))
+
+        // Never in a tribe, and never for an id no server linked here has.
+        assertEquals("@peel isn't connected here", where(plan, inTribe = true))
+        assertNull(action(plan, inTribe = true))
+        assertEquals("example.com", where(linkToo, inTribe = true))
+        assertEquals(com.sphinx.peel.ui.apps.ArtifactOpening.Action.Link("https://example.com/plan"), action(linkToo, inTribe = true))
+        assertEquals("@globex isn't connected here", where(globex))
+        assertNull(action(globex))
+        assertEquals("@peel isn't connected here", where(plan, servers = emptyList()))
+        assertNull(action(plan, servers = emptyList()))
+        // One of the brain's own is still the Mac's.
+        assertEquals("On your Mac", where(artifact(AgentHandle.file("/jobs/j7/files/plan.md"))))
+    }
+
     // MARK: A link to another app in the page, Back returning
 
     private val strut = OrgPageRequest("https://acme.sphinx.chat:3355/lab/?app=x&solo=1", "tok", "acme", "Acme", "Board")

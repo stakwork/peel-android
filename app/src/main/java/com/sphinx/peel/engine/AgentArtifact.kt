@@ -8,7 +8,7 @@ import org.json.JSONObject
 // https link, or on an org's own strut by its handle. Pure; JVM-tested (`AgentArtifactTest`).
 //
 // Not ported: `AgentJob` and `AgentToolLine` (the other `metadata.peel` extras of an agent's reply), the control envelope itself
-// (`metadata.peel.op`), and `strut.proposals`.
+// (`metadata.peel.op`). `strut.proposals` is read apart: a box's in `Proposal.kt` (docs/phases/61-box-proposal-cards.md), Hive's not at all.
 
 /// A deliverable on a strut, as strut's UI shows one alone (its `?artifact=` and `?app=`, strut's specs/API.md §14.3). Only
 /// these shapes: the words are a message's, and the page opened from them is loaded with strut's key.

@@ -223,4 +223,37 @@ class InviteLinkTest {
     fun `parse reads a peel join link`() {
         assertEquals(Invite("c0de", "lsp.example:8883", info, "Alice"), InviteLink.parse("peel://join?action=i&d=abc", reader()))
     }
+
+    @Test
+    fun `a peel join link is read as the sphinx chat link with the same query, strictly`() {
+        val query = "action=i&d=abc&c=BBBB&a=https%3A%2F%2Fs.example%2F"
+        val taken = "sphinx.chat://?$query"
+        assertEquals(taken, InviteLink.fromPeelLink("peel://join?$query"))
+        assertEquals(taken, InviteLink.fromPeelLink("PEEL://JOIN/?$query"))
+        assertEquals(taken, InviteLink.fromDeepLink("peel", "i", "peel://join?$query"))
+        assertEquals(taken, InviteLink.fromClipboard("  peel://join?$query\n"))
+        assertEquals("sphinx.chat://?action=i&d=abc", InviteLink.fromDeepLink("sphinx.chat", "i", "sphinx.chat://?action=i&d=abc"))
+        for (other in listOf(
+            null, "", "peel://join", "peel://join?", "peel://join?action=i", "peel://join?action=i&d=", "peel://join?d=abc",
+            "peel://join?action=i&action=i&d=abc", "peel://join?action=tribeV2&d=abc", "peel://join/x?action=i&d=abc",
+            "peel://join?action=i&d=abc#frag", "peel://u@join?action=i&d=abc", "peel://joined?action=i&d=abc",
+            "peel://tribe?action=i&d=abc", "peel://open?action=i&d=abc", "peel://join?action=i&d=abc and more",
+            "https://join?action=i&d=abc",
+        )) {
+            assertNull(other, InviteLink.fromPeelLink(other))
+            assertNull(other, InviteLink.fromClipboard(other))
+            assertNull(other, InviteLink.fromDeepLink("peel", "i", other))
+        }
+        assertNull(InviteLink.fromDeepLink("peel", "tribeV2", "peel://join?action=i&d=abc"))
+    }
+
+    @Test
+    fun `an invite is shared as a peel join link with the query unchanged`() {
+        assertEquals("peel://join?action=i&d=abc&c=BBBB", InviteLink.toPeelLink("sphinx.chat://?action=i&d=abc&c=BBBB"))
+        assertEquals("peel://join?action=i&d=abc", InviteLink.toPeelLink("SPHINX.CHAT://?action=i&d=abc"))
+        assertEquals("nothing", InviteLink.toPeelLink("nothing"))
+        val link = "sphinx.chat://?action=i&d=abc&c=BBBB"
+        assertEquals(link, InviteLink.fromPeelLink(InviteLink.toPeelLink(link)))
+        assertEquals("peel://join?action=i&d=abc", InviteRecord("c", "sphinx.chat://?action=i&d=abc", 1, null, null, "t", InviteRecord.Status.READY, 0).shareLink)
+    }
 }
