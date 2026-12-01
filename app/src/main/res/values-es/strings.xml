@@ -39,6 +39,12 @@
     <string name="onboarding_not_an_invite_code">Ese código no es una invitación de Sphinx.</string>
     <string name="onboarding_name_title">¿Cómo quieres que te llamen?</string>
     <string name="onboarding_invited_you">%1$s te invitó.</string>
+    <string name="onboarding_invite_linked_title">Te han invitado</string>
+    <string name="onboarding_invite_invited_you_to_peel">te invitó a Peel</string>
+    <string name="onboarding_invite_invited_by">Invitación de %1$s</string>
+    <string name="onboarding_invite_ready">Tu invitación está lista</string>
+    <string name="onboarding_invite_use_different">Usar otra invitación</string>
+    <string name="onboarding_link_broken">Este enlace de invitación no funciona. Pide una invitación nueva.</string>
     <string name="onboarding_name_label">Nombre</string>
     <string name="onboarding_words_detail">Escríbelas en orden o pega las doce.</string>
     <string name="onboarding_words_invalid">Esas doce palabras no forman una cuenta válida. Revisa cada una.</string>
