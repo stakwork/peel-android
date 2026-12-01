@@ -1336,7 +1336,12 @@ private const val VOICE_CANCEL_DISTANCE_DP = 80
 /// app sends once a request is paid (it flips the request to Paid), and the
 /// paid-attachment purchase messages (7, 8, 9: not supported here,
 /// `docs/money-parity.md`). PeelCore's `shownInChats` leaves them out too.
-private val HIDDEN_MONEY_TYPES = setOf(3, 7, 8, 9)
+/// Also the protocol messages no one wrote, which PeelCore's `shownInChats`
+/// leaves out as well: the key exchange (10, 11: the first message from
+/// someone who used an invite arrives with no content), a contact record
+/// for this account's other devices (33), and a tribes server's own words
+/// (35 to 38).
+private val HIDDEN_MONEY_TYPES = setOf(3, 7, 8, 9, 10, 11, 33, 35, 36, 37, 38)
 
 /// One distinct boost sender, as `senderDisplay` describes them.
 internal data class BoostSender(val name: String, val photoUrl: String?, val hueKey: String)
