@@ -828,10 +828,16 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     /// With the account's key, its Sphinx address too ([signInAddress]); with a domain's, none, so a new identity
     /// stays unlinkable (iOS PR #557, `docs/phases/41-worker-onboarding.md`).
     suspend fun signVisitor(challenge: VisitorChallenge, key: SignInKey): VisitorSignature {
-        val message = challenge.text.toByteArray(Charsets.UTF_8)
         return when (key) {
-            SignInKey.root -> signWithAccountKey(message)
+            SignInKey.root -> {
+                val address = signInAddress()
+                // Bind the normalized payout address into the signed message when present,
+                // so an intermediary cannot tamper with the route hint (<lsp_pubkey>_<scid>).
+                val payload = if (address != null) "${challenge.text}\n$address" else challenge.text
+                signWithAccountKey(payload.toByteArray(Charsets.UTF_8), address)
+            }
             SignInKey.domain -> {
+                val message = challenge.text.toByteArray(Charsets.UTF_8)
                 val signed = uniffi.sphinxrs.signBytesLud05(bip39Seed, challenge.host, message)
                 VisitorSignature(signed.pubkey, signed.sig)
             }
@@ -841,9 +847,9 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     /// [message] as a Lightning signed message with the account's own key (child 0; sphinx-rs `sign_bytes`), the key, and the
     /// account's Sphinx address beside it (iOS `signWithAccountKey`). Only for a strut challenge a caller read and checked: a
     /// visitor's ([signVisitor]) or a box's ([signBoxLink]).
-    private suspend fun signWithAccountKey(message: ByteArray): VisitorSignature {
+    private suspend fun signWithAccountKey(message: ByteArray, address: String? = signInAddress()): VisitorSignature {
         val time = mutex.withLock { clock.next() }
-        return VisitorSignature(accountKey, uniffi.sphinxrs.signBytes(seed, 0u, time, network, message), signInAddress())
+        return VisitorSignature(accountKey, uniffi.sphinxrs.signBytes(seed, 0u, time, network, message), address)
     }
 
     /// Signs a box's link challenge (strut's plans/people-and-hosts.md §2.1, `docs/phases/45-box-link.md`): its UTF-8 bytes with
