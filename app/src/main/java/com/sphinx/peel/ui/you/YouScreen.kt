@@ -1415,6 +1415,7 @@ private fun StadeumSection(model: StadeumModel) {
     val status = model.status
     val link = model.link
     val problem = model.problem
+    val refreshScope = rememberCoroutineScope()
     fun connect() = model.connect(android.os.Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android")
     fun open(url: String) {
         runCatching {
@@ -1466,6 +1467,12 @@ private fun StadeumSection(model: StadeumModel) {
                 }
                 if (model.identified && status == StadeumModel.Status.Connected) {
                     StadeumNote(Stadeum.IDENTIFIED_LINE)
+                    AccountDivider()
+                }
+                if (status == StadeumModel.Status.Connected) {
+                    StadeumButton(stringResource(R.string.misc_you_stadeum_refresh), Theme.colors.accent) {
+                        refreshScope.launch { model.refreshNow() }
+                    }
                     AccountDivider()
                 }
                 StadeumButton(stringResource(R.string.misc_you_disconnect), Theme.colors.destructive) { model.disconnect() }

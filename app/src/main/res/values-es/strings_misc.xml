@@ -93,6 +93,7 @@
     <string name="misc_you_stadeum_open">Abrir Hive</string>
     <string name="misc_you_stadeum_unknown">Hive ya no reconoce este teléfono. Conéctalo de nuevo para abrir aquí el trabajo de tus espacios de trabajo.</string>
     <string name="misc_you_connect_again">Conectar de nuevo</string>
+    <string name="misc_you_stadeum_refresh">Actualizar espacios de trabajo</string>
     <string name="misc_you_disconnect">Desconectar</string>
     <string name="misc_you_boxes">Servidores Stadeum</string>
     <string name="misc_you_box_open">Abrir %1$s como %2$s</string>

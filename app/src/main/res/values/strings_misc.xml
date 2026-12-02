@@ -95,6 +95,7 @@
     <string name="misc_you_stadeum_open">Open Hive</string>
     <string name="misc_you_stadeum_unknown">Hive no longer knows this phone. Connect it again to open your workspaces\' work here.</string>
     <string name="misc_you_connect_again">Connect again</string>
+    <string name="misc_you_stadeum_refresh">Refresh workspaces</string>
     <string name="misc_you_disconnect">Disconnect</string>
     <string name="misc_you_boxes">Stadeum servers</string>
     <string name="misc_you_box_open">Open %1$s as %2$s</string>
