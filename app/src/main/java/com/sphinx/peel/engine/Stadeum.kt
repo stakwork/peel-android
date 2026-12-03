@@ -244,7 +244,7 @@ class StadeumModel(
         }
     }
 
-    /// Renews now if due: Peel back in front, where the hourly look may have slept through its turn.
+    /// Renews now if due: Peel back in front, where the loop's look may have slept through its turn.
     internal fun renewIfDue() {
         val kept = link ?: return
         if (kept.revokedAt != null || !kept.due(now())) return
@@ -273,7 +273,7 @@ class StadeumModel(
                 // A revoked device's credential answers nothing but 401: it waits to be paired again.
                 if (kept != null && kept.revokedAt == null && (first || kept.due(this@StadeumModel.now()))) renew(kept)
                 first = false
-                sleep(300_000)
+                sleep(HiveClient.RENEW_LOOK_MS)
             }
         }
     }

@@ -55,7 +55,7 @@ class StadeumTest {
     )
 
     private fun model(http: HiveHttp, now: Instant = Instant.parse("2026-01-01T01:00:00Z")) =
-        StadeumModel({ HiveClient("https://hive.test", http) }, Dispatchers.Unconfined, { now }, { ms -> if (ms >= 3_600_000) awaitCancellation() })
+        StadeumModel({ HiveClient("https://hive.test", http) }, Dispatchers.Unconfined, { now }, { ms -> if (ms >= HiveClient.RENEW_LOOK_MS) awaitCancellation() })
 
     private fun <T> eventually(check: () -> T?): T {
         repeat(200) { check()?.let { return it }; Thread.sleep(10) }

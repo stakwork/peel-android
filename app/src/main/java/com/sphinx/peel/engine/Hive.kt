@@ -348,6 +348,8 @@ class HiveClient(val hive: String = PRODUCTION, private val http: HiveHttp = OkH
         const val PRODUCTION = "https://hive.sphinx.chat"
         /// How often the peers are renewed, so a new workspace shows soon.
         const val RENEW_EVERY_SECONDS = 15L * 60
+        /// How often the renewal loop looks whether the peers are due ([HiveLink.due]).
+        const val RENEW_LOOK_MS = 5L * 60 * 1000
         /// How old the peers may be when a screen that picks among them opens.
         const val OPEN_MAX_AGE_SECONDS = 2L * 60
         /// Tokens are renewed this long before they expire (they last a week).
