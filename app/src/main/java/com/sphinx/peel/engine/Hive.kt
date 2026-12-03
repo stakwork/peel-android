@@ -74,10 +74,13 @@ data class HiveLink(
     /// Whether this pairing may be kept for the account with [pubkey]: yes unless recorded for another.
     fun belongs(to: String): Boolean = sphinxPubkey?.let { it == to } ?: true
 
-    /// Due for renewal: a day since the last, or its tokens within a day of expiring.
-    fun due(now: Instant = Instant.now()): Boolean =
-        now.epochSecond - renewedAt.epochSecond >= HiveClient.RENEW_EVERY_SECONDS ||
-            (expiresAt?.let { it.epochSecond - now.epochSecond < HiveClient.RENEW_EVERY_SECONDS } ?: false)
+    /// Due for renewal: [HiveClient.RENEW_EVERY_SECONDS] since the last, or its tokens within a day of expiring.
+    fun due(now: Instant = Instant.now()): Boolean = stale(HiveClient.RENEW_EVERY_SECONDS, now)
+
+    /// The peers are older than [ageSeconds], or the tokens are within a day of expiring.
+    fun stale(ageSeconds: Long, now: Instant = Instant.now()): Boolean =
+        now.epochSecond - renewedAt.epochSecond >= ageSeconds ||
+            (expiresAt?.let { it.epochSecond - now.epochSecond < HiveClient.TOKEN_MARGIN_SECONDS } ?: false)
 
     fun toJson(): String = JSONObject().apply {
         put("hive", hive); put("credential", credential); put("deviceID", deviceId); put("deviceName", deviceName)
@@ -343,8 +346,14 @@ class HiveClient(val hive: String = PRODUCTION, private val http: HiveHttp = OkH
 
     companion object {
         const val PRODUCTION = "https://hive.sphinx.chat"
-        /// How often the peers are renewed: their tokens last a week.
-        const val RENEW_EVERY_SECONDS = 24L * 3600
+        /// How often the peers are renewed, so a new workspace shows soon.
+        const val RENEW_EVERY_SECONDS = 15L * 60
+        /// How often the renewal loop looks whether the peers are due ([HiveLink.due]).
+        const val RENEW_LOOK_MS = 5L * 60 * 1000
+        /// How old the peers may be when a screen that picks among them opens.
+        const val OPEN_MAX_AGE_SECONDS = 2L * 60
+        /// Tokens are renewed this long before they expire (they last a week).
+        const val TOKEN_MARGIN_SECONDS = 24L * 3600
         /// The most a Hive answer may be.
         const val LIMIT = 512 * 1024
         private val PEER_ID = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")

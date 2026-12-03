@@ -244,11 +244,23 @@ class StadeumModel(
         }
     }
 
-    /// Renews now if due: Peel back in front, where the hourly look may have slept through its turn.
+    /// Renews now if due: Peel back in front, where the loop's look may have slept through its turn.
     internal fun renewIfDue() {
         val kept = link ?: return
         if (kept.revokedAt != null || !kept.due(now())) return
         keepRenewed(true)
+    }
+
+    /// Re-reads Hive's peers now, whatever their age (the Refresh button).
+    internal suspend fun refreshNow() {
+        val kept = link ?: return
+        if (kept.revokedAt == null) renew(kept)
+    }
+
+    /// Re-reads Hive's peers when older than [ageSeconds] (a picker opening).
+    internal suspend fun refreshIfOlder(ageSeconds: Long = HiveClient.OPEN_MAX_AGE_SECONDS) {
+        val kept = link ?: return
+        if (kept.revokedAt == null && kept.stale(ageSeconds, now())) renew(kept)
     }
 
     private fun keepRenewed(now: Boolean) {
@@ -261,7 +273,7 @@ class StadeumModel(
                 // A revoked device's credential answers nothing but 401: it waits to be paired again.
                 if (kept != null && kept.revokedAt == null && (first || kept.due(this@StadeumModel.now()))) renew(kept)
                 first = false
-                sleep(3_600_000)
+                sleep(HiveClient.RENEW_LOOK_MS)
             }
         }
     }
