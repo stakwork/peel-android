@@ -825,20 +825,17 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     /// Signs a seller's visitor challenge for Sign in with Sphinx (`docs/phases/27-sign-in-with-sphinx.md`): the
     /// challenge's UTF-8 bytes, by the account's own key (child 0, [accountKey]) for [SignInKey.root], or by the
     /// key LUD-05 derives for the challenge's host for [SignInKey.domain]. Never changes the account's keys.
-    /// With the account's key, its Sphinx address too ([signInAddress]); with a domain's, none, so a new identity
-    /// stays unlinkable (iOS PR #557, `docs/phases/41-worker-onboarding.md`).
+    /// With the account's key, its Sphinx address too ([signInAddress]), signed with the challenge when the challenge claims
+    /// `signAddress` ([VisitorChallenge.message]), so an older strut, which checks the challenge alone, still signs Peel in;
+    /// with a domain's, none, so a new identity stays unlinkable (iOS PR #557, `docs/phases/41-worker-onboarding.md`).
     suspend fun signVisitor(challenge: VisitorChallenge, key: SignInKey): VisitorSignature {
         return when (key) {
             SignInKey.root -> {
                 val address = signInAddress()
-                // Bind the normalized payout address into the signed message when present,
-                // so an intermediary cannot tamper with the route hint (<lsp_pubkey>_<scid>).
-                val payload = if (address != null) "${challenge.text}\n$address" else challenge.text
-                signWithAccountKey(payload.toByteArray(Charsets.UTF_8), address)
+                signWithAccountKey(challenge.message(address), address)
             }
             SignInKey.domain -> {
-                val message = challenge.text.toByteArray(Charsets.UTF_8)
-                val signed = uniffi.sphinxrs.signBytesLud05(bip39Seed, challenge.host, message)
+                val signed = uniffi.sphinxrs.signBytesLud05(bip39Seed, challenge.host, challenge.message(null))
                 VisitorSignature(signed.pubkey, signed.sig)
             }
         }

@@ -67,6 +67,34 @@ class VisitorChallengeTest {
         assertNull(VisitorChallenge.parse(raw("null")))
     }
 
+    /// strut's `visitorChallengeClaims`: the claim holds only as the JSON boolean `true`.
+    @Test fun signAddressIsReadOnlyAsTrue() {
+        fun raw(signAddress: String) = challengeOf("""{"host":"h","visitorKey":"root","nonce":"n","exp":5,"signAddress":$signAddress}""")
+        assertFalse(VisitorChallenge.parse(ROOT_CHALLENGE)!!.signAddress)
+        assertTrue(VisitorChallenge.parse(raw("true"))!!.signAddress)
+        assertFalse(VisitorChallenge.parse(raw("false"))!!.signAddress)
+        assertFalse(VisitorChallenge.parse(raw("\"true\""))!!.signAddress)
+        assertFalse(VisitorChallenge.parse(raw("1"))!!.signAddress)
+        assertFalse(VisitorChallenge.parse(raw("null"))!!.signAddress)
+    }
+
+    /// A newer strut claims `signAddress`: the address is signed with the challenge, so a changed one fails its check.
+    @Test fun withTheClaimTheAddressIsSignedWithTheChallenge() {
+        val text = challengeOf("""{"host":"h","visitorKey":"root","nonce":"n","exp":5,"signAddress":true}""")
+        val challenge = VisitorChallenge.parse(text)!!
+        val address = "02" + "aa".repeat(32) + "_03" + "ab".repeat(32) + "_1099511627776"
+        assertEquals("$text\n$address", String(challenge.message(address), Charsets.UTF_8))
+        assertEquals(text, String(challenge.message(null), Charsets.UTF_8))
+    }
+
+    /// An older strut has no claim and checks the challenge alone: the address is sent beside it, unsigned, as before.
+    @Test fun withoutTheClaimTheChallengeIsSignedAlone() {
+        val challenge = VisitorChallenge.parse(ROOT_CHALLENGE)!!
+        val address = "02" + "aa".repeat(32) + "_03" + "ab".repeat(32) + "_1099511627776"
+        assertEquals(ROOT_CHALLENGE, String(challenge.message(address), Charsets.UTF_8))
+        assertEquals(ROOT_CHALLENGE, String(challenge.message(null), Charsets.UTF_8))
+    }
+
     @Test fun badClaims() {
         assertNull(VisitorChallenge.parse(challengeOf("""{"visitorKey":"root","nonce":"n","exp":5}""")))
         assertNull(VisitorChallenge.parse(challengeOf(claims(host = ""))))
