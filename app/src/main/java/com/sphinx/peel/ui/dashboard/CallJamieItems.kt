@@ -32,12 +32,12 @@ import com.sphinx.peel.ui.theme.Theme
 /// The call menu's Jamie (docs/phases/56-box-group-calls.md; iOS `ConversationScreen.jamiePicker`): each linked box whose Jamie can
 /// join a call on [callServer] now ([BoxCalls.offered]), by its short name ([BoxLink.shortName]), No Jamie, and, with a box picked
 /// that can record ([BoxCalls.recordable]), Record on the canvas. Choosing keeps the menu open; Audio or Video call then starts the call with it. Nothing at all while no box
-/// is offered.
+/// is offered. Until one is chosen here, a tribe's calls show [answersFrom] picked, the box its Jamie answers from.
 @Composable
-fun ColumnScope.CallJamieItems(chat: String, callServer: String, calls: BoxCalls = Boxes.calls) {
+fun ColumnScope.CallJamieItems(chat: String, callServer: String, answersFrom: String? = null, calls: BoxCalls = Boxes.calls) {
     val offered = calls.offered(callServer)
     if (offered.isEmpty()) return
-    val picked = calls.pick(chat, callServer)
+    val picked = calls.pick(chat, callServer, answersFrom)
     HorizontalDivider()
     Text(
         stringResource(R.string.ppl_jamie),
@@ -52,19 +52,19 @@ fun ColumnScope.CallJamieItems(chat: String, callServer: String, calls: BoxCalls
         DropdownMenuItem(
             text = { Text(box.shortName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { PickMark(on) },
-            onClick = { calls.choose(chat, box) },
+            onClick = { calls.choose(chat, box, answersFrom) },
             modifier = Modifier.semantics { selected = on; role = Role.RadioButton },
         )
     }
     DropdownMenuItem(
         text = { Text(stringResource(R.string.ppl_jamie_none)) },
         leadingIcon = { PickMark(picked == null) },
-        onClick = { calls.choose(chat, null) },
+        onClick = { calls.choose(chat, null, answersFrom) },
         modifier = Modifier.semantics { selected = picked == null; role = Role.RadioButton },
     )
     // Only with a box that can record (its `GET /voice/calls` said `record`, or said nothing of it).
     if (picked != null && calls.recordable(picked)) {
-        val records = calls.records(chat)
+        val records = calls.records(chat, answersFrom)
         DropdownMenuItem(
             text = { Text(stringResource(R.string.conv_call_record_canvas)) },
             leadingIcon = {

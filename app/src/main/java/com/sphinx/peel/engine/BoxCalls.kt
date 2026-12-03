@@ -192,7 +192,8 @@ class BoxCalls(
     private var reads: Map<String, Read> by mutableStateOf(emptyMap())
     /// Whether the boxes are being asked.
     var reading: Boolean by mutableStateOf(false); private set
-    /// The box picked for calls in each chat, by its address; none for No Jamie.
+    /// The box picked for calls in each chat's call menu, by its address, or "" for No Jamie picked there. A chat with no pick
+    /// takes its tribe's "Answers from" ([source]).
     var picks: Map<String, String> by mutableStateOf(emptyMap()); private set
     /// The chats whose calls with a box's Jamie are recorded on the canvas.
     var recorded: Set<String> by mutableStateOf(emptySet()); private set
@@ -248,22 +249,25 @@ class BoxCalls(
         return boxes.asMember(box) { clientFor(it).talk(voice, TalkHome.newKey()) }
     }
 
-    /// The box a call in [chat] brings Jamie from: the one picked there, while it is still offered on [callServer]; else none.
-    fun pick(chat: String, callServer: String): BoxLink? = picks[chat]?.let { url -> offered(callServer).firstOrNull { it.url == url } }
+    /// The box a call in [chat] brings Jamie from ([source]: the call menu's pick, else [answersFrom], the tribe's "Answers from"
+    /// as [TribeJamie.pick] gives it), while it is offered on [callServer]; else none.
+    fun pick(chat: String, callServer: String, answersFrom: String? = null): BoxLink? =
+        source(picks[chat], answersFrom)?.let { url -> offered(callServer).firstOrNull { it.url == url } }
 
-    /// Calls in [chat] bring Jamie from [box], or none. Another box starts with "Record on the canvas" off.
-    fun choose(chat: String, box: BoxLink?) {
-        if (picks[chat] != box?.url) recorded = recorded - chat
-        picks = if (box == null) picks - chat else picks + (chat to box.url)
+    /// Calls in [chat] bring Jamie from [box], or none, whatever the tribe answers from. Another box than the one calls brought
+    /// before ([answersFrom] as for [pick]) starts with "Record on the canvas" off.
+    fun choose(chat: String, box: BoxLink?, answersFrom: String? = null) {
+        if (source(picks[chat], answersFrom) != box?.url) recorded = recorded - chat
+        picks = picks + (chat to (box?.url ?: TribeJamie.NONE))
     }
 
     /// Whether [box] can record a call on the canvas, as it last said ([BoxCallStatus.records]): "Record on the canvas" is offered
     /// with it only then.
     fun recordable(box: BoxLink): Boolean = reads[key(box)]?.status?.records ?: false
 
-    /// Whether calls with Jamie in [chat] are recorded on the canvas: chosen there, with a box that can.
-    fun records(chat: String): Boolean =
-        chat in recorded && picks[chat]?.let { url -> boxes.links.firstOrNull { it.url == url } }?.let(::recordable) == true
+    /// Whether calls with Jamie in [chat] are recorded on the canvas: chosen there, with a box that can ([answersFrom] as for [pick]).
+    fun records(chat: String, answersFrom: String? = null): Boolean =
+        chat in recorded && source(picks[chat], answersFrom)?.let { url -> boxes.links.firstOrNull { it.url == url } }?.let(::recordable) == true
 
     fun record(chat: String, on: Boolean) {
         recorded = if (on) recorded + chat else recorded - chat
@@ -311,6 +315,11 @@ class BoxCalls(
         /// LiveKit of that call server's (the one the call's other people join; group-calls.md §2).
         fun offers(status: BoxCallStatus?, callServer: String): Boolean =
             status != null && status.group && CallServer.isMediaServer(callServer, status.livekit)
+
+        /// The box a chat's calls bring Jamie from, by its address (iOS `AppModel.callSource`): the call menu's [pick] whenever one
+        /// was made ("" for No Jamie), else the tribe Jamie's [answersFrom] when it names a box (not while the boxes are still
+        /// being read, nor for No Jamie); null for none.
+        fun source(pick: String?, answersFrom: String?): String? = (pick ?: answersFrom)?.ifEmpty { null }
 
         /// What the others see the person as on a box's ticket: one line the voice service takes (1 to 128 UTF-16 units), so at
         /// most 64 characters, any of which may take two.

@@ -79,6 +79,36 @@ class BoxCallsTest {
         assertNull(calls.pick("chat1", callServer))
     }
 
+    @Test fun `a tribe's calls bring Jamie from where it answers from until the call menu picks otherwise`() = runBlocking {
+        // The call menu's pick wins, No Jamie ("") included; else the tribe's "Answers from" when it names a box.
+        assertEquals("box", BoxCalls.source(pick = null, answersFrom = "box"))
+        assertEquals("other", BoxCalls.source(pick = "other", answersFrom = "box"))
+        assertNull(BoxCalls.source(pick = TribeJamie.NONE, answersFrom = "box"))
+        assertNull(BoxCalls.source(pick = null, answersFrom = TribeJamie.NONE))
+        // The boxes still being read: none yet.
+        assertNull(BoxCalls.source(pick = null, answersFrom = null))
+
+        val calls = boxCalls(a to VoiceStrut(a), b to VoiceStrut(b))
+        calls.read()
+        assertEquals(a.url, calls.pick("tribe", callServer, answersFrom = a.url)?.url)
+        // A box that can't join calls on this server is not brought.
+        assertNull(calls.pick("tribe", callServer, answersFrom = "https://strut.gone.example.com"))
+
+        // Recording chosen with the tribe's box carries over when that same box is then picked in the menu.
+        calls.record("tribe", true)
+        assertTrue(calls.records("tribe", answersFrom = a.url))
+        calls.choose("tribe", a, answersFrom = a.url)
+        assertTrue(calls.records("tribe", answersFrom = a.url))
+
+        calls.choose("tribe", b, answersFrom = a.url)
+        assertEquals(b.url, calls.pick("tribe", callServer, answersFrom = a.url)?.url)
+        assertFalse(calls.records("tribe", answersFrom = a.url))
+
+        // No Jamie picked in the menu stays none, whatever the tribe answers from.
+        calls.choose("tribe", null, answersFrom = a.url)
+        assertNull(calls.pick("tribe", callServer, answersFrom = a.url))
+    }
+
     @Test fun `a box records on the canvas unless it says it can't`() = runBlocking {
         assertEquals(true, BoxCallStatus.parse("""{"group":true,"livekit":"wss://l","record":true}""")?.record)
         assertEquals(false, BoxCallStatus.parse("""{"group":true,"livekit":"wss://l","record":false}""")?.record)

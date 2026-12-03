@@ -13,6 +13,7 @@ import com.sphinx.peel.ui.apps.AgentArtifactLines
 import android.content.Intent
 import android.webkit.MimeTypeMap
 import com.sphinx.peel.R
+import com.sphinx.peel.engine.TribeJamie
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -444,20 +445,24 @@ fun ConversationScreen(
     // in-app — the same `onJoinCall` a received call card's own Join
     // already calls.
     //
-    // With a box's Jamie picked in the call menu (docs/phases/56-box-group-calls.md), the call is end-to-end encrypted: a new room
+    // With a box's Jamie picked in the call menu (docs/phases/56-box-group-calls.md), or, with none picked there, the box a tribe's
+    // Jamie answers from ("Answers from" in its details), the call is end-to-end encrypted: a new room
     // and key, the box asked in first, then the link posted with the key after `#`. A box that can't join posts nothing and says why.
     var startingCall by remember(chat) { mutableStateOf(false) }
+    // A tribe's "Answers from" (iOS: calls default to it, the call menu's pick overrides it), once the boxes' places are read.
+    fun callAnswersFrom(): String? = if (isTribe) TribeJamie.pick(Boxes.jamies.boxes(), chat) else null
     fun startCall(audioOnly: Boolean) {
         scope.launch {
             startingCall = true
             error = null
             try {
                 val made = engine.callServer()?.let { server ->
-                    val box = Boxes.calls.pick(chat, server) ?: return@let null
+                    val answersFrom = callAnswersFrom()
+                    val box = Boxes.calls.pick(chat, server, answersFrom) ?: return@let null
                     // One call at a time: never a Jamie waiting in a call this device then won't join.
                     if (CallController.talk.isOn) throw IllegalStateException(context.str(R.string.call_hang_up_jamie_first))
                     sendingLabel = context.str(R.string.conv_call_bringing_jamie)
-                    CallLink.new(server, audioOnly, TalkHome.newKey()).also { Boxes.calls.bring(box, it, Boxes.calls.records(chat)) }
+                    CallLink.new(server, audioOnly, TalkHome.newKey()).also { Boxes.calls.bring(box, it, Boxes.calls.records(chat, answersFrom)) }
                 }
                 sendingLabel = null
                 val row = engine.startCall(chat, isTribe, audioOnly, made)
@@ -590,9 +595,13 @@ fun ConversationScreen(
             val callServer = engine.callServer()
             if (callServer != null) {
                 var callMenuOpen by remember { mutableStateOf(false) }
-                // Which linked boxes can bring Jamie into a call: asked as the chat opens and again as the menu does.
-                LaunchedEffect(chat, callMenuOpen) {
-                    if (Boxes.model.links.isNotEmpty()) Boxes.calls.read(ifOlderThanMs = if (callMenuOpen) 60_000 else 5 * 60_000)
+                // Which linked boxes can bring Jamie into a call, and in a tribe which box its Jamie answers from: asked as the chat
+                // opens and again as the menu does.
+                LaunchedEffect(chat, callMenuOpen, isTribe) {
+                    if (Boxes.model.links.isEmpty()) return@LaunchedEffect
+                    val ifOlderThanMs = if (callMenuOpen) 60_000L else 5 * 60_000L
+                    if (isTribe) launch { Boxes.jamies.read(ifOlderThanMs) }
+                    Boxes.calls.read(ifOlderThanMs)
                 }
                 Box {
                     IconButton(onClick = { callMenuOpen = true }, enabled = !startingCall) {
@@ -607,7 +616,7 @@ fun ConversationScreen(
                             text = { Text(stringResource(R.string.conv_start_video_call)) },
                             onClick = { callMenuOpen = false; startCall(audioOnly = false) },
                         )
-                        CallJamieItems(chat, callServer)
+                        CallJamieItems(chat, callServer, callAnswersFrom())
                     }
                 }
             }

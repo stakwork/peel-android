@@ -32,7 +32,7 @@ class CallJamieItemsUiTest {
     private val a = BoxFixture.box("https://strut.alpha.example.com")
     private val b = BoxFixture.box("https://strut.bee.example.com")
 
-    private fun show(calls: BoxCalls) = rule.setContent { PeelTheme { Column { CallJamieItems("chat1", callServer, calls) } } }
+    private fun show(calls: BoxCalls) = rule.setContent { PeelTheme { Column { CallJamieItems("chat1", callServer, calls = calls) } } }
 
     @Test fun `nothing without a box that can join a call`() {
         val calls = boxCalls(a to VoiceStrut(a, group = false), b to VoiceStrut(b, livekit = "wss://livekit.bee.example.com"))
