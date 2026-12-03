@@ -71,10 +71,10 @@ class StadeumTest {
     }
 
     @Test
-    fun `link is due after a day or near expiry, and belongs unless recorded for another`() {
+    fun `link is due after 15 minutes or near expiry, and belongs unless recorded for another`() {
         val l = link()
-        assertFalse(l.due(Instant.parse("2026-01-01T23:00:00Z")))
-        assertTrue(l.due(Instant.parse("2026-01-02T01:00:00Z")))
+        assertFalse(l.due(Instant.parse("2026-01-01T00:10:00Z")))
+        assertTrue(l.due(Instant.parse("2026-01-01T00:20:00Z")))
         assertTrue(l.copy(expiresAt = Instant.parse("2026-01-01T10:00:00Z")).due(Instant.parse("2026-01-01T01:00:00Z")))
         assertTrue(l.belongs("02cd")); assertFalse(l.belongs("02ee")); assertTrue(l.copy(sphinxPubkey = null).belongs("02ee"))
     }
