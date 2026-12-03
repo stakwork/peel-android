@@ -37,8 +37,48 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
+      # Robolectric downloads its Android jar (about 200 MB) from Maven Central
+      # into ~/.m2 the first time tests run, which setup-gradle does not cache.
+      # Maven Central answers 429 to busy runners, and then every Robolectric
+      # test fails before it runs. The key names the Robolectric version and
+      # the SDK the tests run on, the two things that pick the jar.
+      - name: Robolectric cache key
+        id: robolectric-key
+        run: |
+          version="$(sed -n 's/^robolectric = "\(.*\)"$/\1/p' gradle/libs.versions.toml)"
+          sdk="$(sed -n 's/^sdk=//p' app/src/test/resources/robolectric.properties)"
+          echo "key=robolectric-$version-sdk$sdk" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Robolectric's Android jars
+        id: robolectric-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ steps.robolectric-key.outputs.key }}
+
       - name: Unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
+
+      # Saved even when tests fail (a failing test still downloaded the jar),
+      # but only jars that match their .sha512, so a cut-off download is never
+      # kept.
+      - name: Check Robolectric's Android jars
+        id: robolectric-jars
+        if: always() && steps.robolectric-cache.outputs.cache-hit != 'true'
+        run: |
+          found=0
+          for jar in $(find ~/.m2/repository/org/robolectric -name '*.jar' 2>/dev/null); do
+            [ "$(sha512sum "$jar" | cut -d' ' -f1)" = "$(cat "$jar.sha512" 2>/dev/null)" ] || { echo "::warning::$jar does not match its .sha512; not caching"; exit 0; }
+            found=1
+          done
+          echo "ok=$found" >> "$GITHUB_OUTPUT"
+
+      - name: Save Robolectric's Android jars
+        if: always() && steps.robolectric-jars.outputs.ok == '1'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ steps.robolectric-key.outputs.key }}
 
       - name: Lint
         run: ./gradlew lintDebug --stacktrace
