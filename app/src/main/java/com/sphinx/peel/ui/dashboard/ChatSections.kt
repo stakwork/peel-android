@@ -17,9 +17,10 @@ object ChatSections {
         data class Chat(val conversation: ConversationRow) : Item("chat-${conversation.chat}")
     }
 
-    /// Every chat but the agent's [agent] (Peel has its own row), as read: newest first, unread ones in place (`latestChats`).
+    /// Every chat but the agent's [agent] (Peel has its own row): new contacts (NEW, until their chat is opened) first so a new
+    /// connection is at the top, then the rest, each group as read: newest first, unread ones in place (`latestChats`).
     fun latest(conversations: List<ConversationRow>, agent: String?): List<ConversationRow> =
-        conversations.filter { it.chat != agent }
+        conversations.filter { it.chat != agent }.partition { it.isNew }.let { (new, rest) -> new + rest }
 
     /// The whole list: [invites] (the pending ones), the agent's row when its chat exists, then [latest].
     fun items(conversations: List<ConversationRow>, invites: List<InviteRecord>, agent: String?): List<Item> {
