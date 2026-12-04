@@ -75,19 +75,18 @@ class OrgPageScreenUiTest {
         val web = webView()
         assertEquals(org.url, shadowOf(web).lastLoadedUrl)
         assertEquals("Bearer tok", shadowOf(web).lastAdditionalHttpHeaders["Authorization"])
-        // Full screen: Close and More, and nothing else: no Done, no Reload in reach, neither the app's title nor the workspace.
+        // Full screen: Close and Refresh, and nothing else: no Done, no More menu, neither the app's title nor the workspace.
         rule.onNodeWithContentDescription("Close").assertExists()
-        rule.onNodeWithContentDescription("More").assertExists()
+        rule.onNodeWithContentDescription("Refresh").assertExists()
+        rule.onNodeWithContentDescription("More").assertDoesNotExist()
         rule.onNodeWithContentDescription("Done").assertDoesNotExist()
-        rule.onNodeWithContentDescription("Reload").assertDoesNotExist()
         rule.onNodeWithText("Board").assertDoesNotExist()
         rule.onNodeWithText("Acme").assertDoesNotExist()
     }
 
-    @Test fun `close closes and reload in More loads again with the bearer`() {
+    @Test fun `close closes and refresh loads again with the bearer`() {
         show()
-        rule.onNodeWithContentDescription("More").performClick()
-        rule.onNodeWithText("Reload").performClick()
+        rule.onNodeWithContentDescription("Refresh").performClick()
         assertEquals("Bearer tok", shadowOf(webView()).lastAdditionalHttpHeaders["Authorization"])
         rule.onNodeWithContentDescription("Close").performClick()
         assertEquals(1, closed)
@@ -98,7 +97,8 @@ class OrgPageScreenUiTest {
         rule.onNodeWithText("Board").assertExists()
         rule.onNodeWithText("Acme").assertDoesNotExist()
         rule.onNodeWithContentDescription("Close").assertDoesNotExist()
-        rule.onNodeWithContentDescription("More").assertExists()
+        rule.onNodeWithContentDescription("Refresh").assertExists()
+        rule.onNodeWithContentDescription("More").assertDoesNotExist()
         // Nothing to go back to in the page: back leaves for the list.
         rule.onNodeWithContentDescription("Apps").performClick()
         assertEquals(1, closed)
