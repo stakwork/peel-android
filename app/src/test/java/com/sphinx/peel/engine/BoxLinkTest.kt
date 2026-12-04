@@ -2,7 +2,6 @@ package com.sphinx.peel.engine
 
 import com.sphinx.peel.account.FakeWall
 import com.sphinx.peel.account.KeystoreBoxStore
-import com.sphinx.peel.account.KeystoreHiveStore
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
@@ -19,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 
 /// Peel linked to a strut box (strut's plans/people-and-hosts.md §2.1, specs/API.md §13.6; docs/phases/45-box-link.md), ported from
 /// iOS `BoxLinkTests` (PR #574): the `peel://strut/link` a box's Connect shows, what Peel will and will not sign, the vector strut
-/// checks, the box list kept beside Hive's pairing, and strut's three routes on a stand-in. The engine's own signature over the
+/// checks, the box list kept, and strut's three routes on a stand-in. The engine's own signature over the
 /// vector needs the native core: `BoxLinkSigningInstrumentedTest`.
 @RunWith(RobolectricTestRunner::class)
 class BoxLinkTest {
@@ -150,15 +149,11 @@ class BoxLinkTest {
 
     // The box list
 
-    /// The boxes are kept in their own Keystore-wrapped file beside Hive's pairing, which they never touch, several at once; none
-    /// kept reads as none, the last one forgotten removes the file, and what cannot be read throws rather than reading as none.
-    @Test fun `the boxes are kept beside Hive's pairing`() {
+    /// The boxes are kept in their own Keystore-wrapped file, several at once; none kept reads as none, the last one forgotten
+    /// removes the file, and what cannot be read throws rather than reading as none.
+    @Test fun `the boxes are kept in a wrapped file of their own`() {
         val folder = Files.createTempDirectory("boxes").toFile()
         try {
-            val hiveFile = File(folder, "hive.default.v1")
-            val hive = KeystoreHiveStore(hiveFile, FakeWall(), "peel.hive.default".toByteArray())
-            hive.write("""{"hive":"pairing"}""")
-            val hiveBytes = hiveFile.readBytes()
             val boxFile = File(folder, "boxes.default.v1")
             val store = KeystoreBoxStore(boxFile, FakeWall(), "peel.boxes.default".toByteArray())
             assertTrue(BoxLink.read(store).isEmpty())
@@ -168,12 +163,9 @@ class BoxLinkTest {
             assertTrue(boxFile.exists())
             // Wrapped: no token in the file.
             assertFalse(String(boxFile.readBytes(), Charsets.ISO_8859_1).contains("strut-person"))
-            assertTrue(hiveFile.readBytes().contentEquals(hiveBytes))
-            assertEquals("""{"hive":"pairing"}""", hive.read())
             BoxLink.write(emptyList(), store)
             assertNull(store.read())
             assertFalse(boxFile.exists())
-            assertTrue(hiveFile.readBytes().contentEquals(hiveBytes))
 
             val memory = MemoryBoxStore("""{"boxes":[{"url":"https://a.example.com"}]}""")
             try { BoxLink.read(memory); fail("read what could not be read") } catch (e: BoxException) {}
@@ -225,14 +217,13 @@ class BoxLinkTest {
             link("https://deep.example.com", actor = "alice/x"), link("https://nl.example.com", actor = "alice\n"),
             link("http://127.0.0.1:3410"), link("http://[::1]:3411"),
         )
-        val workspaces = listOf(StadeumPeer("acme", "https://acme.sphinx.chat/lab", "t", "Acme"))
-        assertEquals(listOf("peel", "lab"), BoxLink.peers(links, workspaces, allowsLoopback = false).map { it.peerId })
+        assertEquals(listOf("peel", "lab", "acme"), BoxLink.peers(links, allowsLoopback = false).map { it.peerId })
         // On this device's own address only in a debug build; `::1` is no peer id.
-        assertEquals(listOf("peel", "lab", "127.0.0.1"), BoxLink.peers(links, workspaces, allowsLoopback = true).map { it.peerId })
-        // The second "peel" goes on once the first is gone; "acme" once no workspace has it.
+        assertEquals(listOf("peel", "lab", "acme", "127.0.0.1"), BoxLink.peers(links, allowsLoopback = true).map { it.peerId })
+        // The second "peel" goes on once the first is gone.
         assertEquals(
             listOf("peel.example.com", "strut.lab.example.com", "acme.example.com"),
-            BoxLink.peers(links.drop(1), emptyList(), allowsLoopback = false).map { it.host },
+            BoxLink.peers(links.drop(1), allowsLoopback = false).map { it.host },
         )
         assertEquals("peel", peel.peerId)
         assertEquals("box:https://peel.stakwork.ai", peel.peer)

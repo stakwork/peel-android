@@ -146,7 +146,6 @@ class CallServer(val host: String) {
         val items = mutableListOf("roomName=${CallLink.encode(link.room)}", "participantName=${CallLink.encode(participantName)}")
         if (photoUrl != null) metadata(photoUrl)?.let { items.add("metadata=${CallLink.encode(it)}") }
         link.callKey?.let { items.add("callKey=${CallLink.encode(it)}") }
-        link.hiveToken?.let { items.add("hiveToken=${CallLink.encode(it)}") }
         return "$scheme://$authority/api/connection-details?${items.joinToString("&")}"
     }
 

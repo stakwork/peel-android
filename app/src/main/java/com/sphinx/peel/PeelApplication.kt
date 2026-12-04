@@ -14,6 +14,8 @@ class PeelApplication : Application() {
         // First: a crash anywhere after this is recorded (docs/phases/28-diagnostics.md).
         CrashRecorder.install(this)
         CallController.install(this)
+        // A pairing with Hive an earlier build kept is gone with Hive.
+        Thread { com.sphinx.peel.account.LegacyHive.forget(this) }.start()
     }
 
     /// The system's memory warnings (iOS `didReceiveMemoryWarning`): a running process asked to give memory back.

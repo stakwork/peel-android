@@ -218,7 +218,7 @@ class BoxesTest {
         assertEquals("strut-person.renewed", model.links.single().token)
         val router = PublicPageRouter()
         router.openOrg(page)
-        router.workspacesChanged(emptyList(), model::shows)
+        router.serversChanged(model::shows)
         assertEquals(page, router.orgPage)
 
         linked = false
@@ -228,7 +228,7 @@ class BoxesTest {
         assertTrue(model.links.isEmpty())
         assertTrue(model.notice!!.contains("removed Peel's link"))
         assertFalse(model.shows(page))
-        router.workspacesChanged(emptyList(), model::shows)
+        router.serversChanged(model::shows)
         assertNull(router.orgPage)
     }
 
@@ -273,9 +273,8 @@ class BoxesTest {
         val model = model(mapOf(base to box))
         model.open(store)
 
-        assertEquals(listOf(base), model.peers(emptyList()).map { it.url })
-        assertTrue(model.peers(listOf(StadeumPeer("127.0.0.1", "https://acme.sphinx.chat/lab", "t", "Acme"))).isEmpty())
-        val server = model.peers(emptyList()).single()
+        assertEquals(listOf(base), model.peers().map { it.url })
+        val server = model.peers().single()
         assertEquals("127.0.0.1", server.peerId)
 
         val plan = model.page(server, AgentHandle.file("/peers/127.0.0.1/jobs/j7/files/plan.md")!!, "Plan")!!

@@ -82,7 +82,7 @@ object CallChat {
     /// a sender can't name someone else with it, even on an encrypted call,
     /// whose inner packet the server can't read. [matched] is whom the SDK
     /// matched by the packet's own `participantSid`, which the sender writes:
-    /// rtc-node (a box's and Hive's Jamie) and livekit-client (meet) leave it
+    /// rtc-node (a box's Jamie) and livekit-client (meet) leave it
     /// empty, and on an encrypted call nothing checks it, so it counts only
     /// when the server stamped nothing (a server too old to stamp, or a
     /// packet sent through its API). [inRoom] finds someone in the room by

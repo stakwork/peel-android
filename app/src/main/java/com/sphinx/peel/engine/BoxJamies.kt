@@ -20,8 +20,7 @@ import kotlinx.coroutines.launch
 // picks, in the tribe's details, which of the boxes Peel is linked to answers `@jamie` there, or No Jamie. A pick links the tribe as a
 // place on that box (`POST /people/places`), whose Sphinx daemon follows the list and joins; No Jamie, or another box, takes it off
 // the box it was on (`DELETE`). A private tribe's join request from that box's Jamie is approved here, by the key the box answered.
-// The Android side of iOS's `TribeJamiePicker` and Stadeum's `jamieOptions`/`jamiePick` (Hive's orgs), for boxes only: Hive's
-// tribe linking is not ported (`Hive.kt`). Not ported either: the "Knows who is speaking" switch (`ShowSenders`): Android has no
+// The Android side of iOS's `TribeJamiePicker` and Stadeum's `jamieOptions`/`jamiePick`, for boxes. Not ported either: the "Knows who is speaking" switch (`ShowSenders`): Android has no
 // way to mark a member to see senders yet.
 
 /// A linked box as a tribe's Jamie row reads it: its places as last read, or why they could not be.

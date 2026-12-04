@@ -813,15 +813,6 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     /// mentions again stays `PENDING`, but after 30 s the row offers Retry
     /// and Discard ([SendRetry], [resendMessage]) and a reconnect may send
     /// it again by itself ([resendRecent]).
-    /// This account's [SphinxProof] (iOS `Engine.sphinxProof`), signed [now] by
-    /// its account key (child 0) with the core's `signed_timestamp`. Signed
-    /// half a minute back: Hive refuses a token from its future and takes one
-    /// up to five minutes old.
-    fun sphinxProof(now: Long = System.currentTimeMillis()): SphinxProof {
-        val time = maxOf(0L, now - 30_000)
-        return SphinxProof(accountKey, uniffi.sphinxrs.signedTimestamp(seed, 0u, time.toString(), network))
-    }
-
     /// Signs a seller's visitor challenge for Sign in with Sphinx (`docs/phases/27-sign-in-with-sphinx.md`): the
     /// challenge's UTF-8 bytes, by the account's own key (child 0, [accountKey]) for [SignInKey.root], or by the
     /// key LUD-05 derives for the challenge's host for [SignInKey.domain]. Never changes the account's keys.

@@ -15,8 +15,8 @@ import org.json.JSONObject
 /// existed keeps that field's default. Device-local, as in PeelCore (it is not in the preferences file).
 ///
 /// Since Chats became one list (docs/phases/64-chats-one-list.md, the iPhone's 2026-11-27 change), Android no longer pins apps:
-/// [pinnedApps] is the pins as saved (by the Mac, or by Android before), read only for Stadeum's launch records (`PinnedAppRecord`,
-/// as on the iPhone, where `Layout.pinnedApps` stays for the Mac), never shown as pins and never changed here.
+/// [pinnedApps] is the pins as saved (by the Mac, or by Android before), never shown as pins and never changed here,
+/// where `Layout.pinnedApps` stays for the Mac.
 data class SidebarLayout(
     /// The pages pinned above the chats from Chats' More menu, by key ([ChatsPage.key]: mentions, threads), in the order pinned.
     val pinnedPages: List<String> = emptyList(),

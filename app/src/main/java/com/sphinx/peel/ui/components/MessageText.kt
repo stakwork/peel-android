@@ -63,7 +63,7 @@ fun MessageText(
     val blocks = remember(text) { MessageMarkup.blocks(text) }
     val palette = Theme.colors
     val context = LocalContext.current
-    // The app's one link handler (a Hive app link opens its page), else the system's.
+    // The app's one link handler (a tribe or public app link is taken inside Peel), else the system's.
     val linkOpener = com.sphinx.peel.ui.apps.LocalLinkOpener.current
     val openLink = remember(context, linkOpener) {
         { url: String ->

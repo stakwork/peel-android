@@ -286,7 +286,6 @@ private fun PeelApp(
         is Screen.Home -> {
             RelockWhenIdle(current.engine, secretStore) { screen = Screen.Relock(current.engine) }
             BiometricHousekeeping(current.engine, secretStore)
-            StadeumHousekeeping(current.engine)
             BoxesHousekeeping(current.engine, storage)
             InviterNotice(current.engine)
             DisposableEffect(Unit) {
@@ -401,35 +400,6 @@ private fun BiometricHousekeeping(engine: Engine, secretStore: SecretStore) {
         // The timeout may have been synced from another device since the PIN was kept.
         engine.pinTimeoutHoursOrNull()?.let { secretStore.remembered?.timeoutChanged(it) }
         if (engine.biometricWish() == false && secretStore.biometricEnrolled) secretStore.disableBiometric()
-    }
-}
-
-/// Opens the Stadeum pairing kept for this account while it is on screen
-/// (renewed at once and then hourly), renews it when due on coming back to
-/// the front, and lets it go when the account closes or locks (iOS opens it
-/// at every unlock).
-@Composable
-private fun StadeumHousekeeping(engine: Engine) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(engine, lifecycleOwner) {
-        val model = com.sphinx.peel.engine.Stadeum.model
-        model.sphinxProof = { runCatching { engine.sphinxProof() }.getOrNull() }
-        model.open(com.sphinx.peel.account.KeystoreHiveStore(context.applicationContext))
-        // The pinned apps' kept records show at once, before any workspace answers.
-        com.sphinx.peel.engine.Stadeum.attach(engine.storage)
-        var first = true
-        val observer = LifecycleEventObserver { _, event ->
-            if (event != Lifecycle.Event.ON_RESUME) return@LifecycleEventObserver
-            if (first) first = false else model.cameToFront()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            model.close()
-            com.sphinx.peel.engine.Stadeum.detach()
-            model.sphinxProof = null
-        }
     }
 }
 

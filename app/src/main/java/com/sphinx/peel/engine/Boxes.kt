@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 /// docs/phases/45-box-link.md): a box's `peel://strut/link` waits for the person's yes ("Link Peel to <host> as <name>?"), is signed
 /// with the account's key and kept beside Stadeum's pairing ([BoxStore]), its token renewed by signing again about daily while the
 /// account is open. A box whose member removed the link (`403 not_linked`) is let go and said once. Opening one shows its own strut
-/// UI as the member, where its apps are listed and opened ([home]); its apps are also listed in Apps beside Hive's, read as its member
+/// UI as the member, where its apps are listed and opened ([home]); its apps are also listed in Apps, read as its member
 /// ([readApps], [apps]) and each opened alone on the box ([page] of an app; docs/phases/59-box-apps.md). Observable: its state is
 /// Compose state.
 ///
@@ -51,7 +51,7 @@ class BoxesModel(
     /// A box let go because its member removed the link there: said once.
     var notice: String? by mutableStateOf(null)
 
-    /// Each box's apps as last read ([readApps]), by its address. In memory only, never kept (no [PinnedAppRecord] for a box's
+    /// Each box's apps as last read ([readApps]), by its address. In memory only, never kept (no records of a box's
     /// app: a box answers directly, so its pinned apps show once it does).
     private var appsByBox: Map<String, List<WorkspaceApp>> by mutableStateOf(emptyMap())
     /// The boxes (their addresses) that did not answer the last read.
@@ -267,9 +267,9 @@ class BoxesModel(
 
     // A server's Jamie from the agent (peel's docs/box-agent-peer.md, D5)
 
-    /// The linked servers the Mac puts on its strut as peers beside [workspaces] ([BoxLink.peers]): the ones the agent hands a
+    /// The linked servers the Mac puts on its strut as peers ([BoxLink.peers]): the ones the agent hands a
     /// turn to, and whose deliverables in the agent's DM open on them ([page] of a handle).
-    fun peers(workspaces: List<StadeumPeer>): List<BoxLink> = BoxLink.peers(links, workspaces, allowsLoopback)
+    fun peers(): List<BoxLink> = BoxLink.peers(links, allowsLoopback)
 
     /// A deliverable from [server]'s Jamie in the agent's DM, its handle naming the server by its id on the Mac's strut
     /// (`/peers/peel/…`, `@peel/<app>`; iOS `Boxes.page(on:showing:title:)`): alone on the server's own strut UI as its member,
@@ -362,8 +362,7 @@ class BoxesModel(
 
     // Renewing
 
-    /// Peel came back to the front: a box due is renewed now, where the hourly look may have slept through its turn (Android's own;
-    /// `StadeumModel.cameToFront` does the same for Stadeum).
+    /// Peel came back to the front: a box due is renewed now, where the hourly look may have slept through its turn (Android's own).
     fun cameToFront() {
         if (store == null || renewingNow || links.none { it.due(now()) }) return
         keepRenewed()

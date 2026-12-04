@@ -20,13 +20,12 @@ import org.json.JSONObject
 // group call now on the call server's LiveKit (`GET /voice/calls`). Choosing one makes a room and a key, asks the box in first
 // (`POST /voice/calls`), then posts the link with the key after `#` and joins encrypted. Anyone linked to the box that is in a call
 // joins with their own ticket from it (`POST /voice/calls/ticket`), so what they ask Jamie runs as them. Pure but for the HTTP
-// (behind [BoxHttp]), JVM-tested (`BoxCallsTest`). Not ported: Hive's orgs in the call menu (Android never had them:
-// `HiveClient.startCall` is kept unused, docs/phases/26-talk-to-jamie.md).
+// (behind [BoxHttp]), JVM-tested (`BoxCallsTest`). 
 //
 // The same read says whether a box takes a Talk call (docs/phases/60-box-talk.md, peel's docs/box-talk.md): any box whose
 // `GET /voice/calls` answers 200 has a voice service, and its strut forwards a 1:1 `POST /voice/calls` (no `mode`) from the person's
-// token to it. Talk to Jamie then lists the box beside the workspaces ([BoxCalls.talkHomes]) and starts its call as the box's member
-// ([BoxCalls.talk]), never through `Stadeum.live`.
+// token to it. Talk to Jamie lists the box ([BoxCalls.talkHomes]) and starts its call as the box's member
+// ([BoxCalls.talk]).
 
 /// What a box says of its group calls (`GET /voice/calls`): whether its Jamie can join one now (true once strut's streaming
 /// recognizer has answered), the LiveKit server it joins, and whether it can record a call on the canvas ([record]: false when no
@@ -238,7 +237,7 @@ class BoxCalls(
 
     /// One Talk to Jamie row per linked box that takes a Talk call ([BoxCallStatus.talk]), in the order they were linked (You ›
     /// Stadeum servers'). A box not read yet has none, so no row shows and then goes; a box forgotten or let go loses its row at
-    /// once. Beside `Stadeum.talkHomes`, never in `Stadeum.live`.
+    /// once. 
     val talkHomes: List<TalkHome> get() = boxes.links.filter { reads[key(it)]?.talk == true }.map(TalkHome::of)
 
     /// Starts a Talk call with [home]'s Jamie, a linked box's ([TalkHome.of]): as the box's member, with the token kept for it now

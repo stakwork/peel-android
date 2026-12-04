@@ -79,8 +79,6 @@ class BoxAppsTest {
         assertEquals("127.0.0.1", canvas.source)
         assertTrue(model.unreadApps.isEmpty())
         assertFalse(model.readingApps)
-        // Nothing to share: a box's app has no Hive page.
-        assertNull(canvas.shareLink())
     }
 
     /// A box's app's key is `box:<box url>#<name>`: never a workspace's (`@<peer>/<name>`), the person's own (`<name>`) or another
@@ -102,10 +100,7 @@ class BoxAppsTest {
         // The box's short name, no `@`; Hive's stays `@hive`.
         assertEquals("peel", onBox.source)
         assertEquals("@hive", onHive.source)
-        assertEquals(listOf(onHive, onBox), AppsListing.apps(listOf(onHive), listOf(onBox)))
-        // A pin of a box's app keeps no record: it shows once the box answers.
-        assertNull(PinnedAppRecord.of(onBox))
-        assertEquals(emptyList<PinnedAppRecord>(), PinnedAppRecord.following(listOf(onBox.id), emptyList(), listOf(onHive, onBox)))
+        assertEquals(listOf(onBox), AppsListing.apps(listOf(onBox, onHive)))
         // A workspace app with a name like a box key's still has a workspace's key.
         assertNotEquals(onBox.id, WorkspaceApp("hive", "box", "Box").id)
     }
@@ -163,9 +158,9 @@ class BoxAppsTest {
         model.readApps()
         assertEquals(listOf("strut/jamie", "canvas", "acme/board", "wiki"), names(model))
         assertEquals(listOf(base), model.unreadApps.map { it.url })
-        // Named beside the workspaces that didn't answer, by its short name.
-        assertEquals(listOf("Hive", "127.0.0.1"), AppsOpenDecision.unreadNames(listOf("hive"), listOf(StadeumPeer("hive", "https://hive.example.com", "t", "Hive")), model.unreadApps))
-        assertEquals("Couldn't read 127.0.0.1 just now. Pull to try again.", AppsOpenDecision.unreadNote(AppsOpenDecision.unreadNames(emptyList(), emptyList(), model.unreadApps)))
+        // Named by its short name.
+        assertEquals(listOf("127.0.0.1"), AppsOpenDecision.unreadNames(model.unreadApps))
+        assertEquals("Couldn't read 127.0.0.1 just now. Pull to try again.", AppsOpenDecision.unreadNote(AppsOpenDecision.unreadNames(model.unreadApps)))
 
         answer = { BoxResponse(503, "{}") }
         model.readApps()
@@ -211,18 +206,15 @@ class BoxAppsTest {
     }
 
     /// A tap on a box's app opens that app alone on its box's own strut UI (`?app=<name>&solo=1`, under its mount), as its member: the
-    /// token checked first and renewed once on a 401, the first request's bearer, never in the address. It never goes through
-    /// `Stadeum.openings`; an app of a box no longer linked opens nothing and asks nothing.
+    /// token checked first and renewed once on a 401, the first request's bearer, never in the address. An app of a box no longer linked
+    /// opens nothing and asks nothing.
     @Test fun `a box's app opens alone on its box as its member`() = runBlocking {
         val box = strut(apps = { bearer -> if (bearer == "strut-person.renewed") BoxResponse(200, listed) else BoxResponse(401, "{}") })
         val model = opened(model(mapOf(other to box)), other)
         model.readApps()
         val board = model.apps.first { it.name == "acme/board" }
 
-        var asked = false
-        val tap = AppsOpenDecision.tap(board) { asked = true; Openings(emptyList(), false) }
-        assertEquals(AppsOpenDecision.Tap.OnBox(board), tap)
-        assertFalse(asked)
+        assertEquals(AppsOpenDecision.Tap.OnBox(board), AppsOpenDecision.tap(board))
 
         val page = model.page(board)!!
         assertEquals("$other/?app=acme%2Fboard&solo=1", page.url)
