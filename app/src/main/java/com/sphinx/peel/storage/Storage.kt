@@ -2403,10 +2403,9 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         // contact and message, ported from PeelCore's Storage+Migrations.swift
         // v1/v2/v3 (the columns a restore actually fills; chatState/tribe/
         // payment come with the features that need them).
-        // `contact.addedAt` (PeelCore's v43): when a contact was added, the time a chat with no message sorts by.
+        // `contact.addedAt` (PeelCore's v43): when a contact was added, the time a chat with no message sorts by. Not set for rows stored before, which stay last.
         private fun v21(db: SQLiteDatabase) {
             db.execSQL("ALTER TABLE contact ADD COLUMN addedAt INTEGER")
-            db.execSQL("UPDATE contact SET addedAt = (SELECT MIN(timestamp) FROM message WHERE chat = contact.pubkey)")
         }
 
         private fun v2(db: SQLiteDatabase) {

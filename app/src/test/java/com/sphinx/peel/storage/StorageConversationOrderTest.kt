@@ -114,11 +114,12 @@ class StorageConversationOrderTest {
     }
 
     @Test
-    fun `chats without a message go last, by alias`() {
+    fun `a chat without a message sits by when it was added`() {
         val s = newStorage()
         s.chat("z", "Zed"); s.chat("m", "Mia"); s.chat("a", "Ann")
         s.insertMessages(listOf(msg("z", 0, 100), msg("m", 29, 500)))
-        assertEquals(listOf("m", "z", "a"), s.conversations().map { it.chat })
+        // "a" was added after every message's time, so it sorts first.
+        assertEquals(listOf("a", "m", "z"), s.conversations().map { it.chat })
     }
 
     @Test
