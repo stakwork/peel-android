@@ -43,6 +43,18 @@ class StorageChatActionsTest {
     }
 
     @Test
+    fun `a contact with no message keeps its place when no longer new`() {
+        val storage = newStorage()
+        storage.upsertContact("old", "Old", null, isTribe = false, ready = true)
+        storage.insertMessages(listOf(incoming("1", 10, "old")))
+        storage.upsertContact("quiet", "Quiet", null, isTribe = false, ready = true)
+        val before = storage.conversations().map { it.chat }
+        storage.clearNewContact("quiet")
+        assertEquals(listOf("quiet", "old"), before)
+        assertEquals(before, storage.conversations().map { it.chat })
+    }
+
+    @Test
     fun `mentions only shows the unread mentions in a tribe`() {
         val storage = newStorage()
         storage.apply(Storage.Commit(settings = mapOf(Setting.ALIAS to "Me")))
