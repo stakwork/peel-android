@@ -4,7 +4,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.sphinx.peel.engine.OpenedApp
 import com.sphinx.peel.engine.PublicAppLink
 import com.sphinx.peel.engine.SignInKey
-import com.sphinx.peel.engine.Stadeum
 import com.sphinx.peel.engine.WalletConnection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
