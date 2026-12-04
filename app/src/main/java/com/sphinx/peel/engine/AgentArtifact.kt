@@ -8,7 +8,7 @@ import org.json.JSONObject
 // https link, or on an org's own strut by its handle. Pure; JVM-tested (`AgentArtifactTest`).
 //
 // Not ported: `AgentJob` and `AgentToolLine` (the other `metadata.peel` extras of an agent's reply), the control envelope itself
-// (`metadata.peel.op`). `strut.proposals` is read apart: a box's in `Proposal.kt` (docs/phases/61-box-proposal-cards.md), Hive's not at all.
+// (`metadata.peel.op`). `strut.proposals` is read apart: a box's in `Proposal.kt` (docs/phases/61-box-proposal-cards.md).
 
 /// A deliverable on a strut, as strut's UI shows one alone (its `?artifact=` and `?app=`, strut's specs/API.md §14.3). Only
 /// these shapes: the words are a message's, and the page opened from them is loaded with strut's key.
@@ -142,7 +142,7 @@ data class AgentArtifact(
     val box: BoxTarget? = null,
 ) {
     /// Whether opening it asks first: an app sent in a tribe, where anyone could have sent it, and which runs with the reader's own
-    /// access to its workspace or box (docs/hive-tribes.md, "Deliverables").
+    /// access to its box.
     fun asksBeforeOpening(inTribe: Boolean): Boolean = inTribe && (handle ?: box?.handle) is AgentHandle.App
 
     /// What that asks: the app and version the link really opens (its title is the sender's words), and the workspace or box as the
@@ -251,7 +251,7 @@ data class AgentArtifact(
 
         private val DOCUMENT = Regex("^/apps/(.+?)(?:/(v\\d{1,6}))?/files/dist/index\\.html$")
 
-        /// An app's document link (`/apps/<name>/<vN>/files/dist/index.html`, strut's `appDocumentUrl`) as the app, `name[@vN]`, as Hive
+        /// An app's document link (`/apps/<name>/<vN>/files/dist/index.html`, strut's `appDocumentUrl`) as the app, `name[@vN]`, as strut
         /// reads it (`workspaceAppOfKey`): an entry may name an app by it, with no `app`.
         private fun appOfDocument(url: String): String? {
             val match = DOCUMENT.find(url) ?: return null
@@ -301,9 +301,8 @@ object AgentMessages {
     }
 
     /// What a message points to from strut's own entries in its metadata, `metadata.strut` (`{ workspace | box, artifacts }`): Jamie's
-    /// replies in a tribe carry them (docs/hive-tribes.md), each resolved against that workspace (Hive's Jamie) or on that box (a
-    /// Stadeum box's Jamie). Whoever sent the message wrote them, and in a tribe that is anyone: an entry opens only against the
-    /// reader's own pairing with that workspace, or link to that box, never by itself.
+    /// replies in a tribe carry them, each resolved on that box (a Stadeum box's Jamie). Whoever sent the message wrote them, and in
+    /// a tribe that is anyone: an entry opens only against the reader's own link to that box, never by itself.
     fun strutArtifacts(body: String?): List<AgentArtifact> {
         if (body == null || !(body.contains("strut") || body.contains("\\u"))) return emptyList()
         return strutEntries(metadata(body)?.opt("strut"))

@@ -3,7 +3,6 @@ package com.sphinx.peel.ui.page
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.sphinx.peel.engine.StadeumPeer
 import com.sphinx.peel.engine.OrgPageRequest
 import com.sphinx.peel.engine.PublicAppLink
 
@@ -13,8 +12,7 @@ import com.sphinx.peel.engine.PublicAppLink
 ///    ([openOrg]) and does not touch a public page (nothing in iOS does);
 ///  - a link that arrives locked only waits (no page is touched), and opens at the unlock;
 ///  - a lock (or a failed open) closes both pages but keeps a waiting link; a sign-out or wipe ([reset]) drops all three;
-///  - an org page whose workspace is no longer in use closes ([workspacesChanged], iOS `MainTabs` `.onChange(of: live)`), unless it
-///    is a linked box's page and the box is still linked (iOS `closeGoneOrgPage`, docs/phases/45-box-link.md).
+///  - a linked box's page closes once the box is no longer linked ([serversChanged], iOS `closeGoneOrgPage`, docs/phases/45-box-link.md).
 ///
 /// [opened] is told of each public page as it comes on screen, whichever way it came (a link, a worker's invite link, the Apps list):
 /// the account keeps it for the Apps list (`Storage.rememberPublicApp`, docs/phases/41-worker-onboarding.md; Android only). It is told
@@ -29,7 +27,7 @@ class PublicPageRouter(private val opened: (link: PublicAppLink, invited: Boolea
     var page by mutableStateOf<PublicAppLink?>(null)
         private set
 
-    /// An org's page on screen, if any (iOS `orgPage`): a workspace's app, a deliverable, a tapped Hive link.
+    /// An org's page on screen, if any (iOS `orgPage`): a box's app, a deliverable.
     var orgPage by mutableStateOf<OrgPageRequest?>(null)
         private set
 
@@ -77,11 +75,10 @@ class PublicPageRouter(private val opened: (link: PublicAppLink, invited: Boolea
         orgInApps = inApps
     }
 
-    /// iOS `closeGoneOrgPage` (`.onChange(of: live)` and of the boxes): the org page goes when its workspace is no longer in use,
-    /// and a box's page when [shows] (`BoxesModel.shows`) no longer has its box.
-    fun workspacesChanged(live: List<StadeumPeer>, shows: (OrgPageRequest) -> Boolean = { false }) {
+    /// iOS `closeGoneOrgPage` (`.onChange` of the boxes): a box's page goes when [shows] (`BoxesModel.shows`) no longer has its box.
+    fun serversChanged(shows: (OrgPageRequest) -> Boolean = { false }) {
         val shown = orgPage ?: return
-        if (!shown.isLive(live) && !shows(shown)) orgPage = null
+        if (!shows(shown)) orgPage = null
     }
 
     fun close() {

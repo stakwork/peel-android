@@ -7,7 +7,7 @@ import android.net.Uri
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.sphinx.peel.engine.OrgPageRequest
 
-/// What a link in the app does (iOS `\.openURL`): provided once, at `MainTabs`, so a tapped Hive app link opens its page from any
+/// What a link in the app does (iOS `\.openURL`): provided once, at `MainTabs`, so a tapped link is taken inside Peel from any
 /// message, deliverable or card; the default is the system's, as before.
 fun interface LinkOpener {
     fun open(url: String)

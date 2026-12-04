@@ -9,7 +9,7 @@ import org.json.JSONTokener
 // (`ProposalRecord`, `ProposalCard`, `StrutProposals`, `TribePost`, `KeptProposal`) for one use only: a linked box's Jamie's proposal
 // post in a tribe (docs/phases/61-box-proposal-cards.md; peel's docs/box-proposals.md §1.1). Pure; JVM-tested (`ProposalTest`).
 //
-// Not ported, by the plan's D6 and D8: Hive's tribe cards (`StrutProposals` with a `workspace`), Peel's own strut's cards (the bridge's
+// Not ported, by the plan's D6 and D8: Peel's own strut's cards (the bridge's
 // `approve` requests), a workspace's list at the end of the agent chat, the owner's answer by a reply (`TribeDecider`, `answerInTribe`),
 // and the dates strut writes on a record (nothing here shows them).
 
@@ -331,7 +331,7 @@ data class BoxProposalPost(
         /// proposed it, who may accept it, its card and its input are strut's record's to say, never a post's.
         private val STUB_KEYS = listOf("id", "step", "title", "status", "url")
 
-        /// `metadata.strut`, read where there is no `workspace` (Hive's, which Android draws no card for, D8): `box` through phase
+        /// `metadata.strut`, read for a `box` through phase
         /// 58's reader, `conversation` a string, then up to [MOST] entries. One with a `url` is a proposal the post made; one without is
         /// an outcome, kept only when it says something (not "pending"). Each entry is read as a stub ([STUB_KEYS]). Null when it names
         /// no box, no conversation, or no entry Peel can read: today's daemon's post (`{ conversation, proposals: [{ id, title }] }`)

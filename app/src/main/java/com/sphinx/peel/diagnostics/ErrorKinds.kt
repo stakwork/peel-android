@@ -33,7 +33,7 @@ object ErrorKinds {
             e is java.io.FileNotFoundException || e is java.nio.file.NoSuchFileException || e is java.nio.file.AccessDeniedException ||
                 (e is java.io.IOException && (e.message ?: "").let { it.contains("ENOSPC") || it.contains("No space left") || it.contains("EACCES") || it.contains("ENOENT") }) -> ErrorKind.file
             name.startsWith("com.sphinx.peel.engine.CallServer") || name.startsWith("com.sphinx.peel.call.") -> ErrorKind.call
-            name.startsWith("com.sphinx.peel.engine.MemesServer") || name.startsWith("com.sphinx.peel.engine.Hive") -> ErrorKind.server
+            name.startsWith("com.sphinx.peel.engine.MemesServer") -> ErrorKind.server
             name.startsWith("com.sphinx.peel.engine.") -> ErrorKind.engine
             e is IllegalStateException && (e.message ?: "").startsWith("Not connected") -> ErrorKind.connection
             e is java.io.IOException -> ErrorKind.network

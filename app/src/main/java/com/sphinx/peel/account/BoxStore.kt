@@ -5,8 +5,8 @@ import com.sphinx.peel.engine.BoxStore
 import java.io.File
 
 /// A [BoxStore] in an owner-only file, wrapped in the Keystore (`KeyWall`) under a key of its own, per account: the Android
-/// counterpart of iOS's `Profile.boxes` Keychain item (`dev.peel.boxes`, docs/phases/45-box-link.md). Beside `KeystoreHiveStore`,
-/// never in it: its own file (`boxes.<account>.v1`) and its own key, so Hive's pairing is never read, moved or written here.
+/// counterpart of iOS's `Profile.boxes` Keychain item (`dev.peel.boxes`, docs/phases/45-box-link.md). Its own file
+/// (`boxes.<account>.v1`) and its own key.
 /// The members' tokens never touch plain prefs.
 class KeystoreBoxStore internal constructor(
     private val file: File,

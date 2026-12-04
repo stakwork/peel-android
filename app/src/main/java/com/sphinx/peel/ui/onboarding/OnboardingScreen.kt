@@ -206,8 +206,6 @@ fun OnboardingScreen(
                             )
                             Engine(mnemonic, storage).also { it.start() }
                         }
-                        // No pairing to show for it: You › Hive says to connect again.
-                        com.sphinx.peel.engine.Stadeum.model.accountRestored()
                         onAccountReady(restored)
                     }
                 }
