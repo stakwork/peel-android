@@ -92,6 +92,7 @@ class WalletHostTest {
         assertEquals(1, result.getInt("version"))
         assertEquals(JSONArray(WalletHost.VISITOR_OPS).toString(), result.getJSONArray("ops").toString())
         assertEquals("Peel", result.getString("wallet"))
+        assertEquals(false, result.getBoolean("account"))
     }
 
     @Test fun otherOps() = runBlocking {

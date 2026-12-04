@@ -81,9 +81,9 @@ class CreditPurchaseTest {
 
     @Test fun `what the host itself answers reads as every op and its name`() = runBlocking {
         val read = HostCapability.read(host(ScriptedWallet()).handle(JSONObject().put("v", 1).put("op", "host_capability"), caller(ScriptedPerson())).getJSONObject("result"))
-        assertEquals(HostCapability(WalletHost.VISITOR_OPS, "Peel"), read)
+        assertEquals(HostCapability(WalletHost.VISITOR_OPS, "Peel", account = false), read)
         val org = host(ScriptedWallet()).handle(JSONObject().put("v", 1).put("op", "host_capability"), caller(ScriptedPerson(), WalletScope.Org("acme")))
-        assertEquals(HostCapability(emptyList(), "Peel"), HostCapability.read(org.getJSONObject("result")))
+        assertEquals(HostCapability(emptyList(), "Peel", account = false), HostCapability.read(org.getJSONObject("result")))
     }
 
     // MARK: The guard

@@ -492,8 +492,9 @@ class WalletHost(
     // MARK: Sign in
 
     /// What `host_capability` answers: the host's own ops this page may send (only a stranger's public page buys credit and signs in).
+    /// `account: false` tells strut not to render its visitor account overlay (the pill/dot) inside Peel.
     private fun hostCapability(caller: WalletCaller): JSONObject = result(
-        JSONObject().put("version", 1).put("wallet", "Peel")
+        JSONObject().put("version", 1).put("wallet", "Peel").put("account", false)
             .put("ops", JSONArray().apply { if (caller.scope.visitorHost != null) VISITOR_OPS.forEach { put(it) } }),
     )
 
