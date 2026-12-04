@@ -155,7 +155,7 @@ data class CreditReply(val outcome: String, val code: String? = null, val preima
 /// What strut's UI reads a native host's `host_capability` answer as (kit/src/wallet/protocol.ts `readHostCapability`, held to the vectors'
 /// `host_capabilities`): version 1 only; the ops it knows (a newer host's are left out), and the wallet's name when short enough to show. Null for
 /// anything else, an app's capability included.
-data class HostCapability(val ops: List<String>, val wallet: String?) {
+data class HostCapability(val ops: List<String>, val wallet: String?, val account: Boolean? = null) {
     companion object {
         val KNOWN_OPS = listOf("buy_credit", "buy_credit_status", "buy_credit_cancel", "sign_in")
         const val NAME_MAX = 40
@@ -166,7 +166,8 @@ data class HostCapability(val ops: List<String>, val wallet: String?) {
             val ops = r.opt("ops") as? org.json.JSONArray ?: return null
             val known = (0 until ops.length()).mapNotNull { ops.opt(it) as? String }.filter { it in KNOWN_OPS }
             val name = (r.opt("wallet") as? String)?.takeIf { it.isNotEmpty() && it.length <= NAME_MAX }
-            return HostCapability(known, name)
+            val account = if (r.opt("account") == false) false else null
+            return HostCapability(known, name, account)
         }
     }
 }
