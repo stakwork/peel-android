@@ -66,7 +66,7 @@ class PublicPageRouterTest {
     // iOS `PhoneRouter`: one holder of both pages.
     private val board = com.sphinx.peel.engine.OrgPageRequest("https://acme.sphinx.chat:3355/lab/?app=board&solo=1", "tok", "acme", "Acme", "Board")
 
-    /// An org page opened from its Apps row shows inside Apps; one from anywhere else (a chat, a Hive link) over everything.
+    /// An org page opened from its Apps row shows inside Apps; one from anywhere else (a chat, a workspace link) over everything.
     @Test fun anOrgPageIsInAppsOnlyWhenOpenedFromApps() {
         val router = PublicPageRouter()
         router.openOrg(board, inApps = true)

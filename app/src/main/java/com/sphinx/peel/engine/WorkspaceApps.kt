@@ -132,7 +132,7 @@ data class WorkspaceApp(
             apps.mapNotNull { it.box }.distinct().sortedWith(compareBy<String>({ BoxLink.shortName(it).lowercase() }, { it }))
 
         /// Apps' order (docs/phases/59-box-apps.md): the workspaces' apps A–Z by title, as before, then each box's, boxes A–Z by short
-        /// name, each box's apps A–Z by title. The same app on Hive and on a box is listed twice, each under its own source.
+        /// name, each box's apps A–Z by title.
         fun ordered(apps: List<WorkspaceApp>): List<WorkspaceApp> =
             byTitle(apps.filter { it.box == null }) + boxes(apps).flatMap { box -> byTitle(apps.filter { it.box == box }) }
 

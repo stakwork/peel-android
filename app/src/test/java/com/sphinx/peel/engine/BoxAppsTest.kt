@@ -82,27 +82,27 @@ class BoxAppsTest {
     }
 
     /// A box's app's key is `box:<box url>#<name>`: never a workspace's (`@<peer>/<name>`), the person's own (`<name>`) or another
-    /// box's, whatever the names. The same app on Hive and on a box is listed twice, each under its own source; nothing is kept of a
+    /// box's, whatever the names. The same app on workspace and on a box is listed twice, each under its own source; nothing is kept of a
     /// box's app to show at launch.
     @Test fun `a box's app's key is never a workspace's`() {
         val onBox = WorkspaceApp(null, "canvas", "Infinite Canvas", box = "https://peel.stakwork.ai")
-        val onHive = WorkspaceApp("hive", "canvas", "Infinite Canvas")
+        val onworkspace = WorkspaceApp("club", "canvas", "Infinite Canvas")
         val own = WorkspaceApp(null, "canvas", "Infinite Canvas")
         val onAnother = WorkspaceApp(null, "canvas", "Infinite Canvas", box = "https://peel.stakwork.ai/lab")
         assertEquals("box:https://peel.stakwork.ai#canvas", onBox.id)
-        assertEquals(4, listOf(onBox, onHive, own, onAnother).map { it.id }.toSet().size)
+        assertEquals(4, listOf(onBox, onworkspace, own, onAnother).map { it.id }.toSet().size)
         assertTrue(WorkspaceApp.isBoxKey(onBox.id))
-        assertFalse(WorkspaceApp.isBoxKey(onHive.id))
+        assertFalse(WorkspaceApp.isBoxKey(onworkspace.id))
         assertFalse(WorkspaceApp.isBoxKey(own.id))
         assertTrue(own.isOwn)
-        assertFalse(onHive.isOwn)
+        assertFalse(onworkspace.isOwn)
         assertFalse(onBox.isOwn)
-        // The box's short name, no `@`; Hive's stays `@hive`.
+        // The box's short name, no `@`; a workspace's stays `@club`.
         assertEquals("peel", onBox.source)
-        assertEquals("@hive", onHive.source)
-        assertEquals(listOf(onBox), AppsListing.apps(listOf(onBox, onHive)))
+        assertEquals("@club", onworkspace.source)
+        assertEquals(listOf(onBox), AppsListing.apps(listOf(onBox, onworkspace)))
         // A workspace app with a name like a box key's still has a workspace's key.
-        assertNotEquals(onBox.id, WorkspaceApp("hive", "box", "Box").id)
+        assertNotEquals(onBox.id, WorkspaceApp("club", "box", "Box").id)
     }
 
     /// A token the box refuses (401) is renewed once and the list read again with the new one.
