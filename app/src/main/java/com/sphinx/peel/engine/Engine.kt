@@ -825,14 +825,17 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     /// Signs a seller's visitor challenge for Sign in with Sphinx (`docs/phases/27-sign-in-with-sphinx.md`): the
     /// challenge's UTF-8 bytes, by the account's own key (child 0, [accountKey]) for [SignInKey.root], or by the
     /// key LUD-05 derives for the challenge's host for [SignInKey.domain]. Never changes the account's keys.
-    /// With the account's key, its Sphinx address too ([signInAddress]); with a domain's, none, so a new identity
-    /// stays unlinkable (iOS PR #557, `docs/phases/41-worker-onboarding.md`).
+    /// With the account's key, its Sphinx address too ([signInAddress]), signed with the challenge when the challenge claims
+    /// `signAddress` ([VisitorChallenge.message]), so an older strut, which checks the challenge alone, still signs Peel in;
+    /// with a domain's, none, so a new identity stays unlinkable (iOS PR #557, `docs/phases/41-worker-onboarding.md`).
     suspend fun signVisitor(challenge: VisitorChallenge, key: SignInKey): VisitorSignature {
-        val message = challenge.text.toByteArray(Charsets.UTF_8)
         return when (key) {
-            SignInKey.root -> signWithAccountKey(message)
+            SignInKey.root -> {
+                val address = signInAddress()
+                signWithAccountKey(challenge.message(address), address)
+            }
             SignInKey.domain -> {
-                val signed = uniffi.sphinxrs.signBytesLud05(bip39Seed, challenge.host, message)
+                val signed = uniffi.sphinxrs.signBytesLud05(bip39Seed, challenge.host, challenge.message(null))
                 VisitorSignature(signed.pubkey, signed.sig)
             }
         }
@@ -841,9 +844,9 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     /// [message] as a Lightning signed message with the account's own key (child 0; sphinx-rs `sign_bytes`), the key, and the
     /// account's Sphinx address beside it (iOS `signWithAccountKey`). Only for a strut challenge a caller read and checked: a
     /// visitor's ([signVisitor]) or a box's ([signBoxLink]).
-    private suspend fun signWithAccountKey(message: ByteArray): VisitorSignature {
+    private suspend fun signWithAccountKey(message: ByteArray, address: String? = signInAddress()): VisitorSignature {
         val time = mutex.withLock { clock.next() }
-        return VisitorSignature(accountKey, uniffi.sphinxrs.signBytes(seed, 0u, time, network, message), signInAddress())
+        return VisitorSignature(accountKey, uniffi.sphinxrs.signBytes(seed, 0u, time, network, message), address)
     }
 
     /// Signs a box's link challenge (strut's plans/people-and-hosts.md §2.1, `docs/phases/45-box-link.md`): its UTF-8 bytes with
