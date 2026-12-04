@@ -54,9 +54,9 @@ class ArtifactOpeningTest {
         val board = artifact(AgentHandle.app("@peel/board@v3"))
         val report = artifact(AgentHandle.file("/peers/peel/peers/lab/jobs/j2/files/report.md"))
         val globex = artifact(AgentHandle.file("/peers/globex/jobs/j7/files/plan.md"))
-        val servers = BoxLink.peers(linked, allowsLoopback = false)
-        fun where(a: AgentArtifact, servers: List<BoxLink> = servers, inTribe: Boolean = false) = ArtifactOpening.whereTo(a, linked, servers, inTribe)
-        fun action(a: AgentArtifact, servers: List<BoxLink> = servers, inTribe: Boolean = false) = ArtifactOpening.action(a, linked, servers, inTribe)
+        val offered = BoxLink.peers(linked, allowsLoopback = false)
+        fun where(a: AgentArtifact, servers: List<BoxLink> = offered, inTribe: Boolean = false) = ArtifactOpening.whereTo(a, linked, servers, inTribe)
+        fun action(a: AgentArtifact, servers: List<BoxLink> = offered, inTribe: Boolean = false) = ArtifactOpening.action(a, linked, servers, inTribe)
 
         for (a in listOf(plan, board, report)) {
             assertEquals("peel", where(a))
