@@ -18,8 +18,8 @@ class OrgPageTest {
     // MARK: StrutUI.page / isPage
 
     @Test fun `an orgs app opens by its name there`() {
-        val page = OrgPage.app("hive/board", "acme")
-        assertEquals("app=hive%2Fboard&solo=1", query(page.url("https://acme.sphinx.chat/lab")))
+        val page = OrgPage.app("club/board", "acme")
+        assertEquals("app=club%2Fboard&solo=1", query(page.url("https://acme.sphinx.chat/lab")))
     }
 
     @Test fun `the page is the orgs ui alone with no credential in it`() {
@@ -133,7 +133,7 @@ class OrgPageTest {
     }
 
     @Test fun `app handles follow struts names`() {
-        assertTrue(StrutAppHandle.isAppName("hive/board"))
+        assertTrue(StrutAppHandle.isAppName("club/board"))
         for (bad in listOf("", "v2", "acme/v2/board", "data.db", "..", "a/../b", ".x", "a@b", "a//b", "-x", "a/")) assertFalse(bad, StrutAppHandle.isAppName(bad))
         assertTrue(StrutAppHandle.isPeerId("acme.io"))
         assertFalse(StrutAppHandle.isPeerId("-bad"))

@@ -126,9 +126,9 @@ class ControlPlanTest {
     }
 
     @Test fun `reads back to back are one row`() {
-        val look = read(1, "chats.unseen") + read(2, "chats.list") + read(3, "chats.read", """{"chat":"hive"}""") +
-            read(4, "chats.read", """{"chat":"Team Electa"}""") + read(5, "chats.read", """{"chat":"hive","limit":5}""") +
-            read(6, "chats.threads", """{"chat":"hive"}""") + read(7, "chats.search", """{"q":"release"}""")
+        val look = read(1, "chats.unseen") + read(2, "chats.list") + read(3, "chats.read", """{"chat":"club"}""") +
+            read(4, "chats.read", """{"chat":"Team Electa"}""") + read(5, "chats.read", """{"chat":"club","limit":5}""") +
+            read(6, "chats.threads", """{"chat":"club"}""") + read(7, "chats.search", """{"q":"release"}""")
         // Messages in time order, as the chat sorts them.
         val sorted = look.sortedBy { it.timestamp }
         val p = plan(sorted, agent = true)
@@ -141,7 +141,7 @@ class ControlPlanTest {
             listOf("Read your unread messages", "Read your chats", "Read 2 chats", "Read threads in a chat", "Searched your messages"),
             row.reads.steps.map { it.title },
         )
-        assertEquals(listOf("hive", "Team Electa"), row.reads.steps[2].subjects)
+        assertEquals(listOf("club", "Team Electa"), row.reads.steps[2].subjects)
         assertEquals(listOf("“release”"), row.reads.steps[4].subjects)
         assertEquals(6.0, row.reads.span, 0.0)
         assertNull(row.reads.waiting)

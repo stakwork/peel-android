@@ -1,5 +1,7 @@
 # Peel for Android
 
+> **Hive is removed from Peel**: the phases that built a pairing with Hive, Hive's call tickets and tribe links (26, 31 and others below) describe code that no longer exists; Stadeum servers are linked through their Jamie app (phase 45).
+
 Last updated 2026-11-02 (Phase 15). This is the architecture and the phase index, the
 same role `peel`'s `docs/PLAN.md` plays for Mac and iPhone. Each phase has
 its own file under `docs/phases/` with what is done, what is open and what

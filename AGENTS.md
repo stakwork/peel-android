@@ -138,7 +138,7 @@ sections for code that isn't written yet.
     `metadata.strut` `{ box, conversation, proposals }` read where there is no `workspace` (stubs only), keyed `box:<address>`; the card filled from
     `GET <kept link>/proposals/:id` as the member (`asMember`) only when the post is taken up (`ConversationScreen` passes a tribe's rows to `noticed`),
     the card is opened or an outcome arrives, and only when `by.conversation` is the post's; decided on the box (`POST …/decide`) by the reader whose
-    link's actor is `by.actor`; an outcome from the same poster in the post's thread ends it. No Hive tribe cards, no end-of-chat list.
+    link's actor is `by.actor`; an outcome from the same poster in the post's thread ends it. No cards for a workspace's tribe posts (Hive's, gone), no end-of-chat list.
   - `engine/BoxCalls.kt` (`BoxCallStatus`, `BoxTicket`, `BoxCallsClient`, `BoxCalls`, `Boxes.calls`), `engine/CallEncryption.kt` (`CallEncryption`,
     `CanvasRecording`), `CallLink.encryptionKey`, `CallServer.isMediaServer`/`ticketOn`, `ui/dashboard/CallJamieItems.kt` — Jamie from a box in a
     group call (`docs/phases/56-box-group-calls.md`): the call menu's box pick and "Record on the canvas", the box asked in before the link

@@ -108,8 +108,8 @@ class AgentArtifactTest {
 
     @Test fun `an app strut names is kept`() {
         for ((app, peer) in listOf(
-            "visits" to null, "strut/views" to null, "@stakwork/visits" to "stakwork", "@acme/hive/board" to "acme",
-            "visits@v2" to null, "@acme/hive/board@v12" to "acme",
+            "visits" to null, "strut/views" to null, "@stakwork/visits" to "stakwork", "@acme/club/board" to "acme",
+            "visits@v2" to null, "@acme/club/board@v12" to "acme",
         )) {
             val handle = AgentHandle.app(app)
             assertEquals(app, AgentHandle.App(app), handle)
@@ -118,7 +118,7 @@ class AgentArtifactTest {
     }
 
     @Test fun `it names the app and its version`() {
-        assertEquals("hive/board" to "v12", AgentHandle.app("@acme/hive/board@v12")?.appNameAndVersion)
+        assertEquals("club/board" to "v12", AgentHandle.app("@acme/club/board@v12")?.appNameAndVersion)
         assertEquals("visits" to null, AgentHandle.app("visits")?.appNameAndVersion)
         assertNull(AgentHandle.file("/artifacts/r7/x.md")?.appNameAndVersion)
     }
@@ -138,10 +138,10 @@ class AgentArtifactTest {
             Triple("/peers/acme/peers/billing/jobs/j-2/files/r.md", "acme", "/peers/billing/jobs/j-2/files/r.md"),
             Triple("/peers/acme.io/artifacts/1793/shot.png", "acme.io", "/artifacts/1793/shot.png"),
         )) assertEquals(path, OrgPage(peer, "artifact", onOrg), AgentHandle.file(path)?.onOrg)
-        assertEquals(OrgPage("acme", "app", "hive/board"), AgentHandle.app("@acme/hive/board")?.onOrg)
-        assertEquals("app=hive%2Fboard&solo=1", UrlParts.parse(AgentHandle.app("@acme/hive/board")!!.onOrg!!.url("https://acme.sphinx.chat/lab")!!)?.query)
+        assertEquals(OrgPage("acme", "app", "club/board"), AgentHandle.app("@acme/club/board")?.onOrg)
+        assertEquals("app=club%2Fboard&solo=1", UrlParts.parse(AgentHandle.app("@acme/club/board")!!.onOrg!!.url("https://acme.sphinx.chat/lab")!!)?.query)
         // The version pinned stays in the name strut's UI is asked for.
-        assertEquals("hive/board@v3", AgentHandle.app("@acme/hive/board@v3")?.onOrg?.value)
+        assertEquals("club/board@v3", AgentHandle.app("@acme/club/board@v3")?.onOrg?.value)
         // One of the brain's own has no page on an org.
         assertNull(AgentHandle.file("/jobs/j-1/files/plan.md")!!.onOrg)
         assertNull(AgentHandle.file("/artifacts/1793/shot.png")!!.onOrg)
@@ -157,7 +157,7 @@ class AgentArtifactTest {
         val read = read(
             """{"id":"plan","kind":"markdown","title":"Plan","label":"Plan","url":"/jobs/j-41/files/plan.md"},
             {"id":"ui","kind":"app","title":"Bench","url":"/apps/bench/v3/files/dist/index.html","app":{"name":"bench","version":"v3"}},
-            {"id":"live","kind":"app","title":"Board","app":{"name":"hive/board"}},
+            {"id":"live","kind":"app","title":"Board","app":{"name":"club/board"}},
             {"id":"shot","kind":"image","title":"Shot","peer":"web","job":"peer/j-7","path":"shots/a b.png"},
             {"id":"far","title":"Far","peer":"web","via":"billing","job":"j-9","path":"/r.md"},
             {"id":"pr","kind":"pull_request","title":"Fix login","url":"https://github.com/acme/web/pull/12"}""",
@@ -166,7 +166,7 @@ class AgentArtifactTest {
             listOf(
                 AgentHandle.File("/peers/acme/jobs/j-41/files/plan.md"),
                 AgentHandle.App("@acme/bench@v3"),
-                AgentHandle.App("@acme/hive/board"),
+                AgentHandle.App("@acme/club/board"),
                 AgentHandle.File("/peers/acme/peers/web/jobs/peer%2Fj-7/files/shots/a%20b.png"),
                 AgentHandle.File("/peers/acme/peers/web/peers/billing/jobs/j-9/files/r.md"),
                 null,
@@ -199,9 +199,9 @@ class AgentArtifactTest {
             {"id":"b","kind":"app","title":"Active","url":"/apps/tools%2Fboard/files/dist/index.html"},
             {"id":"c","kind":"app","title":"Other file","url":"/apps/infinite-canvas/v21/files/data.json"},
             {"id":"d","kind":"app","title":"Bad name","url":"/apps/bad%20name/v1/files/dist/index.html"}""",
-            workspace = "hive",
+            workspace = "club",
         )
-        assertEquals(listOf(AgentHandle.App("@hive/infinite-canvas@v21"), AgentHandle.App("@hive/tools/board"), null, null), read.map { it.handle })
+        assertEquals(listOf(AgentHandle.App("@club/infinite-canvas@v21"), AgentHandle.App("@club/tools/board"), null, null), read.map { it.handle })
     }
 
     @Test fun `strut's entries are never malformed into a failure`() {
@@ -250,7 +250,7 @@ class AgentArtifactTest {
             ),
             read.map { it.box },
         )
-        // Never a Hive handle: a box is no org of Stadeum's.
+        // Never a workspace handle: a box is no org of Stadeum's.
         assertTrue(read.all { it.handle == null })
         assertEquals(listOf(null, null, null, "https://github.com/acme/web/pull/12"), read.map { it.url })
         assertEquals("App", read[1].label)
@@ -308,7 +308,7 @@ class AgentArtifactTest {
         assertEquals(listOf("Kept"), read.map { it.title })
     }
 
-    @Test fun `a post with a workspace is Hive's, and one without a box reads as none`() {
+    @Test fun `a post with a workspace is a workspace's, and one without a box reads as none`() {
         val both = AgentMessages.strutEntries(JSONObject("""{"workspace":"acme","box":"$boxAddress","artifacts":[{"id":"p","title":"Plan","url":"/jobs/j/files/p.md"}]}"""))
         assertEquals(AgentHandle.File("/peers/acme/jobs/j/files/p.md"), both.single().handle)
         assertNull(both.single().box)

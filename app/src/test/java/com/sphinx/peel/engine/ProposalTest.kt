@@ -67,12 +67,12 @@ class ProposalTest {
         assertEquals(post, BoxProposalPost.of(body))
     }
 
-    @Test fun `todays daemon post, Hives and one with no box or conversation read as none of a box's`() {
+    @Test fun `todays daemon post, workspace's and one with no box or conversation read as none of a box's`() {
         // Today's daemon: `{ conversation, proposals: [{ id, title }] }`.
         assertNull(BoxProposalPost.of(strut("""[{"id":"p_3f9a","title":"Let Board read your calendar"}]""", box = null)))
         // With a box but still today's entries (no step, no status): no entry Peel can read.
         assertNull(BoxProposalPost.of(strut("""[{"id":"p_3f9a","title":"Let Board read your calendar"}]""")))
-        // Hive's: a workspace wins, even beside a box.
+        // A post naming a workspace: the workspace wins, even beside a box.
         assertNull(BoxProposalPost.of(strut().put("workspace", "acme")))
         assertNull(BoxProposalPost.of(strut(conv = null)))
         assertNull(BoxProposalPost.of(strut(conv = 7)))

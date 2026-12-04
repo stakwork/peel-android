@@ -57,9 +57,9 @@ class SidebarLayoutTest {
 
     @Test
     fun `an opened app goes first, once, and only the newest few are kept`() {
-        var layout = SidebarLayout().withOpened("@hive/one").withOpened("two").withOpened("@hive/one")
-        assertEquals(listOf("@hive/one", "two"), layout.recentApps)
-        assertSame(layout, layout.withOpened("@hive/one"))
+        var layout = SidebarLayout().withOpened("@club/one").withOpened("two").withOpened("@club/one")
+        assertEquals(listOf("@club/one", "two"), layout.recentApps)
+        assertSame(layout, layout.withOpened("@club/one"))
         for (index in 0 until 20) layout = layout.withOpened("app-$index")
         assertEquals(SidebarLayout.RECENT_APPS_KEPT, layout.recentApps.size)
         assertEquals("app-19", layout.recentApps.first())
