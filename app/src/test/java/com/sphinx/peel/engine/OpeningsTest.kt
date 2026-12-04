@@ -9,8 +9,8 @@ import org.junit.Test
 /// Ports of iOS `OrgPageTests` (`OrgPage.hiveApp`, sharing an app) and `StadeumTests` (`opening`, `tap`, `opensFromTribe`), and the
 /// app-wide link handler of `MainTabs`.
 class OpeningsTest {
-    private val acme = HivePeer("acme", "https://acme.sphinx.chat:3355/lab", "jwt-acme", "Acme")
-    private fun openings(live: List<HivePeer> = listOf(acme), connected: Boolean = true) = Openings(live, connected)
+    private val acme = StadeumPeer("acme", "https://acme.sphinx.chat:3355/lab", "jwt-acme", "Acme")
+    private fun openings(live: List<StadeumPeer> = listOf(acme), connected: Boolean = true) = Openings(live, connected)
     private fun app(name: String, peer: String? = "sphinx") = WorkspaceApp(peer, name, name)
 
     // MARK: Hive's link for an app
@@ -97,14 +97,14 @@ class OpeningsTest {
         assertEquals(Opening.OnMac, openings().opening(AgentHandle.app("reports")!!))
         assertEquals(Opening.OnMac, openings().opening(WorkspaceApp(null, "mine", "Mine")))
         // A workspace whose address is no address does not open.
-        assertEquals(Opening.NotPaired("acme"), Openings(listOf(HivePeer("acme", "not a url", "t", null)), true).opening(file))
+        assertEquals(Opening.NotPaired("acme"), Openings(listOf(StadeumPeer("acme", "not a url", "t", null)), true).opening(file))
     }
 
     @Test fun `a revoked or absent pairing says to connect first, a paired one without that org says not paired`() {
         val page = OrgPage.app("board", "acme")
         assertEquals(Opening.ConnectFirst, openings(emptyList(), connected = false).opening(page))
         assertEquals(Opening.NotPaired("acme"), openings(emptyList(), connected = true).opening(page))
-        assertEquals(Opening.NotPaired("acme"), openings(listOf(HivePeer("globex", "https://g.example", "t", null))).opening(page))
+        assertEquals(Opening.NotPaired("acme"), openings(listOf(StadeumPeer("globex", "https://g.example", "t", null))).opening(page))
     }
 
     // MARK: A tapped link
@@ -238,10 +238,10 @@ class OpeningsTest {
         val board = artifact(AgentHandle.app("@peel/board@v3"))
         val report = artifact(AgentHandle.file("/peers/peel/peers/lab/jobs/j2/files/report.md"))
         val globex = artifact(AgentHandle.file("/peers/globex/jobs/j7/files/plan.md"))
-        fun servers(live: List<HivePeer>) = BoxLink.peers(linked, live, allowsLoopback = false)
-        fun where(a: AgentArtifact, live: List<HivePeer> = listOf(acme), servers: List<BoxLink> = servers(live), inTribe: Boolean = false) =
+        fun servers(live: List<StadeumPeer>) = BoxLink.peers(linked, live, allowsLoopback = false)
+        fun where(a: AgentArtifact, live: List<StadeumPeer> = listOf(acme), servers: List<BoxLink> = servers(live), inTribe: Boolean = false) =
             com.sphinx.peel.ui.apps.ArtifactOpening.whereTo(a, linked, servers, inTribe) { openings(live).opening(it) }
-        fun action(a: AgentArtifact, live: List<HivePeer> = listOf(acme), servers: List<BoxLink> = servers(live), inTribe: Boolean = false) =
+        fun action(a: AgentArtifact, live: List<StadeumPeer> = listOf(acme), servers: List<BoxLink> = servers(live), inTribe: Boolean = false) =
             com.sphinx.peel.ui.apps.ArtifactOpening.action(a, linked, servers, inTribe) { handle, title -> openings(live).opening(handle, title) }
 
         for (a in listOf(plan, board, report)) {
@@ -254,7 +254,7 @@ class OpeningsTest {
         assertEquals(com.sphinx.peel.ui.apps.ArtifactOpening.Action.Server(server, plan.handle!!, "Plan"), action(linkToo))
 
         // A workspace here named peel keeps its own, the server off the Mac's strut; even offered the server, the workspace's.
-        val workspace = listOf(acme, HivePeer("peel", "https://peel.sphinx.chat", "jwt-peel", "Peel workspace"))
+        val workspace = listOf(acme, StadeumPeer("peel", "https://peel.sphinx.chat", "jwt-peel", "Peel workspace"))
         assertTrue(servers(workspace).isEmpty())
         assertEquals("Peel workspace", where(plan, workspace))
         assertEquals(com.sphinx.peel.ui.apps.ArtifactOpening.Action.Page(plan.handle!!, "Plan"), action(plan, workspace))
@@ -303,7 +303,7 @@ class OpeningsTest {
 
     @Test fun `a page closes when its workspace is no longer live`() {
         assertTrue(strut.isLive(listOf(acme)))
-        assertFalse(strut.isLive(listOf(HivePeer("globex", "https://g.example", "t", null))))
+        assertFalse(strut.isLive(listOf(StadeumPeer("globex", "https://g.example", "t", null))))
         assertFalse(strut.isLive(emptyList()))
     }
 }

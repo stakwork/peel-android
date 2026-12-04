@@ -219,7 +219,7 @@ data class BoxLink(
         /// peer id that no workspace and no server linked before it has (it waits off strut until the other goes), and whose member's
         /// actor can begin a thread there (one strut id segment). Android puts nothing on a strut: it reads this to know which server
         /// a deliverable from the agent's DM names, the same one the Mac handed the turn to.
-        fun peers(links: List<BoxLink>, workspaces: List<HivePeer>, allowsLoopback: Boolean): List<BoxLink> {
+        fun peers(links: List<BoxLink>, workspaces: List<StadeumPeer>, allowsLoopback: Boolean): List<BoxLink> {
             val taken = workspaces.mapTo(mutableSetOf()) { it.id }
             return links.filter { link ->
                 reachable(link.url, allowsLoopback) && AgentHandle.isPeerId(link.peerId) &&

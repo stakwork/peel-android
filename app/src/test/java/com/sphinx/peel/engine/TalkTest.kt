@@ -62,21 +62,21 @@ class TalkTest {
 
     @Test
     fun `a paired org's home is its strut and the person's token`() {
-        val peer = HivePeer("w1", "https://w1.example.com", "tok", "Acme")
+        val peer = StadeumPeer("w1", "https://w1.example.com", "tok", "Acme")
         val made = TalkHome.of(peer)!!
         assertEquals(TalkHome("w1", "Acme", "https://w1.example.com", "tok"), made)
-        assertNull(TalkHome.of(HivePeer("w1", "https://w1.example.com", "", null)))
-        assertNull(TalkHome.of(HivePeer("w1", "http://w1.example.com", "tok", null)))
-        assertNull(TalkHome.of(HivePeer("w1", "ftp://w1.example.com", "tok", null)))
-        assertNotNull(TalkHome.of(HivePeer("w1", "http://127.0.0.1:3000", "tok", null)))
-        assertNotNull(TalkHome.of(HivePeer("w1", "http://localhost:3000", "tok", null)))
-        assertNull(TalkHome.of(HivePeer("w1", "https://user:pw@w1.example.com", "tok", null)))
+        assertNull(TalkHome.of(StadeumPeer("w1", "https://w1.example.com", "", null)))
+        assertNull(TalkHome.of(StadeumPeer("w1", "http://w1.example.com", "tok", null)))
+        assertNull(TalkHome.of(StadeumPeer("w1", "ftp://w1.example.com", "tok", null)))
+        assertNotNull(TalkHome.of(StadeumPeer("w1", "http://127.0.0.1:3000", "tok", null)))
+        assertNotNull(TalkHome.of(StadeumPeer("w1", "http://localhost:3000", "tok", null)))
+        assertNull(TalkHome.of(StadeumPeer("w1", "https://user:pw@w1.example.com", "tok", null)))
     }
 
     @Test
     fun `a home never shows its token`() {
         assertFalse("person-token" in home.toString())
-        assertFalse("secret-tok" in TalkHome.of(HivePeer("w1", "https://w1.example.com", "secret-tok", null))!!.toString())
+        assertFalse("secret-tok" in TalkHome.of(StadeumPeer("w1", "https://w1.example.com", "secret-tok", null))!!.toString())
     }
 
     @Test
@@ -102,7 +102,7 @@ class TalkTest {
         assertFalse(home.isBox)
         assertFalse(TalkHome(TalkHome.DEVELOPMENT, "Dev", "http://127.0.0.1:3000", "t").isBox)
         // No workspace passes for a box.
-        assertNull(TalkHome.of(HivePeer("box:https://strut.peel.stakwork.ai", "https://strut.peel.stakwork.ai", "tok", "Acme")))
+        assertNull(TalkHome.of(StadeumPeer("box:https://strut.peel.stakwork.ai", "https://strut.peel.stakwork.ai", "tok", "Acme")))
     }
 
     @Test

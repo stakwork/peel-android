@@ -225,7 +225,7 @@ class BoxLinkTest {
             link("https://deep.example.com", actor = "alice/x"), link("https://nl.example.com", actor = "alice\n"),
             link("http://127.0.0.1:3410"), link("http://[::1]:3411"),
         )
-        val workspaces = listOf(HivePeer("acme", "https://acme.sphinx.chat/lab", "t", "Acme"))
+        val workspaces = listOf(StadeumPeer("acme", "https://acme.sphinx.chat/lab", "t", "Acme"))
         assertEquals(listOf("peel", "lab"), BoxLink.peers(links, workspaces, allowsLoopback = false).map { it.peerId })
         // On this device's own address only in a debug build; `::1` is no peer id.
         assertEquals(listOf("peel", "lab", "127.0.0.1"), BoxLink.peers(links, workspaces, allowsLoopback = true).map { it.peerId })

@@ -62,7 +62,7 @@ class OkHttpTalk(
 /// `TalkHome`), or a linked box's strut ([of] a [BoxLink], [isBox]), whose
 /// token stays with the box's link. Never described with its token.
 data class TalkHome(
-    /// The org's peer id ([HivePeer.id]), [DEVELOPMENT], or a box's `box:<its address>` ([BoxLink.peer]).
+    /// The org's peer id ([StadeumPeer.id]), [DEVELOPMENT], or a box's `box:<its address>` ([BoxLink.peer]).
     val id: String,
     /// What the person reads.
     val name: String,
@@ -109,7 +109,7 @@ data class TalkHome(
 
         /// A paired org's home: its strut and the person's token from Stadeum.
         /// Null when its address is not one Peel may send the token to, or it has no token.
-        fun of(peer: HivePeer): TalkHome? {
+        fun of(peer: StadeumPeer): TalkHome? {
             if (peer.token.isEmpty() || strutUrl(peer.baseUrl) == null || peer.id.startsWith(BOX)) return null
             return TalkHome(peer.id, peer.name, peer.baseUrl, peer.token)
         }

@@ -8,15 +8,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 
-/// A Stadeum workspace the person paired: the iOS `HivePeer`, trimmed to what
-/// Apps needs. [baseUrl] is the workspace's own strut.
-data class HivePeer(val id: String, val baseUrl: String, val token: String, val label: String?) {
-    /// What the person reads: its label, or its id.
-    val name: String get() = WorkspaceApp.clean(label ?: "", 64).ifEmpty { WorkspaceApp.clean(id, 64) }
-
-    override fun toString() = "HivePeer(id=$id, baseUrl=$baseUrl, token=<redacted>)"
-}
-
 /// An app a Stadeum workspace pinned as a tab, or one a linked box lists to its member ([box]; docs/phases/59-box-apps.md). Ported
 /// from PeelCore's `WorkspaceApps.swift`; not ported: the icon table, `waiting`/own-strut apps (the Mac's), and
 /// `AgentArtifact.Handle.isAppName` (approximated by [isAppName]).
@@ -172,7 +163,7 @@ data class WorkspaceApp(
 
         /// The apps `peer` pinned, read on its own strut with the person's
         /// token: `GET {strut}/apps?pinned=1` (an older strut ignores the query; `parse` still keeps only pinned), bearer auth, only `pinned == true`.
-        suspend fun pinned(peer: HivePeer, client: OkHttpClient = shared): List<WorkspaceApp> =
+        suspend fun pinned(peer: StadeumPeer, client: OkHttpClient = shared): List<WorkspaceApp> =
             withContext(Dispatchers.IO) {
                 val url = peer.baseUrl.trimEnd('/') + "/apps?pinned=1"
                 val request = Request.Builder().url(url).header("Authorization", "Bearer ${peer.token}").build()

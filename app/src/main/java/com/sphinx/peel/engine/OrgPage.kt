@@ -388,12 +388,12 @@ class OrgPageRequest(
     override val walletPlace: String get() = workspace
 
     /// Whether the workspace the page is on is still live: when it is not, the page closes and the token goes (iOS `MainTabs`).
-    fun isLive(live: List<HivePeer>): Boolean = live.any { it.id == peer }
+    fun isLive(live: List<StadeumPeer>): Boolean = live.any { it.id == peer }
 
     companion object {
         /// How a workspace's app opens: its own strut's UI, alone (`?app=<name>&solo=1`), with the person's token (iOS
         /// `Stadeum.opening`). Null when the app has no live workspace or the base is not a URL.
-        fun opening(app: WorkspaceApp, live: List<HivePeer>): OrgPageRequest? =
+        fun opening(app: WorkspaceApp, live: List<StadeumPeer>): OrgPageRequest? =
             (Openings(live, connected = true).opening(app) as? Opening.Page)?.request
 
         /// A string as a JSON literal as Foundation's `JSONEncoder` writes it with `.withoutEscapingSlashes`.

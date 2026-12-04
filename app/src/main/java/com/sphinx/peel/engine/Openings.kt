@@ -30,7 +30,7 @@ sealed class LinkTap {
 /// The ways things open in the page host, over the person's Stadeum workspaces (iOS `Stadeum.opening(_:)`, `tap(_:)`,
 /// `opensFromTribe`, `workspaceName`). Pure: [live] is the workspaces in use, [connected] whether Stadeum is paired and not revoked
 /// (what tells "connect first" from "not paired"). [StadeumModel] and [Stadeum] call it with their own state.
-class Openings(val live: List<HivePeer>, private val connected: Boolean) {
+class Openings(val live: List<StadeumPeer>, private val connected: Boolean) {
     /// How an org's page opens: on its own strut. [title] is what the person calls it (the app's or artifact's), for the page's title.
     fun opening(page: OrgPage, title: String? = null): Opening {
         val peer = live.firstOrNull { it.id == page.peer } ?: return if (connected) Opening.NotPaired(page.peer) else Opening.ConnectFirst

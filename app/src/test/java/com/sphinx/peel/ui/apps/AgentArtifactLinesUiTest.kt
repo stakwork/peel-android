@@ -16,7 +16,7 @@ import com.sphinx.peel.engine.BoxResponse
 import com.sphinx.peel.engine.BoxTarget
 import com.sphinx.peel.engine.BoxesModel
 import com.sphinx.peel.engine.FakeBox
-import com.sphinx.peel.engine.HivePeer
+import com.sphinx.peel.engine.StadeumPeer
 import com.sphinx.peel.engine.MemoryBoxStore
 import com.sphinx.peel.engine.Openings
 import com.sphinx.peel.engine.OrgPageRequest
@@ -39,7 +39,7 @@ class AgentArtifactLinesUiTest {
 
     private val opened = mutableListOf<OrgPageRequest>()
     private val links = mutableListOf<String>()
-    private val live = Openings(listOf(HivePeer("acme", "https://acme.sphinx.chat", "tok", "Acme")), connected = true)
+    private val live = Openings(listOf(StadeumPeer("acme", "https://acme.sphinx.chat", "tok", "Acme")), connected = true)
     private val app = AgentArtifact("1", "Board", label = "App", handle = AgentHandle.App("@acme/board@v2"))
     private val page = AgentArtifact("2", "Plan", label = "Plan", url = "https://example.com/plan")
 

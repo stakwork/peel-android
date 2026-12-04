@@ -231,7 +231,7 @@ class OrgPageTest {
         assertEquals("org page on Acme", "$request")
         assertFalse(request.request.toString().contains("jwt"))
         assertFalse(request.toString().contains("jwt"))
-        assertFalse(HivePeer("acme", "https://acme.sphinx.chat", "jwt-secret", "Acme").toString().contains("jwt"))
+        assertFalse(StadeumPeer("acme", "https://acme.sphinx.chat", "jwt-secret", "Acme").toString().contains("jwt"))
         // The same request only by identity, as on iOS.
         assertEquals(request, request)
         assertNotEquals(request, page("https://acme.sphinx.chat/lab/?app=x&solo=1", token = "jwt-secret"))
@@ -239,8 +239,8 @@ class OrgPageTest {
 
     @Test fun `an app opens on its workspaces own strut with its token`() {
         val peers = listOf(
-            HivePeer("acme", "https://acme.sphinx.chat:3355/lab", "jwt-acme", "Acme"),
-            HivePeer("globex", "https://globex.example", "jwt-globex", null),
+            StadeumPeer("acme", "https://acme.sphinx.chat:3355/lab", "jwt-acme", "Acme"),
+            StadeumPeer("globex", "https://globex.example", "jwt-globex", null),
         )
         val app = WorkspaceApp("acme", "hive/board", "Board")
         val opened = OrgPageRequest.opening(app, peers)!!
@@ -254,7 +254,7 @@ class OrgPageTest {
         // No workspace, or one not live: none.
         assertNull(OrgPageRequest.opening(WorkspaceApp(null, "mine", "Mine"), peers))
         assertNull(OrgPageRequest.opening(WorkspaceApp("other", "a", "A"), peers))
-        assertNull(OrgPageRequest.opening(app, listOf(HivePeer("acme", "not a url", "t", null))))
+        assertNull(OrgPageRequest.opening(app, listOf(StadeumPeer("acme", "not a url", "t", null))))
     }
 
     @Test fun `a page knows the app its address shows`() {
@@ -286,8 +286,8 @@ class OrgPageTest {
 
     @Test fun `a page is live while its workspace is`() {
         val request = page("https://acme.sphinx.chat/lab/?app=x&solo=1")
-        val acme = HivePeer("acme", "https://acme.sphinx.chat", "t", null)
-        val globex = HivePeer("globex", "https://globex.example", "t", null)
+        val acme = StadeumPeer("acme", "https://acme.sphinx.chat", "t", null)
+        val globex = StadeumPeer("globex", "https://globex.example", "t", null)
         assertTrue(request.isLive(listOf(globex, acme)))
         assertFalse(request.isLive(listOf(globex)))
         assertFalse(request.isLive(emptyList()))
