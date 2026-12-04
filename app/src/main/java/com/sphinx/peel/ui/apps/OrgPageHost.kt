@@ -48,13 +48,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -852,16 +849,8 @@ fun OrgPageScreen(
                 }
                 Spacer(Modifier.weight(1f))
             }
-            Box {
-                var more by remember { mutableStateOf(false) }
-                IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.misc_more), tint = Theme.colors.secondaryText) }
-                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.misc_apps_reload)) },
-                        leadingIcon = { Icon(Icons.Filled.Refresh, null) },
-                        onClick = { more = false; controller.reload() },
-                    )
-                }
+            IconButton(onClick = { controller.reload() }) {
+                Icon(Icons.Filled.Refresh, stringResource(R.string.misc_apps_refresh), tint = Theme.colors.secondaryText)
             }
         }
         if (!bare && !controller.walletOffered && page.walletScope.visitorHost != null) {
