@@ -927,7 +927,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                     db.execSQL("INSERT OR IGNORE INTO contact (pubkey) VALUES (?)", arrayOf(row.chat))
                     db.execSQL(
                         "UPDATE contact SET isNew = 1, addedAt = COALESCE(addedAt, ?) WHERE pubkey = ?",
-                        arrayOf(row.timestamp ?: System.currentTimeMillis(), row.chat),
+                        arrayOf<Any?>(row.timestamp ?: System.currentTimeMillis(), row.chat),
                     )
                 }
                 if (inserted == -1L && row.uuid != null) {
