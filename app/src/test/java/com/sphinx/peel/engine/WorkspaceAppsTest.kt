@@ -56,7 +56,7 @@ class WorkspaceAppsTest {
 
     @Test
     fun `opening builds the solo app url on the peer strut`() {
-        val peer = HivePeer("w1", "https://w1.example.com/lab", "tok", null)
+        val peer = StadeumPeer("w1", "https://w1.example.com/lab", "tok", null)
         val page = OrgPageRequest.opening(WorkspaceApp("w1", "pkg/a", "A"), listOf(peer))!!
         assertEquals("https://w1.example.com/lab/?app=pkg%2Fa&solo=1", page.url)
         assertTrue("tok" !in page.url)
@@ -66,7 +66,7 @@ class WorkspaceAppsTest {
     @Test
     fun `gate follows live workspaces or a development home`() {
         assertTrue(!Stadeum.showsApps(emptyList(), null))
-        assertTrue(Stadeum.showsApps(listOf(HivePeer("w1", "https://w1.example.com", "t", null)), null))
+        assertTrue(Stadeum.showsApps(listOf(StadeumPeer("w1", "https://w1.example.com", "t", null)), null))
         assertTrue(Stadeum.showsApps(emptyList(), TalkHome(TalkHome.DEVELOPMENT, "Dev", "https://dev.example.com", "t")))
     }
 
@@ -76,7 +76,7 @@ class WorkspaceAppsTest {
     fun `gate follows a public app opened here with no workspace`() {
         assertTrue(Stadeum.showsApps(emptyList(), null, openedApps = true))
         assertFalse(Stadeum.showsApps(emptyList(), null, openedApps = false))
-        assertTrue(Stadeum.showsApps(listOf(HivePeer("w1", "https://w1.example.com", "t", null)), null, openedApps = false))
+        assertTrue(Stadeum.showsApps(listOf(StadeumPeer("w1", "https://w1.example.com", "t", null)), null, openedApps = false))
     }
 
     // docs/phases/60-box-talk.md: a linked box that takes a Talk call has its row in Apps, with no workspace.
@@ -90,8 +90,8 @@ class WorkspaceAppsTest {
 
 @RunWith(RobolectricTestRunner::class)
 class StadeumReadAppsTest {
-    private val fast = HivePeer("fast", "https://fast.example.com", "t", null)
-    private val slow = HivePeer("slow", "https://slow.example.com", "t", null)
+    private val fast = StadeumPeer("fast", "https://fast.example.com", "t", null)
+    private val slow = StadeumPeer("slow", "https://slow.example.com", "t", null)
 
     @Test
     fun `a fast workspace's apps show before a slow one answers`() = kotlinx.coroutines.runBlocking {
@@ -185,8 +185,8 @@ class PinnedAppRecordTest {
 
     @Test
     fun `a read keeps the records, a refusal drops them, a timeout keeps them, and disconnecting lets them go`() = kotlinx.coroutines.runBlocking {
-        val acme = HivePeer("acme", "https://acme.example.com", "t", null)
-        val globex = HivePeer("globex", "https://globex.example.com", "t", null)
+        val acme = StadeumPeer("acme", "https://acme.example.com", "t", null)
+        val globex = StadeumPeer("globex", "https://globex.example.com", "t", null)
         var saved: List<PinnedAppRecord>? = null
         Stadeum.saveRecords = { saved = it }
         Stadeum.pinnedIds = { listOf("@acme/board", "@globex/wiki") }

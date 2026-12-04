@@ -60,7 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sphinx.peel.engine.AppsOpenDecision
 import com.sphinx.peel.engine.Boxes
-import com.sphinx.peel.engine.HivePeer
+import com.sphinx.peel.engine.StadeumPeer
 import com.sphinx.peel.engine.OpenedApp
 import com.sphinx.peel.engine.PublicAppLink
 import com.sphinx.peel.engine.Stadeum

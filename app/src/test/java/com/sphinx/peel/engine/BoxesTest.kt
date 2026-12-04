@@ -274,7 +274,7 @@ class BoxesTest {
         model.open(store)
 
         assertEquals(listOf(base), model.peers(emptyList()).map { it.url })
-        assertTrue(model.peers(listOf(HivePeer("127.0.0.1", "https://acme.sphinx.chat/lab", "t", "Acme"))).isEmpty())
+        assertTrue(model.peers(listOf(StadeumPeer("127.0.0.1", "https://acme.sphinx.chat/lab", "t", "Acme"))).isEmpty())
         val server = model.peers(emptyList()).single()
         assertEquals("127.0.0.1", server.peerId)
 

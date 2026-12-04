@@ -164,7 +164,7 @@ class BoxAppsTest {
         assertEquals(listOf("strut/jamie", "canvas", "acme/board", "wiki"), names(model))
         assertEquals(listOf(base), model.unreadApps.map { it.url })
         // Named beside the workspaces that didn't answer, by its short name.
-        assertEquals(listOf("Hive", "127.0.0.1"), AppsOpenDecision.unreadNames(listOf("hive"), listOf(HivePeer("hive", "https://hive.example.com", "t", "Hive")), model.unreadApps))
+        assertEquals(listOf("Hive", "127.0.0.1"), AppsOpenDecision.unreadNames(listOf("hive"), listOf(StadeumPeer("hive", "https://hive.example.com", "t", "Hive")), model.unreadApps))
         assertEquals("Couldn't read 127.0.0.1 just now. Pull to try again.", AppsOpenDecision.unreadNote(AppsOpenDecision.unreadNames(emptyList(), emptyList(), model.unreadApps)))
 
         answer = { BoxResponse(503, "{}") }

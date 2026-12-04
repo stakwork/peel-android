@@ -4,7 +4,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.unit.sp
 import com.sphinx.peel.engine.AppLinkHandler
 import com.sphinx.peel.engine.OrgPage
-import com.sphinx.peel.engine.HivePeer
+import com.sphinx.peel.engine.StadeumPeer
 import com.sphinx.peel.engine.Openings
 import com.sphinx.peel.ui.theme.LightPeelPalette
 import org.junit.Assert.assertEquals
@@ -17,7 +17,7 @@ import org.robolectric.RobolectricTestRunner
 /// call what `MessageText` gives them, here wired to the real [AppLinkHandler] over a paired workspace.
 @RunWith(RobolectricTestRunner::class)
 class MessageTextLinkTest {
-    private val acme = HivePeer("acme", "https://acme.sphinx.chat/lab", "tok", "Acme")
+    private val acme = StadeumPeer("acme", "https://acme.sphinx.chat/lab", "tok", "Acme")
 
     /// Taps every link in `text` as drawn, in order, through `openLink`.
     private fun tapAll(text: String, openLink: (String) -> Unit) {

@@ -59,7 +59,7 @@ data class HiveLink(
     val deviceId: String,
     val deviceName: String,
     val actor: String,
-    val peers: List<HivePeer>,
+    val peers: List<StadeumPeer>,
     val errors: List<HiveOrgError> = emptyList(),
     val expiresAt: Instant? = null,
     val renewedAt: Instant,
@@ -119,12 +119,12 @@ data class HiveLink(
         internal fun date(j: JSONObject, key: String): Instant? =
             j.optString(key, "").takeIf { it.isNotEmpty() }?.let { runCatching { Instant.parse(it) }.getOrNull() }
 
-        internal fun peers(a: JSONArray?): List<HivePeer> = (0 until (a?.length() ?: 0)).mapNotNull { i ->
+        internal fun peers(a: JSONArray?): List<StadeumPeer> = (0 until (a?.length() ?: 0)).mapNotNull { i ->
             a!!.optJSONObject(i)?.let { p ->
                 val id = p.optString("id", "").takeIf { it.isNotEmpty() } ?: return@let null
                 val base = p.optString("baseUrl", "").takeIf { it.isNotEmpty() } ?: return@let null
                 val token = p.optString("token", "").takeIf { it.isNotEmpty() } ?: return@let null
-                HivePeer(id, base, token, p.optString("label", "").ifEmpty { null })
+                StadeumPeer(id, base, token, p.optString("label", "").ifEmpty { null })
             }
         }
 
@@ -304,9 +304,9 @@ class HiveClient(val hive: String = PRODUCTION, private val http: HiveHttp = OkH
     /// The peers whose token may go to their address: https off this machine
     /// (plain http on loopback only from a test Hive there), each id once and
     /// in strut's form; the rest as errors, never used.
-    internal fun reachable(peers: List<HivePeer>): Pair<List<HivePeer>, List<HiveOrgError>> {
+    internal fun reachable(peers: List<StadeumPeer>): Pair<List<StadeumPeer>, List<HiveOrgError>> {
         val testHive = isLoopback(hostOf(hive))
-        val kept = mutableListOf<HivePeer>()
+        val kept = mutableListOf<StadeumPeer>()
         val refused = mutableListOf<HiveOrgError>()
         for (peer in peers) {
             if (!PEER_ID.matches(peer.id) || kept.any { it.id == peer.id }) {

@@ -3,7 +3,7 @@ package com.sphinx.peel.ui.page
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.sphinx.peel.engine.HivePeer
+import com.sphinx.peel.engine.StadeumPeer
 import com.sphinx.peel.engine.OrgPageRequest
 import com.sphinx.peel.engine.PublicAppLink
 
@@ -79,7 +79,7 @@ class PublicPageRouter(private val opened: (link: PublicAppLink, invited: Boolea
 
     /// iOS `closeGoneOrgPage` (`.onChange(of: live)` and of the boxes): the org page goes when its workspace is no longer in use,
     /// and a box's page when [shows] (`BoxesModel.shows`) no longer has its box.
-    fun workspacesChanged(live: List<HivePeer>, shows: (OrgPageRequest) -> Boolean = { false }) {
+    fun workspacesChanged(live: List<StadeumPeer>, shows: (OrgPageRequest) -> Boolean = { false }) {
         val shown = orgPage ?: return
         if (!shown.isLive(live) && !shows(shown)) orgPage = null
     }

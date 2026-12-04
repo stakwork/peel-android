@@ -1,6 +1,6 @@
 package com.sphinx.peel.ui.talk
 
-import com.sphinx.peel.engine.HivePeer
+import com.sphinx.peel.engine.StadeumPeer
 import com.sphinx.peel.engine.OrgPageRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -11,7 +11,7 @@ import org.robolectric.RobolectricTestRunner
 /// iOS `TalkOpener` / `TalkView`'s sheet rules.
 @RunWith(RobolectricTestRunner::class)
 class TalkOpenerTest {
-    private val acme = HivePeer("acme", "https://acme.sphinx.chat:3355/lab", "t", "Acme")
+    private val acme = StadeumPeer("acme", "https://acme.sphinx.chat:3355/lab", "t", "Acme")
     private val board = OrgPageRequest("https://acme.sphinx.chat:3355/lab/?app=board&solo=1", "tok", "acme", "Acme", "Board")
 
     @Test fun `a card's page shows until closed`() {

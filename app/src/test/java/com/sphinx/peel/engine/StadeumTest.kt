@@ -47,7 +47,7 @@ private const val PAIRED = """{"credential":"hivedev_secret","device":{"id":"d1"
 class StadeumTest {
     private fun link(revoked: Boolean = false) = HiveLink(
         hive = "https://hive.test", credential = "hivedev_secret", deviceId = "d1", deviceName = "Pixel", actor = "jane",
-        peers = listOf(HivePeer("hive", "https://hive.example.com", "tok", "stakwork")),
+        peers = listOf(StadeumPeer("hive", "https://hive.example.com", "tok", "stakwork")),
         errors = listOf(HiveOrgError("x", "no record")),
         expiresAt = Instant.parse("2030-01-01T00:00:00Z"), renewedAt = Instant.parse("2026-01-01T00:00:00Z"),
         revokedAt = if (revoked) Instant.parse("2026-01-02T00:00:00Z") else null,

@@ -7,7 +7,7 @@ import org.junit.Test
 
 /// iOS `AppsScreen`: what a tap opens, which apps show, the words of an empty list.
 class AppsOpenDecisionTest {
-    private val acme = HivePeer("acme", "https://acme.sphinx.chat:3355/lab", "tok", "Acme")
+    private val acme = StadeumPeer("acme", "https://acme.sphinx.chat:3355/lab", "tok", "Acme")
     private fun app(name: String, peer: String?) = WorkspaceApp(peer, name, name)
 
     @Test fun `an app on a live workspace opens its page`() {

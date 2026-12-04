@@ -26,10 +26,10 @@ object AppsOpenDecision {
 
     /// iOS: `unreadApps.compactMap { id in live.first { $0.id == id }?.name }` - the names of the workspaces that did not answer, as far as
     /// they are still in use.
-    fun unreadNames(unreadIds: List<String>, live: List<HivePeer>): List<String> = unreadIds.mapNotNull { id -> live.firstOrNull { it.id == id }?.name }
+    fun unreadNames(unreadIds: List<String>, live: List<StadeumPeer>): List<String> = unreadIds.mapNotNull { id -> live.firstOrNull { it.id == id }?.name }
 
     /// [unreadNames], then the short names of the boxes that did not answer ([BoxesModel.unreadApps], only boxes still linked).
-    fun unreadNames(unreadIds: List<String>, live: List<HivePeer>, boxes: List<BoxLink>): List<String> =
+    fun unreadNames(unreadIds: List<String>, live: List<StadeumPeer>, boxes: List<BoxLink>): List<String> =
         unreadNames(unreadIds, live) + boxes.map { it.shortName }
 
     const val CONNECT_STADEUM = "Connect Hive under You to open the apps your workspaces pin."

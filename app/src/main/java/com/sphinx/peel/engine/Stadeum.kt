@@ -66,7 +66,7 @@ class StadeumModel(
     /// Stadeum answered 401: the orgs stay listed, but their tokens are no longer used ([live]).
     val revoked: Boolean get() = link?.revokedAt != null
     /// The orgs in use: none once revoked.
-    val live: List<HivePeer> get() = if (revoked) emptyList() else link?.peers ?: emptyList()
+    val live: List<StadeumPeer> get() = if (revoked) emptyList() else link?.peers ?: emptyList()
     /// The ways things open over the workspaces in use (`Openings`): a page of an org, a deliverable, an app, a tapped Hive link.
     val openings: Openings get() = Openings(live, link != null && !revoked)
 
@@ -367,7 +367,7 @@ class StadeumModel(
 object Stadeum {
     val model = StadeumModel().also { it.onWorkspacesGone = { forgetPinned() } }
 
-    val live: List<HivePeer> get() = model.live
+    val live: List<StadeumPeer> get() = model.live
 
     /// Nothing of this list is kept on disk except the pinned apps' minimal records ([PinnedAppRecord]: id, name, title, icon, version, in the
     /// account's settings; wiped by [StadeumModel.disconnect], a revoked pairing and forgetting the account).
@@ -428,11 +428,11 @@ object Stadeum {
 
     /// Reads each live workspace's pinned apps on its own strut, together. A workspace that did not answer keeps the apps it last
     /// listed. Reads one at a time (a second waits for the first), and a read cancelled with its screen lets go cleanly.
-    suspend fun readApps(fetch: suspend (HivePeer) -> List<WorkspaceApp> = { WorkspaceApp.pinned(it) }) = readApps(live, fetch)
+    suspend fun readApps(fetch: suspend (StadeumPeer) -> List<WorkspaceApp> = { WorkspaceApp.pinned(it) }) = readApps(live, fetch)
 
     /// [readApps] over `peers`. Each workspace's apps are published as its answer arrives (a slow workspace does not hold up the
     /// others); one that failed keeps the apps it last listed.
-    internal suspend fun readApps(peers: List<HivePeer>, fetch: suspend (HivePeer) -> List<WorkspaceApp>) {
+    internal suspend fun readApps(peers: List<StadeumPeer>, fetch: suspend (StadeumPeer) -> List<WorkspaceApp>) {
         appsReading.withLock {
             if (peers.isEmpty()) { apps = emptyList(); unreadAppIds = emptyList(); return }
             readingApps = true
@@ -492,6 +492,6 @@ object Stadeum {
     const val IDENTIFIED_LINE =
         "Hive knows your Sphinx account: in a tribe where Jamie knows who is speaking, your @jamie runs as you."
 
-    internal fun showsApps(live: List<HivePeer>, home: TalkHome?, openedApps: Boolean = false, boxTalks: Boolean = false) =
+    internal fun showsApps(live: List<StadeumPeer>, home: TalkHome?, openedApps: Boolean = false, boxTalks: Boolean = false) =
         live.isNotEmpty() || home != null || openedApps || boxTalks
 }

@@ -3,7 +3,7 @@ package com.sphinx.peel.ui.talk
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.sphinx.peel.engine.HivePeer
+import com.sphinx.peel.engine.StadeumPeer
 import com.sphinx.peel.engine.OrgPageRequest
 
 /// What a card tapped on the Talk call screen opens (iOS `TalkOpener`, `TalkOpened`). iOS's `opened` is a page or a link, each shown in
@@ -24,7 +24,7 @@ class TalkOpener {
 
     /// iOS `.onChange(of: live)`: a page whose workspace is no longer in use goes, with its token; so does a linked box's page once
     /// its box goes ([shows]: `BoxesModel.shows`, forgotten or let go; docs/phases/60-box-talk.md). The call stays up.
-    fun workspacesChanged(live: List<HivePeer>, shows: (OrgPageRequest) -> Boolean = { false }) {
+    fun workspacesChanged(live: List<StadeumPeer>, shows: (OrgPageRequest) -> Boolean = { false }) {
         val shown = page ?: return
         if (!shown.isLive(live) && !shows(shown)) page = null
     }
