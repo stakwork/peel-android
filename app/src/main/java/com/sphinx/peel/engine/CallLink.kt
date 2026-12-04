@@ -88,7 +88,7 @@ data class CallLink(
             val base = baseURL(server) ?: throw IllegalArgumentException("the call server $server is unreadable")
             require(encryptionKey == null || isKey(encryptionKey)) { "a call's key is base64 of at most $MAX_KEY characters" }
             val name = ByteArray(16).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
-            return CallLink(server, base.first, base.second, base.third, ROOM_PREFIX + name, audioOnly, null, null, encryptionKey)
+            return CallLink(server, base.first, base.second, base.third, ROOM_PREFIX + name, audioOnly, null, encryptionKey)
         }
 
         /// A link on `server` (`host[:port]`), checked as this class's own
