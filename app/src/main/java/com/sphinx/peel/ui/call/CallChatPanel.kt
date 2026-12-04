@@ -36,6 +36,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -49,7 +57,8 @@ import com.sphinx.peel.ui.theme.Theme
 fun CallChatPanel(session: CallSession, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val messages = session.chatMessages
     val list = rememberLazyListState()
-    var draft by remember { mutableStateOf("") }
+    var field by remember { mutableStateOf(TextFieldValue("")) }
+    val draft = field.text
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) list.animateScrollToItem(messages.lastIndex)
     }
@@ -90,11 +99,23 @@ fun CallChatPanel(session: CallSession, onClose: () -> Unit, modifier: Modifier 
             val send = {
                 if (CallChat.outgoing(draft) != null) {
                     session.sendChat(draft)
-                    draft = ""
+                    field = TextFieldValue("")
                 }
             }
             OutlinedTextField(
-                draft, { draft = it.take(CallChat.MAX_LENGTH) }, Modifier.weight(1f),
+                field, { field = if (it.text.length > CallChat.MAX_LENGTH) field else it },
+                Modifier.weight(1f).onPreviewKeyEvent { e ->
+                    // Hardware keyboard: Enter sends, Shift+Enter adds a line.
+                    if (e.key != Key.Enter && e.key != Key.NumPadEnter) return@onPreviewKeyEvent false
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent true
+                    if (e.isShiftPressed) {
+                        val t = field.text; val sel = field.selection
+                        if (t.length < CallChat.MAX_LENGTH) {
+                            field = TextFieldValue(t.replaceRange(sel.min, sel.max, "\n"), TextRange(sel.min + 1))
+                        }
+                    } else send()
+                    true
+                },
                 placeholder = { Text(stringResource(R.string.misc_call_message)) }, maxLines = 4,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { send() }),
