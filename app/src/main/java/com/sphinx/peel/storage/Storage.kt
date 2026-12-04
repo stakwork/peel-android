@@ -83,6 +83,8 @@ data class ContactRow(
     val escrowMsat: Long = 0,
     /// Someone just added this account and it has not been opened since (PeelCore's `contact.isNew`).
     val isNew: Boolean = false,
+    /// When this contact was added (ms): where a chat with no message yet sorts, until a message gives it a time.
+    val addedAt: Long? = null,
 )
 
 /// The message types that count as unread (and that "Mark unread" can sit
@@ -923,7 +925,10 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                 // `marksNewContacts` false). Their contact row may not exist yet; `upsertContact` keeps the flag.
                 if (inserted != -1L && marksNewContacts && row.type == CONTACT_KEY_MESSAGE_TYPE && !row.fromMe) {
                     db.execSQL("INSERT OR IGNORE INTO contact (pubkey) VALUES (?)", arrayOf(row.chat))
-                    db.execSQL("UPDATE contact SET isNew = 1 WHERE pubkey = ?", arrayOf(row.chat))
+                    db.execSQL(
+                        "UPDATE contact SET isNew = 1, addedAt = COALESCE(addedAt, ?) WHERE pubkey = ?",
+                        arrayOf(row.timestamp ?: System.currentTimeMillis(), row.chat),
+                    )
                 }
                 if (inserted == -1L && row.uuid != null) {
                     db.execSQL(
@@ -1339,6 +1344,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             put("photoUrl", if (tribe) (if (keepTribeInfo) existing?.photoUrl else null) else (photoUrl ?: existing?.photoUrl))
             put("isTribe", if (tribe) 1 else 0)
             put("ready", if (ready || existing?.ready == true) 1 else 0)
+            put("addedAt", existing?.addedAt ?: if (ready) System.currentTimeMillis() else null)
             // `CONFLICT_REPLACE` replaces the whole row — a price fetched
             // by `updateTribeInfo` must survive the next ordinary message
             // from the same tribe, or it would be silently wiped back to
@@ -1367,6 +1373,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             put("photoUrl", photoUrl)
             put("isTribe", 1)
             put("ready", if (existing.ready) 1 else 0)
+            put("addedAt", existing.addedAt)
             put("pricePerMessageMsat", pricePerMessageMsat)
             put("escrowMsat", escrowMsat)
             put("isNew", if (existing.isNew) 1 else 0)
@@ -1398,6 +1405,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                     put("photoUrl", existing?.photoUrl)
                     put("isTribe", if (existing?.isTribe == true) 1 else 0)
                     put("ready", 1)
+                    put("addedAt", existing?.addedAt ?: System.currentTimeMillis())
                     put("pricePerMessageMsat", existing?.pricePerMessageMsat ?: 0)
                     put("escrowMsat", existing?.escrowMsat ?: 0)
                     put("isNew", if (existing?.isNew == true) 1 else 0)
@@ -1468,7 +1476,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                 ORDER BY timestamp DESC, id DESC LIMIT 1
             )
             WHERE c.ready = 1
-            ORDER BY l.timestamp IS NULL, l.timestamp DESC, c.alias
+            ORDER BY COALESCE(l.timestamp, c.addedAt) IS NULL, COALESCE(l.timestamp, c.addedAt) DESC, c.alias
             """.trimIndent(),
             null,
         ).use { cursor ->
@@ -1563,7 +1571,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
 
     private fun readContact(db: SQLiteDatabase, pubkey: String): ContactRow? {
         db.query(
-            "contact", arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew"),
+            "contact", arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt"),
             "pubkey = ?", arrayOf(pubkey), null, null, null,
         ).use { cursor ->
             if (!cursor.moveToFirst()) return null
@@ -1576,6 +1584,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                 pricePerMessageMsat = cursor.getLong(5),
                 escrowMsat = cursor.getLong(6),
                 isNew = cursor.getInt(7) != 0,
+                addedAt = if (cursor.isNull(8)) null else cursor.getLong(8),
             )
         }
     }
@@ -2320,7 +2329,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
 
     companion object {
         /// The schema version the app's database is at (a seam: tests assert it rather than a number of their own).
-        const val VERSION = 20
+        const val VERSION = 21
     }
 
     fun deleteAccount() {
@@ -2357,6 +2366,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             v18(db)
             v19(db)
             v20(db)
+            v21(db)
         }
 
         // Append only, same rule PeelCore's migrator follows: a new version
@@ -2382,6 +2392,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             if (oldVersion < 18) v18(db)
             if (oldVersion < 19) v19(db)
             if (oldVersion < 20) v20(db)
+            if (oldVersion < 21) v21(db)
         }
 
         private fun v1(db: SQLiteDatabase) {
@@ -2392,6 +2403,12 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         // contact and message, ported from PeelCore's Storage+Migrations.swift
         // v1/v2/v3 (the columns a restore actually fills; chatState/tribe/
         // payment come with the features that need them).
+        // `contact.addedAt` (PeelCore's v43): when a contact was added, the time a chat with no message sorts by.
+        private fun v21(db: SQLiteDatabase) {
+            db.execSQL("ALTER TABLE contact ADD COLUMN addedAt INTEGER")
+            db.execSQL("UPDATE contact SET addedAt = (SELECT MIN(timestamp) FROM message WHERE chat = contact.pubkey)")
+        }
+
         private fun v2(db: SQLiteDatabase) {
             db.execSQL(
                 """
