@@ -93,6 +93,10 @@ fun MessageText(
             modifier = modifier,
         )
     }
+    // One selection container around the whole message, so a selection runs
+    // across paragraphs and blocks. Not in a capped preview (a list row), where
+    // a long press belongs to the row.
+    val content: @Composable () -> Unit = {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         for (block in blocks) {
             when (block) {
@@ -136,6 +140,12 @@ fun MessageText(
                 )
             }
         }
+    }
+    }
+    if (maxLines == Int.MAX_VALUE) {
+        androidx.compose.foundation.text.selection.SelectionContainer { content() }
+    } else {
+        content()
     }
 }
 
