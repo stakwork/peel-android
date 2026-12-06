@@ -9,7 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.sphinx.peel.engine.BoxException
-import com.sphinx.peel.engine.HiveException
+import com.sphinx.peel.engine.TalkException
 import com.sphinx.peel.engine.TalkHome
 import com.sphinx.peel.engine.TalkHistoryStore
 import com.sphinx.peel.engine.TalkHttp
@@ -110,7 +110,7 @@ class TalkStore(context: Context, private val http: TalkHttp = OkHttpTalk()) {
             } catch (e: TalkRefusal) {
                 Diagnostics.note(DiagnosticEvent.ErrorKind.refused)
                 State.Failed(e.message ?: appContext.str(R.string.misc_talk_could_not_start, target.name))
-            } catch (e: HiveException) {
+            } catch (e: TalkException) {
                 Diagnostics.note(DiagnosticEvent.ErrorKind.call)
                 State.Failed(e.message ?: appContext.str(R.string.misc_talk_could_not_start, target.name))
             } catch (e: BoxException) {

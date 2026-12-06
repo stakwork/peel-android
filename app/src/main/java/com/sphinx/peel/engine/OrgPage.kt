@@ -257,27 +257,8 @@ data class OrgPage(val peer: String, val query: String, val value: String) {
     fun url(base: String): String? = StrutUI.page(base, query, value)
 
     companion object {
-        /// A workspace's app, by its name on its own strut.
+        /// An app, by its name on its own strut.
         fun app(name: String, peer: String) = OrgPage(peer, "app", name)
-
-        /// The app a link to Hive's page for it names ([WorkspaceApp.shareLink]): https on Hive's own host and port, no userinfo,
-        /// and exactly `/w/<slug>/apps/<name>`, the slug a peer id and the name one strut takes. Its query and fragment are
-        /// ignored. Null for anything else (http, another or a lookalike host, an empty, dotted or version segment, an encoded
-        /// `/`, trailing junk): the link is only ever a name, never a way in; the person's own pairing decides whether it opens.
-        fun hiveApp(url: String, hive: String = WorkspaceApp.HIVE_PRODUCTION): OrgPage? {
-            val parts = UrlParts.parse(url) ?: return null
-            val host = parts.host ?: return null
-            if (host != UrlParts.parse(hive)?.host || parts.scheme.lowercase() != "https" || parts.port != null ||
-                parts.authority?.contains('@') == true
-            ) return null
-            val segments = parts.path.split("/")
-            if (segments.size < 5 || segments[0].isNotEmpty() || segments[1] != "w" || segments[3] != "apps") return null
-            val decoded = segments.drop(2).map { segment -> percentDecode(segment)?.takeIf { !it.contains('/') } ?: return null }
-            val slug = decoded[0]
-            val name = decoded.drop(2).joinToString("/")
-            if (!StrutAppHandle.isPeerId(slug) || !AgentHandle.isAppName(name)) return null
-            return app(name, slug)
-        }
     }
 }
 
@@ -387,15 +368,7 @@ class OrgPageRequest(
     override val walletScope: WalletScope get() = WalletScope.Org(peer)
     override val walletPlace: String get() = workspace
 
-    /// Whether the workspace the page is on is still live: when it is not, the page closes and the token goes (iOS `MainTabs`).
-    fun isLive(live: List<HivePeer>): Boolean = live.any { it.id == peer }
-
     companion object {
-        /// How a workspace's app opens: its own strut's UI, alone (`?app=<name>&solo=1`), with the person's token (iOS
-        /// `Stadeum.opening`). Null when the app has no live workspace or the base is not a URL.
-        fun opening(app: WorkspaceApp, live: List<HivePeer>): OrgPageRequest? =
-            (Openings(live, connected = true).opening(app) as? Opening.Page)?.request
-
         /// A string as a JSON literal as Foundation's `JSONEncoder` writes it with `.withoutEscapingSlashes`.
         internal fun jsonLiteral(s: String): String {
             val out = StringBuilder("\"")

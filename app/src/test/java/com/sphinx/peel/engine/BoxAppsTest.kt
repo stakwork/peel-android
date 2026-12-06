@@ -79,8 +79,6 @@ class BoxAppsTest {
         assertEquals("127.0.0.1", canvas.source)
         assertTrue(model.unreadApps.isEmpty())
         assertFalse(model.readingApps)
-        // Nothing to share: a box's app has no Hive page.
-        assertNull(canvas.shareLink())
     }
 
     /// A box's app's key is `box:<box url>#<name>`: never a workspace's (`@<peer>/<name>`), the person's own (`<name>`) or another
@@ -163,9 +161,9 @@ class BoxAppsTest {
         model.readApps()
         assertEquals(listOf("strut/jamie", "canvas", "acme/board", "wiki"), names(model))
         assertEquals(listOf(base), model.unreadApps.map { it.url })
-        // Named beside the workspaces that didn't answer, by its short name.
-        assertEquals(listOf("Hive", "127.0.0.1"), AppsOpenDecision.unreadNames(listOf("hive"), listOf(HivePeer("hive", "https://hive.example.com", "t", "Hive")), model.unreadApps))
-        assertEquals("Couldn't read 127.0.0.1 just now. Pull to try again.", AppsOpenDecision.unreadNote(AppsOpenDecision.unreadNames(emptyList(), emptyList(), model.unreadApps)))
+        // Named by its short name when unreadable.
+        assertEquals(listOf("127.0.0.1"), AppsOpenDecision.unreadNames(model.unreadApps))
+        assertEquals("Couldn't read 127.0.0.1 just now. Pull to try again.", AppsOpenDecision.unreadNote(AppsOpenDecision.unreadNames(model.unreadApps)))
 
         answer = { BoxResponse(503, "{}") }
         model.readApps()
@@ -219,10 +217,8 @@ class BoxAppsTest {
         model.readApps()
         val board = model.apps.first { it.name == "acme/board" }
 
-        var asked = false
-        val tap = AppsOpenDecision.tap(board) { asked = true; Openings(emptyList(), false) }
+        val tap = AppsOpenDecision.tap(board)
         assertEquals(AppsOpenDecision.Tap.OnBox(board), tap)
-        assertFalse(asked)
 
         val page = model.page(board)!!
         assertEquals("$other/?app=acme%2Fboard&solo=1", page.url)

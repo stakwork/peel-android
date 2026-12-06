@@ -1,23 +1,9 @@
 package com.sphinx.peel.engine
 
-import java.net.URLEncoder
 import java.text.Collator
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.json.JSONObject
 
-/// A Stadeum workspace the person paired: the iOS `HivePeer`, trimmed to what
-/// Apps needs. [baseUrl] is the workspace's own strut.
-data class HivePeer(val id: String, val baseUrl: String, val token: String, val label: String?) {
-    /// What the person reads: its label, or its id.
-    val name: String get() = WorkspaceApp.clean(label ?: "", 64).ifEmpty { WorkspaceApp.clean(id, 64) }
-
-    override fun toString() = "HivePeer(id=$id, baseUrl=$baseUrl, token=<redacted>)"
-}
-
-/// An app a Stadeum workspace pinned as a tab, or one a linked box lists to its member ([box]; docs/phases/59-box-apps.md). Ported
+/// An app a linked box lists to its member ([box]; docs/phases/59-box-apps.md), or a workspace app. Ported
 /// from PeelCore's `WorkspaceApps.swift`; not ported: the icon table, `waiting`/own-strut apps (the Mac's), and
 /// `AgentArtifact.Handle.isAppName` (approximated by [isAppName]).
 data class WorkspaceApp(
@@ -29,11 +15,9 @@ data class WorkspaceApp(
     val version: String? = null,
     val release: String? = null,
     val problems: Int = 0,
-    /// Shown from what was kept of a pinned app ([PinnedAppRecord]) until its workspace answers: it may have been renamed, updated or
-    /// removed since.
+    /// Shown from what was kept of a pinned app ([PinnedAppRecord]) until it answers.
     val refreshing: Boolean = false,
-    /// The linked box it is on ([BoxLink.url]), with no [peer]: opened on that box as its member ([BoxesModel.page]), never through
-    /// `Stadeum.openings`. A box is not a Hive org (docs/phases/45-box-link.md).
+    /// The linked box it is on ([BoxLink.url]), with no [peer]: opened on that box as its member ([BoxesModel.page]).
     val box: String? = null,
 ) {
     /// The key it is pinned by: strut's `@<peer>/<name>` for a workspace's, `box:<box url>#<name>` for a box's. strut's app names
@@ -54,23 +38,10 @@ data class WorkspaceApp(
     fun matches(query: String): Boolean =
         listOf(title, about ?: "", source).any { it.contains(query.trim(), ignoreCase = true) }
 
-    /// Hive's page for the app, `/w/<peer>/apps/<name>`; no token, grants
-    /// nothing. Nil for an app with no workspace.
-    fun shareLink(hive: String = HIVE_PRODUCTION): String? {
-        val peer = peer ?: return null
-        if (name.isEmpty()) return null
-        val path = name.split("/").joinToString("/") { segment(it) }
-        return "${hive.trimEnd('/')}/w/${segment(peer)}/apps/$path"
-    }
-
     companion object {
         const val YOURS = "Yours"
-        /// TODO: confirm against `HiveClient.production` (Hive.swift).
-        const val HIVE_PRODUCTION = "https://hive.sphinx.chat"
         private const val MAX_TITLE = 64
         private const val MAX_ABOUT = 400
-
-        private fun segment(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
         /// Single-lined, trimmed and capped (iOS `TextLine.clean`).
         internal fun clean(text: String, max: Int): String =
@@ -169,25 +140,5 @@ data class WorkspaceApp(
         /// `apps` from `source` (all when null) that `query` finds, in order.
         fun filter(apps: List<WorkspaceApp>, query: String, source: String?): List<WorkspaceApp> =
             apps.filter { (source == null || it.source == source) && it.matches(query) }
-
-        /// The apps `peer` pinned, read on its own strut with the person's
-        /// token: `GET {strut}/apps?pinned=1` (an older strut ignores the query; `parse` still keeps only pinned), bearer auth, only `pinned == true`.
-        suspend fun pinned(peer: HivePeer, client: OkHttpClient = shared): List<WorkspaceApp> =
-            withContext(Dispatchers.IO) {
-                val url = peer.baseUrl.trimEnd('/') + "/apps?pinned=1"
-                val request = Request.Builder().url(url).header("Authorization", "Bearer ${peer.token}").build()
-                client.newCall(request).execute().use { response ->
-                    // The status travels with the failure: 401, 403 and 404 mean access is lost ([AppsReadException]).
-                    if (!response.isSuccessful) throw AppsReadException(response.code)
-                    val body = response.body?.source()?.let { it.request(MAX_BODY + 1L); it.buffer.snapshot().utf8() } ?: ""
-                    if (body.length > MAX_BODY) throw java.io.IOException("${peer.name}'s app list is too large.")
-                    listing(body, peer.id)
-                }
-            }
-
-        /// One client for every read: its connection pool and dispatcher are reused, not built per call.
-        private val shared: OkHttpClient = OkHttpClient.Builder().callTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
-
-        private const val MAX_BODY = 2 * 1024 * 1024
     }
 }

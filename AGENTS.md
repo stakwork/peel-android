@@ -88,22 +88,22 @@ sections for code that isn't written yet.
     `StrutAppLink`, `OrgPageRequest` (url + token + `handOver` script, `serves`, `request(at:)`), `OrgNavigation` (navigation and
     new-window policy), `OrgPageRules` (iOS wording, download names), `OrgDownloads`; JVM-tested. The web view that applies them is
     `ui/apps/OrgPageHost.kt` (`OrgPageScreen`, `OrgPageClient`, `OrgPageController`); `AppsScreen` opens it and closes it when
-    its workspace leaves `Stadeum.live`.
+    its box is unlinked.
   - `engine/PhonePage.kt` (`PhonePage`, `PublicPage`), `StrutWallet.kt`, `WalletHost.kt` (`WalletScope`, `WalletCaller`, `WalletPush`) — one page host
     (`docs/phases/30-one-page-host.md`): `ui/apps/OrgPageHost.kt` (`OrgPageScreen`) shows an org's page and a stranger's public page alike,
     `ui/apps/OrgWalletBridge.kt` is the app wallet's bridge on both, `ui/page/PhoneWalletSheets.kt` its sheet slot and notice; `Engine.walletHost`.
   - `engine/PageLog.kt` + `pageLog` in `ui/apps/OrgPageHost.kt`, `engine/PageMedia.kt` (a page's camera/microphone for its own origin) — the page host's logcat lines (tag `PeelPage`, release builds too; an address's origin only, never a path, query, header or token) and the blank-page fixes (`docs/phases/42-page-host-logs.md`).
-  - `engine/AgentArtifact.kt` (`AgentHandle`, `AgentArtifact`, `AgentMessages`), `Openings.kt` (`Opening`, `LinkTap`, `AppLinkHandler`) — the ways things open in the page host
-    (`docs/phases/31-open-paths.md`): a Hive link tapped in any message (`ui/apps/PageOpening.kt` `LocalLinkOpener`, provided at `MainTabs`, which also holds the one org page), the agent's
+  - `engine/AgentArtifact.kt` (`AgentHandle`, `AgentArtifact`, `AgentMessages`), `Openings.kt` (`AppLinkHandler`) — the ways things open in the page host
+    (`docs/phases/31-open-paths.md`): `peel://open` and tribe links (`ui/apps/PageOpening.kt` `LocalLinkOpener`, provided at `MainTabs`, which also holds the one org page), the agent's
     DM and a tribe's deliverable lines (`ui/apps/AgentArtifactLines.kt`), Talk cards.
   - `BoxTarget` and `AgentArtifact.boxEntry` (in `engine/AgentArtifact.kt`), `BoxesModel.page(target, title)`, `OrgPageRequest.alone` — a box's Jamie's deliverables in a tribe
     (`docs/phases/58-box-tribe-cards.md`, strut's tribe-cards-from-a-box.md item 4): `metadata.strut.box` read where there is no `workspace`, opened only on the box linked at exactly that address.
   - `BoxCallStatus.talk`, `BoxCallsClient.talk`, `BoxCalls.talkHomes`/`talk` (in `engine/BoxCalls.kt`), `TalkHome.of(BoxLink)`/`isBox`/`caption`, `TalkArtifacts.batch(text, home)`, `TalkStore.startBox`/`start`,
-    `TalkOpener.workspacesChanged(live, shows)` — Talk to Jamie on a linked box (`docs/phases/60-box-talk.md`, peel's box-talk.md item 2): a Talk row in Apps per box whose `GET /voice/calls`
-    answers 200, started as the box's member (`BoxesModel.asMember`), its cards on that box alone; a box's `TalkHome` keeps no token and is never in `Stadeum.live`.
+    `TalkOpener.boxesChanged(shows)` — Talk to Jamie on a linked box (`docs/phases/60-box-talk.md`, peel's box-talk.md item 2): a Talk row in Apps per box whose `GET /voice/calls`
+    answers 200, started as the box's member (`BoxesModel.asMember`), its cards on that box alone; a box's `TalkHome` keeps no token.
   - `BoxLink.peerId`/`BoxLink.peers` (in `engine/BoxLink.kt`), `BoxesModel.peers`/`page(server, handle, title)`, `ArtifactOpening.server`/`Action.Server` (in `ui/apps/AgentArtifactLines.kt`) — a linked
     server's deliverables in the agent's DM (`docs/phases/62-server-agent-artifacts.md`, peel's box-agent-peer.md item 4): a handle's first hop naming a server the Mac puts on its strut (its short
-    name) opens on that server as its member, the hop taken off; a live workspace with the id keeps it; never in a tribe.
+    name) opens on that server as its member, the hop taken off; never in a tribe.
   - `engine/WalletModel.kt` (`WalletConnection`, `WalletMethod`, `WalletRenewal`, `KeysendRecord`, `WalletRecord`, `WalletBudget`) and `Storage` v14 (`wallet_connection`, `keysend`, `invoice.connection/app/preimage`,
     `Storage.Commit.walletBudget`, `walletRecords`, `keepPreimage`) — the app wallet's storage and budget ledger (`docs/phases/32-wallet-storage.md`).
   - `engine/WalletProtocol.kt` (`checkParams`, `resultProblems`, `notificationProblems`, `connectionRequestProblems`, `WalletRefusal`), `AppPayments.kt` (`AppPayments`, `PaymentRunner`, `AppWallet`, `EngineWallet`) and
@@ -119,19 +119,19 @@ sections for code that isn't written yet.
   - `engine/AppsOpenDecision.kt` (Apps list rules), `ui/page/PublicPageRouter.kt` (iOS `PhoneRouter`'s `orgPage`/`publicPage`/`waitingLink`, held by `MainActivity` and passed to `MainTabs`), `ui/talk/TalkOpener.kt` (+ `LocalTalkOpener`: a Talk card's page/link) — page behaviour (`docs/phases/39-page-behaviour.md`).
   - `engine/ControlEnvelope.kt`, `AgentChat.kt` (`ControlEnvelope`, `ControlMessage`, `ControlMessages`, `AgentToolLine`, `AgentJob`, `AgentExtras`, `AgentRequest`, `AgentReads`, `AgentToolTitle`, `ControlPlan`) and `Storage` v15 (`message.isControl`) — the agent's control messages
     (`docs/phases/40-control-messages.md`): a quiet line, a request's one row or nothing, tool rows above a reply, never unread or notified; UI `ui/dashboard/ControlRows.kt`. Proposals are Mac-only and not ported.
-  - `InviteLink.appOf` (`engine/Invite.kt`), `OpenedApp` (`engine/PublicApp.kt`), `Storage` v16 `public_app`, `PublicPageRouter(opened)`, `AppsScreen(onOpenPublic)`, `Stadeum.showsApps(openedApps)` (the Chats row),
+  - `InviteLink.appOf` (`engine/Invite.kt`), `OpenedApp` (`engine/PublicApp.kt`), `Storage` v16 `public_app`, `PublicPageRouter(opened)`, `AppsScreen(onOpenPublic)`,
     `VisitorSignature.address`/`Engine.signInAddress` — worker onboarding (`docs/phases/41-worker-onboarding.md`): an invite link's `&a=`
     opens a public app, `sign_in` sends the account's Sphinx address with the root key, opened public apps stay in Apps.
   - `engine/ModelSight.kt` (`ModelSight`: which pending pictures the model may see), `AttachmentMetadata.kt` (`vision`, `merged`: `{"peel":{"v":1,"vision":true}}` merged into the time-zone metadata), `AgentAttachments` in `AttachmentRules.kt` (32 MB send limit, 4096 px, the Mac note, `jpegName`),
     `AgentToolTitle`/`AgentRequest.words` for `read_attachment`/`attachments.read` — attachments in the agent's DM (`docs/phases/44-agent-attachments.md`): files are held pending until Send (`ui/dashboard/PendingAttachments.kt`, `PendingTray`), pictures become JPEGs; threads still send on pick.
-  - `engine/BoxLink.kt` (`PeelLink`, `BoxChallenge`, `BoxLinkOffer`, `BoxLink`, `BoxClient`/`BoxHttp`), `engine/Boxes.kt` (`BoxesModel`, `Boxes.model`, `BoxWords`), `account/BoxStore.kt` (`KeystoreBoxStore`), `Engine.signBoxLink` — Peel linked to a strut box
-    (`docs/phases/45-box-link.md`, port of peel#574): `peel://strut/link`, the box list beside Hive's pairing (never in it), renewal, You › Stadeum servers; a box's page is the one page host's.
+  - `engine/BoxLink.kt` (`PeelLink`, `BoxChallenge`, `BoxLinkOffer`, `BoxLink`, `BoxClient`/`BoxHttp`), `engine/Boxes.kt` (`BoxesModel`, `Boxes.model`, `BoxWords`), `account/BoxStore.kt` (`KeystoreBoxStore`), `account/HiveStore.kt` (`LegacyHiveCleanup`), `Engine.signBoxLink` — Peel linked to a strut box
+    (`docs/phases/45-box-link.md`, port of peel#574): `peel://strut/link`, renewal, You › Stadeum servers (always shown with linking instructions when empty); a box's page is the one page host's. Legacy `hive.<account>.v1` credentials are silently deleted on launch and account wipe.
   - `engine/BoxPlaces.kt` (`BoxPlaces`, `PlacesClient`), `engine/BoxJamies.kt` (`TribeJamie`, `BoxJamies`, `Boxes.jamies`), `BoxesModel.asMember`,
     `Engine.approveWaitingMember`/`incoming`, `ui/details/TribeJamieSection.kt` — Jamie in a tribe from a box (`docs/phases/54-jamie-from-a-box.md`,
     strut's jamie-in-tribes item 7): the owner's Jamie row picks a linked box (`/people/places`), Jamie's join approved by the box's key.
   - `WorkspaceApp.box`/`isOwn`/`boxListing`/`boxKey` (`engine/WorkspaceApps.kt`), `BoxClient.apps`, `BoxesModel.readApps`/`apps`/`unreadApps`/`page(app)`,
     `AppsListing.apps`/`several`, `AppsOpenDecision.tap`, `ui/apps/AppOpening.kt` (`rememberAppOpener`) — a linked box's apps in Apps (`docs/phases/59-box-apps.md`):
-    read as the member, every app but `strut/views`, keyed `box:<url>#<name>`, pinned under Chats' Apps row with no kept record, opened alone on the box; never in `Stadeum`.
+    read as the member, every app but `strut/views`, keyed `box:<url>#<name>`, opened alone on the box.
   - `engine/Proposal.kt` (`ProposalRecord`, `ProposalCard`, `BoxProposalPost`, `TribePost`, `KeptProposal`, `ProposalStore`), `engine/BoxProposals.kt`
     (`BoxProposalsClient`, `ProposalCardView`, `ProposalWords`, `BoxProposals`, `Boxes.proposals`), `Storage` v20 `proposal`, `ui/dashboard/ProposalCards.kt`,
     `TextLine.block` — a linked box's Jamie's proposal cards in a tribe (`docs/phases/61-box-proposal-cards.md`, peel's box-proposals.md item 4): a post's

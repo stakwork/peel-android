@@ -286,7 +286,7 @@ class BoxCallsTest {
             .put("identity", "me-1").put("agent", "agent-1")
         assertEquals("alpha can't make an encrypted call yet: its voice service needs an update.", refused(200, clear.toString()).message)
         // A media server off this device in the clear, or a token for another room.
-        assertTrue(refused(200, clear.put("encrypted", true).put("url", "ws://livekit.example.com").toString()) is HiveException)
+        assertTrue(refused(200, clear.put("encrypted", true).put("url", "ws://livekit.example.com").toString()) is TalkException)
         assertEquals(
             "alpha's call token is not for the room it named.",
             refused(200, clear.put("url", "wss://livekit.sphinx.chat").put("token", VoiceStrut.jwt("talk-2", "me-1")).toString()).message,

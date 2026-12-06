@@ -267,9 +267,9 @@ class BoxesModel(
 
     // A server's Jamie from the agent (peel's docs/box-agent-peer.md, D5)
 
-    /// The linked servers the Mac puts on its strut as peers beside [workspaces] ([BoxLink.peers]): the ones the agent hands a
+    /// The linked servers the Mac puts on its strut as peers ([BoxLink.peers]): the ones the agent hands a
     /// turn to, and whose deliverables in the agent's DM open on them ([page] of a handle).
-    fun peers(workspaces: List<HivePeer>): List<BoxLink> = BoxLink.peers(links, workspaces, allowsLoopback)
+    fun peers(): List<BoxLink> = BoxLink.peers(links, allowsLoopback)
 
     /// A deliverable from [server]'s Jamie in the agent's DM, its handle naming the server by its id on the Mac's strut
     /// (`/peers/peel/…`, `@peel/<app>`; iOS `Boxes.page(on:showing:title:)`): alone on the server's own strut UI as its member,

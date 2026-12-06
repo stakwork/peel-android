@@ -214,13 +214,13 @@ data class BoxLink(
             return scheme == "https"
         }
 
-        /// The servers of [links] the Mac puts on its own strut as peers beside [workspaces] (iOS `BoxLink.peers(of:besides:allowsLoopback:)`;
+        /// The servers of [links] the Mac puts on its own strut as peers (iOS `BoxLink.peers(of:allowsLoopback:)`;
         /// peel's docs/box-agent-peer.md), in the order linked: each one Peel sends a token to ([reachable]), whose short name is a
-        /// peer id that no workspace and no server linked before it has (it waits off strut until the other goes), and whose member's
+        /// peer id that no server linked before it has (it waits off strut until the other goes), and whose member's
         /// actor can begin a thread there (one strut id segment). Android puts nothing on a strut: it reads this to know which server
         /// a deliverable from the agent's DM names, the same one the Mac handed the turn to.
-        fun peers(links: List<BoxLink>, workspaces: List<HivePeer>, allowsLoopback: Boolean): List<BoxLink> {
-            val taken = workspaces.mapTo(mutableSetOf()) { it.id }
+        fun peers(links: List<BoxLink>, allowsLoopback: Boolean): List<BoxLink> {
+            val taken = mutableSetOf<String>()
             return links.filter { link ->
                 reachable(link.url, allowsLoopback) && AgentHandle.isPeerId(link.peerId) &&
                     AgentHandle.isId(link.actor) && '/' !in link.actor && taken.add(link.peerId)

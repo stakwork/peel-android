@@ -22,36 +22,25 @@ import org.robolectric.RobolectricTestRunner
 class AppsRowsUiTest {
     @get:Rule val rule = createComposeRule()
 
-    private val app = WorkspaceApp("acme", "board", "Board", about = "Plan the week", icon = "shield-check", version = "v3")
+    private val app = WorkspaceApp(null, "board", "Board", about = "Plan the week", icon = "shield-check", version = "v3", box = "https://peel.stakwork.ai")
 
     @Test fun `an app row shows title, about and where it comes from`() {
-        rule.setContent { PeelTheme { AppRow(app, showsSource = true, onOpen = {}, onShare = {}) } }
+        rule.setContent { PeelTheme { AppRow(app, showsSource = true, onOpen = {}) } }
         rule.onNodeWithText("Board").assertExists()
         rule.onNodeWithText("Plan the week").assertExists()
-        rule.onNodeWithText("@acme · v3").assertExists()
+        rule.onNodeWithText("peel · v3").assertExists()
     }
 
-    @Test fun `with one workspace the source is not repeated`() {
-        rule.setContent { PeelTheme { AppRow(app, showsSource = false, onOpen = {}, onShare = {}) } }
+    @Test fun `with one server the source is not repeated`() {
+        rule.setContent { PeelTheme { AppRow(app, showsSource = false, onOpen = {}) } }
         rule.onNodeWithText("v3").assertExists()
     }
 
-    @Test fun `a tap opens and a long press offers the share link`() {
+    @Test fun `a tap opens the app`() {
         var opened = 0
-        val shared = mutableListOf<String>()
-        rule.setContent { PeelTheme { AppRow(app, true, onOpen = { opened++ }, onShare = { shared += it }) } }
+        rule.setContent { PeelTheme { AppRow(app, true, onOpen = { opened++ }) } }
         rule.onNodeWithText("Board").performClick()
         assertEquals(1, opened)
-        rule.onNodeWithText("Board").performTouchInput { longClick() }
-        rule.onNodeWithText("Share link").performClick()
-        assertEquals(listOf(app.shareLink()!!), shared)
-        assertEquals(1, opened)
-    }
-
-    @Test fun `an app with no peer has no share menu`() {
-        rule.setContent { PeelTheme { AppRow(WorkspaceApp(null, "mine", "Mine"), false, onOpen = {}, onShare = {}) } }
-        rule.onNodeWithText("Mine").performTouchInput { longClick() }
-        rule.onNodeWithText("Share link").assertDoesNotExist()
     }
 
     @Test fun `icons draw as the real lucide icon, an old name as its new one, an unknown or no name as the grid`() {
@@ -71,7 +60,7 @@ class AppsRowsUiTest {
             PeelTheme {
                 androidx.compose.foundation.layout.Column {
                     listOf("shield-check", "bar-chart-3", "no-such-icon", null).forEach { icon ->
-                        AppRow(WorkspaceApp("acme", "a-$icon", "App $icon", icon = icon), false, {}, {})
+                        AppRow(WorkspaceApp(null, "a-$icon", "App $icon", icon = icon, box = "https://peel.stakwork.ai"), false, {})
                     }
                 }
             }

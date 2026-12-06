@@ -4,7 +4,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.sphinx.peel.engine.OpenedApp
 import com.sphinx.peel.engine.PublicAppLink
 import com.sphinx.peel.engine.SignInKey
-import com.sphinx.peel.engine.Stadeum
 import com.sphinx.peel.engine.WalletConnection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -83,15 +82,13 @@ class StoragePublicAppTest {
         assertEquals("shop.example.com", OpenedApp(shop, 1, " ").title)
     }
 
-    /// A worker (no Hive workspace, no development home) sees the Chats screen's Apps row only once a public app is kept here,
-    /// and not after the last one is removed: the gate ChatsScreen reads (`Stadeum.showsApps(openedApps)`).
-    @Test fun `a kept public app shows Apps to someone with no workspace`() {
+    /// A worker's opened public apps list tracks remembered and forgotten public apps.
+    @Test fun `a kept public app is tracked in openedApps`() {
         val storage = newStorage()
-        fun showsApps() = Stadeum.showsApps(emptyList(), null, openedApps = storage.openedApps().isNotEmpty())
-        assertFalse(showsApps())
+        assertFalse(storage.openedApps().isNotEmpty())
         storage.rememberPublicApp(worker, at = 10)
-        assertTrue(showsApps())
+        assertTrue(storage.openedApps().isNotEmpty())
         storage.forgetPublicApp(worker)
-        assertFalse(showsApps())
+        assertFalse(storage.openedApps().isNotEmpty())
     }
 }

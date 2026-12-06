@@ -118,12 +118,6 @@ class CallLinkTest {
     }
 
     @Test
-    fun `Hive's call links still refuse a fragment`() {
-        assertNull(CallLink.hive("https://$server/rooms/swarm1.sphinx.chat-.1700000000#$key", server))
-        assertNotNull(CallLink.hive("https://$server/rooms/swarm1.sphinx.chat-.1700000000", server))
-    }
-
-    @Test
     fun `a path that is not rooms is refused`() {
         assertNull(CallLink.parse("https://$server/other/sphinx.call.abc", server))
     }
@@ -198,22 +192,9 @@ class CallLinkTest {
     }
 
     @Test
-    fun `a hive call link is the account's call server and a hive room`() {
-        val link = CallLink.hive("https://$server/rooms/acme.sphinx.chat-.1730000000", server)
-        assertNotNull(link)
-        assertEquals("acme.sphinx.chat-.1730000000", link!!.room)
-        assertTrue(CallLink.isRoom(link.room))
-        // Also without /rooms/ in Hive's base URL.
-        assertNotNull(CallLink.hive("https://$server/acme.sphinx.chat-.1730000000", server))
-    }
-
-    @Test
-    fun `a hive call link on another host or with a odd room is refused`() {
-        assertNull(CallLink.hive("https://evil.example/rooms/acme.sphinx.chat-.1730000000", server))
-        assertNull(CallLink.hive("https://$server/rooms/anything", server))
-        assertNull(CallLink.hive("https://$server/rooms/acme.sphinx.chat-.1730000000?x=1", server))
-        assertNull(CallLink.hive("https://user@$server/rooms/acme.sphinx.chat-.1730000000", server))
-        // A message's link is still only a Peel room.
+    fun `legacy hive room links and query params are refused`() {
         assertNull(CallLink.parse("https://$server/rooms/acme.sphinx.chat-.1730000000", server))
+        assertNull(CallLink.parse("https://$server/rooms/sphinx.call.abc?callKey=abc", server))
+        assertNull(CallLink.parse("https://$server/rooms/sphinx.call.abc?hiveToken=abc", server))
     }
 }
