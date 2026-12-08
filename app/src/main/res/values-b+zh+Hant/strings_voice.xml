@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_setting">語音模式</string>
+    <string name="voice_setting_note">以麥克風與空白畫布開啟 Peel。點擊右上角的格狀圖示可關閉語音模式。</string>
+    <string name="voice_mic_start">與 Peel 對話</string>
+    <string name="voice_mic_stop">停止收音</string>
+    <string name="voice_listening">正在聆聽…</string>
+    <string name="voice_tap_to_talk">點擊說話</string>
+    <string name="voice_sending">正在傳送…</string>
+    <string name="voice_thinking">正在思考…</string>
+    <string name="voice_speaking">正在朗讀…</string>
+    <string name="voice_mute">靜音</string>
+    <string name="voice_unmute">取消靜音</string>
+    <string name="voice_muted">已靜音 — 點擊「取消靜音」繼續</string>
+    <string name="voice_type_hint">輸入訊息…</string>
+    <string name="voice_send">傳送</string>
+    <string name="voice_turn_off">關閉語音模式</string>
+    <string name="voice_sent">已傳送給 Peel</string>
+    <string name="voice_no_agent">此帳號尚未設定 Peel 代理。請開啟標準檢視進行設定。</string>
+    <string name="voice_permission_refused">麥克風權限已被拒絕。你可以改為輸入文字訊息。</string>
+    <string name="voice_unavailable">此裝置不支援語音辨識。你可以改為輸入文字訊息。</string>
+    <string name="voice_heard_nothing">沒有聽清楚。請點擊麥克風重試，或輸入文字訊息。</string>
+    <string name="voice_echo_ignored">這聽起來像是 Peel 自己的聲音。請等安靜後再試。</string>
+    <string name="voice_auto_send">停頓後自動傳送</string>
+    <string name="voice_auto_send_seconds">%1$d 秒</string>
+    <string name="voice_auto_send_note">說 \"peel send\" 即可傳送。靜音後自動傳送可能會打斷你的發言，因此預設關閉。</string>
+    <string name="voice_recognition_failed">語音辨識失敗。請重試，或輸入文字訊息。</string>
+    <string name="voice_send_failed">無法傳送：%1$s</string>
+    <string name="voice_interaction_label">互動模式</string>
+    <string name="voice_interaction_speech_in_speech_out">語音輸入，語音輸出</string>
+    <string name="voice_interaction_text_in_text_out">文字輸入，文字輸出</string>
+    <string name="voice_interaction_speech_in_text_out">語音輸入，文字輸出</string>
+    <string name="voice_interaction_text_in_speech_out">文字輸入，語音輸出</string>
+    <string name="voice_subtitles">顯示字幕</string>
+    <string name="voice_subtitles_note">朗讀回覆的同時以文字顯示內容。</string>
+    <string name="voice_reply_waiting">正在等待回覆…</string>
+    <string name="voice_reply_label">Peel 的回覆</string>
+</resources>

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_could_not_mark_read">Konnte nicht als gelesen markiert werden.</string>
+    <string name="dash_could_not_mark_unread">Konnte nicht als ungelesen markiert werden.</string>
+    <string name="dash_could_not_change_notifications">Benachrichtigungen konnten nicht geändert werden.</string>
+    <string name="dash_unmute">Stummschaltung aufheben</string>
+    <string name="dash_mute">Stummschalten</string>
+    <string name="dash_notify_about">Benachrichtige mich über</string>
+    <string name="dash_selected">Ausgewählt</string>
+    <string name="dash_search_this_chat">Diesen Chat durchsuchen</string>
+    <string name="dash_close_search">Suche schließen</string>
+    <string name="dash_newer_match">Neuerer Treffer</string>
+    <string name="dash_older_match">Älterer Treffer</string>
+    <string name="dash_search_results">Suchergebnisse</string>
+    <string name="dash_done">Fertig</string>
+    <string name="dash_in_thread">In einem Thread</string>
+    <string name="dash_request_done">%1$s, fertig</string>
+    <string name="dash_tool_failed">fehlgeschlagen</string>
+    <string name="dash_attach_unreadable">Diese Datei konnte nicht gelesen werden.</string>
+    <string name="dash_attach_not_image">Das sieht nicht nach einem Bild aus.</string>
+    <string name="dash_attach_send_failed">%1$s konnte nicht gesendet werden.</string>
+    <string name="dash_attach_remove">%1$s entfernen</string>
+    <string name="dash_cannot_discard">Diese Nachricht kann nicht mehr verworfen werden.</string>
+    <string name="dash_could_not_resend">Konnte nicht erneut gesendet werden.</string>
+    <string name="dash_discard_question">Verwerfen, nie gesendet?</string>
+    <string name="dash_discard">Verwerfen</string>
+    <string name="dash_retry">Erneut versuchen</string>
+    <string name="dash_dismiss">Schließen</string>
+    <string name="dash_back">Zurück</string>
+    <string name="dash_coming_soon">Demnächst</string>
+    <string name="dash_agent_tag">AGENT</string>
+    <string name="dash_video">Video</string>
+    <string name="dash_play">Abspielen</string>
+    <string name="dash_full_screen">Vollbild</string>
+    <string name="dash_close">Schließen</string>
+    <string name="dash_image">Bild</string>
+    <string name="dash_inviter_failed">Die Person, die dich eingeladen hat, konnte nicht hinzugefügt werden: %1$s</string>
+    <string name="dash_inviter_will_retry">Die Person, die dich eingeladen hat, konnte noch nicht hinzugefügt werden. Peel versucht es erneut.</string>
+    <string name="dash_attach_too_many">Du kannst bis zu %1$d Fotos gleichzeitig anhängen.</string>
+    <string name="dash_attach_too_large">%1$s ist zu groß zum Senden.</string>
+    <string name="dash_attach_too_large_agent">%1$s ist zu groß zum Senden. Der Agent nimmt Dateien bis zu 32 MB an.</string>
+    <string name="dash_proposal_not_all_shown">Nicht alles wird angezeigt.</string>
+</resources>

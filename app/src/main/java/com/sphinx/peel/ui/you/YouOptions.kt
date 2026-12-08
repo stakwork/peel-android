@@ -1,5 +1,8 @@
 package com.sphinx.peel.ui.you
 
+import androidx.annotation.StringRes
+import com.sphinx.peel.R
+
 /// Pure helpers behind Profile's pickers, kept free of Compose so they can
 /// be unit-tested on the JVM.
 object YouOptions {
@@ -11,8 +14,8 @@ object YouOptions {
         return text.takeIf { com.sphinx.peel.engine.PaymentRules.contactInfoParts(it) != null }
     }
 
-    /// One entry in a Profile picker: what is stored and what is shown.
-    data class Choice<T>(val value: T, val label: String)
+    /// One entry in a Profile picker: what is stored and the string resource shown.
+    data class Choice<T>(val value: T, @StringRes val labelRes: Int)
 
     /// Whole sats with '.' between thousands, as the iOS app shows them
     /// ("5.179", "1.000").
@@ -26,12 +29,12 @@ object YouOptions {
     /// hours away, or "never".
     const val PIN_TIMEOUT_NEVER = "never"
     val pinTimeouts: List<Choice<String>> = listOf(
-        Choice("0", "Every time Peel opens"),
-        Choice("1", "After 1 hour"),
-        Choice("4", "After 4 hours"),
-        Choice("12", "After 12 hours"),
-        Choice("24", "After a day"),
-        Choice(PIN_TIMEOUT_NEVER, "Never ask for PIN"),
+        Choice("0", R.string.misc_you_pin_opt_every_time),
+        Choice("1", R.string.misc_you_pin_1h),
+        Choice("4", R.string.misc_you_pin_4h),
+        Choice("12", R.string.misc_you_pin_12h),
+        Choice("24", R.string.misc_you_pin_24h),
+        Choice(PIN_TIMEOUT_NEVER, R.string.misc_you_pin_never),
     )
 
     /// Unset reads as a day, the iOS default.
@@ -41,10 +44,10 @@ object YouOptions {
     /// "Confirm payments" (PeelCore's `paymentConfirmationMsat`).
     const val PAYMENT_CONFIRMATION_DEFAULT_MSAT = 100_000L
     val paymentConfirmations: List<Choice<Long>> = listOf(
-        Choice(0L, "Always"),
-        Choice(100_000L, "Over 100 sats"),
-        Choice(1_000_000L, "Over 1.000 sats"),
-        Choice(10_000_000L, "Over 10.000 sats"),
+        Choice(0L, R.string.misc_always),
+        Choice(100_000L, R.string.misc_you_over_100),
+        Choice(1_000_000L, R.string.misc_you_over_1000),
+        Choice(10_000_000L, R.string.misc_you_over_10000),
     )
 
     /// Unset (or an unknown value) reads as the iOS default, over 100 sats.

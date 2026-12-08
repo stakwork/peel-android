@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sphinx.peel.R
 import com.sphinx.peel.engine.BoxProposalPost
 import com.sphinx.peel.engine.BoxProposals
 import com.sphinx.peel.engine.Boxes
@@ -126,7 +128,7 @@ fun ProposalCardBox(view: ProposalCardView, onOpen: () -> Unit, onDecide: (accep
                     for (field in card.fields) ProposalFact(field)
                 }
             }
-            if (!card.full) Text("Not everything is shown.", style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText)
+            if (!card.full) Text(stringResource(R.string.dash_proposal_not_all_shown), style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText)
             view.kept.record.rationale?.let {
                 Text(
                     "The assistant's reason: $it", style = MaterialTheme.typography.bodySmall,

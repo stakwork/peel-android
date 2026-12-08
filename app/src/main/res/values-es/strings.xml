@@ -4,6 +4,7 @@
 
     <!-- Common -->
     <string name="common_cancel">Cancelar</string>
+    <string name="common_ok">Aceptar</string>
     <string name="common_paste">Pegar</string>
     <string name="common_continue">Continuar</string>
     <string name="common_back">Atrás</string>

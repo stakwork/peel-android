@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wallet_sign_in">登入</string>
+    <string name="wallet_it_may">它有權</string>
+    <string name="wallet_hear_payments">接收自身付款入帳的通知</string>
+    <string name="wallet_spending_limit">支出限額</string>
+    <string name="wallet_none">無</string>
+    <string name="wallet_over_limit">超出限額</string>
+    <string name="wallet_inside_limit">在限額內，應用程式無需詢問即可自動付款。可在「我 › 已連結的應用程式」中修改或撤銷。</string>
+    <string name="wallet_decline">拒絕</string>
+    <string name="wallet_to_named">收款方：%1$s · %2$s</string>
+    <string name="wallet_to_unknown">收款方：%1$s，非聯絡人</string>
+    <string name="wallet_message">訊息：%1$s</string>
+    <string name="wallet_memo">備註：%1$s</string>
+    <string name="wallet_fee_async">另加手續費，外加 1 sat 送達費</string>
+    <string name="wallet_fee">另加手續費</string>
+    <string name="wallet_limit_spent">已使用 %2$s 限額中的 %1$s</string>
+    <string name="wallet_app_says">應用程式提示：「%1$s」</string>
+    <string name="wallet_cancel">取消</string>
+    <string name="wallet_pay">付款</string>
+    <string name="wallet_pay_amount">付款 %1$s</string>
+    <string name="wallet_runs">執行 %1$s</string>
+    <string name="wallet_buys">購買 %1$s</string>
+    <string name="wallet_server_says">伺服器提示：「%1$s」</string>
+</resources>
