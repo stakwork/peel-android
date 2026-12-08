@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sphinx.peel.engine.Boxes
 import com.sphinx.peel.engine.Engine
 import com.sphinx.peel.engine.TextLine
 import com.sphinx.peel.engine.TribeMember
@@ -54,9 +55,9 @@ fun TribeMembersScreen(engine: Engine, chat: String, tribeName: String, isOwner:
     var reload by remember(chat) { mutableStateOf(0) }
     var busy by remember(chat) { mutableStateOf(false) }
     var kicking by remember(chat) { mutableStateOf<TribeMember?>(null) }
-    // Removed here: a removal reaches the tribe a moment after it is sent, and each one costs the tribe's price and lowers its
-    // count, so one is not offered again while the list may still name it.
-    var removedHere by remember(chat) { mutableStateOf(emptySet<String>()) }
+    // Removed here, or in the tribe's Jamie row: a removal reaches the tribe a moment after it is sent, and each one costs the
+    // tribe's price and lowers its count, so one is not offered again for a minute while the list may still name it.
+    val removedHere = Boxes.jamies
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
     val readFailedText = stringResource(R.string.ppl_members_read_failed)
@@ -97,7 +98,7 @@ fun TribeMembersScreen(engine: Engine, chat: String, tribeName: String, isOwner:
             if (problem == null) CircularProgressIndicator(Modifier.padding(top = 24.dp))
         } else {
             val pending = shown.filter { it.pending }
-            val joined = shown.filter { !it.pending && it.pubkey !in removedHere }
+            val joined = shown.filter { !it.pending && !removedHere.isLeaving(chat, it.pubkey) }
             if (pending.isNotEmpty()) {
                 Text(stringResource(R.string.ppl_waiting_to_join), style = MaterialTheme.typography.labelLarge, color = Theme.colors.secondaryText, modifier = Modifier.padding(vertical = 8.dp))
                 for (member in pending) {
@@ -136,7 +137,7 @@ fun TribeMembersScreen(engine: Engine, chat: String, tribeName: String, isOwner:
                     kicking = null
                     act(removedText) {
                         engine.kickMember(chat, member.pubkey)
-                        removedHere = removedHere + member.pubkey
+                        removedHere.removed(chat, member.pubkey)
                     }
                 }) {
                     Text(stringResource(R.string.ppl_remove), color = Theme.colors.destructive)

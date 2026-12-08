@@ -109,6 +109,11 @@ class OtherJamiesTest {
         strut.jamie = null
         jamies.read()
         assertEquals(emptyList<TribeMember>(), others(jamies, everyone))
+        // Nor without the tribe: its Jamie may still be in it (a leave not landed, someone else's place on that box).
+        val keyless = PlacesStrut(a, jamie = null)
+        val quiet = boxJamies(a to keyless, nowMs = { clock })
+        quiet.read()
+        assertEquals(emptyList<TribeMember>(), others(quiet, everyone))
 
         // A box that answers 404 (a strut from before places, or a proxy) or fails says nothing about where its Jamie is.
         for (status in listOf(404, 500)) {
@@ -168,6 +173,18 @@ class OtherJamiesTest {
 
         clock += BoxJamies.LEAVING_MS
         jamies.readMembers(tribe.key, owner)
+        assertEquals(listOf(LEFT, HIVE), jamies.others(tribe.key, OWNER).map { it.pubkey })
+    }
+
+    /// One removed in Members is leaving too: not listed in the row for a minute, so it is not removed twice.
+    @Test fun `one removed in Members is leaving in the row`() = runBlocking {
+        val (_, jamies) = linked()
+        jamies.read()
+        jamies.readMembers(tribe.key, Owner(everyone))
+        jamies.removed(tribe.key, HIVE.uppercase())
+        assertTrue(jamies.isLeaving(tribe.key.uppercase(), HIVE))
+        assertEquals(listOf(LEFT), jamies.others(tribe.key, OWNER).map { it.pubkey })
+        clock += BoxJamies.LEAVING_MS
         assertEquals(listOf(LEFT, HIVE), jamies.others(tribe.key, OWNER).map { it.pubkey })
     }
 

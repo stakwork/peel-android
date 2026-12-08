@@ -75,7 +75,8 @@ never had a stored pick here.
   ("member required"), so Remove in Members failed. It sends `member` (and `pubkey`, as before).
 - **A box's `404` to places** is `BoxPlaces.answered` false, not an answer.
 - **Members' Remove**, which works now: each confirmed member shows the ends of its key under its name (cleaned of hidden and
-  reordering characters), the confirm names it that way, and one removed is not offered again on that screen.
+  reordering characters), the confirm names it that way, and one removed there or in the Jamie row is not offered again for a
+  minute.
 - **A box page that fails to load** says "The server …", as on the Mac, not "The workspace …".
 
 ## Decided

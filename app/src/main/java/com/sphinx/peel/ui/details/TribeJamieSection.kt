@@ -153,18 +153,19 @@ private fun OtherJamies(
         group.forEach { other ->
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 // The name gives way, never the ends of the key, which tell two of one name apart.
-                Text(
-                    TextLine.clean(other.alias ?: "", TribeMembers.MAX_NAME).ifEmpty { "?" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Theme.colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                TribeMembers.keyEnds(other.pubkey)?.let {
-                    Text(" · $it", style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText, maxLines = 1, softWrap = false)
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        TextLine.clean(other.alias ?: "", TribeMembers.MAX_NAME).ifEmpty { "?" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Theme.colors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    TribeMembers.keyEnds(other.pubkey)?.let {
+                        Text(" · $it", style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText, maxLines = 1, softWrap = false)
+                    }
                 }
-                Spacer(Modifier.weight(1f))
                 if (working) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 } else {

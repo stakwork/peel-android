@@ -72,13 +72,14 @@ object TribeJamie {
     /// that is not one.
     ///
     /// None unless Peel knows where every Jamie of the person's is: the list read ([members] not null), and every linked box's
-    /// last read answered by the box itself (none unread, failed or `404`, [BoxPlaces.answered]), each box that has the tribe
-    /// saying its Jamie's key. Otherwise one of the person's own may be the one listed.
+    /// last read answered by the box itself (none unread, failed or `404`, [BoxPlaces.answered]), each saying its Jamie's key (a
+    /// box whose Sphinx host is not ready says none, and its Jamie may be in the tribe). Otherwise a linked box's own may be the one
+    /// listed.
     fun otherJamies(boxes: List<JamieBox>, tribe: String, members: List<TribeMember>?, owner: String?): List<TribeMember> {
         if (members == null || boxes.any { it.places?.answered != true }) return emptyList()
         val read = boxes.mapNotNull { it.places }
-        val inTribe = read.filter { it.place(tribe) != null }.map { it.jamie ?: return emptyList() }.toSet()
-        val linked = read.mapNotNull { it.jamie }.toSet()
+        val linked = read.map { it.jamie ?: return emptyList() }.toSet()
+        val inTribe = read.filter { it.place(tribe) != null }.mapNotNull { it.jamie }.toSet()
         val names = members.filter { it.pubkey.lowercase() in inTribe }.mapNotNull { it.alias?.let(::plainAlias) }.toSet()
         return members.filter { member ->
             val key = member.pubkey.lowercase()
@@ -167,9 +168,10 @@ class BoxJamies(
 
     /// Each tribe's members as its server last listed them to its owner ([readMembers]), by tribe (lower case).
     private var listed: Map<String, List<TribeMember>> by mutableStateOf(emptyMap())
-    /// The other Jamies the owner removed here, as "<tribe> <key>" (lower case), and since when. The removal reaches the tribe a
-    /// moment later, so for [LEAVING_MS] one is neither listed nor removed again (iOS `JamieApprovals.leaving`): the tribes server
-    /// counts a removal whether or not the member is there. (A linked box's Jamie, which a pick takes out, is never listed at all.)
+    /// The members the owner removed here, in the Jamie row or in Members ([removed]), as "<tribe> <key>" (lower case), and since
+    /// when. The removal reaches the tribe a moment later, so for [LEAVING_MS] one is neither listed nor offered for removal again
+    /// (iOS `JamieApprovals.leaving`): the tribes server counts a removal whether or not the member is there, and each costs the
+    /// tribe's price. (A linked box's Jamie, which a pick takes out, is never listed at all.)
     private var leaving: Map<String, Long> by mutableStateOf(emptyMap())
     /// The tribes another Jamie is being removed from.
     var removing: Set<String> by mutableStateOf(emptySet()); private set
@@ -321,11 +323,17 @@ class BoxJamies(
     /// Never removed unasked: the row lists each, for the owner to remove ([remove]).
     fun others(tribe: String, owner: String): List<TribeMember> {
         if (!boxes.readsLinks) return emptyList()
-        val now = nowMs()
-        return TribeJamie.otherJamies(boxes(), tribe, listed[tribe.lowercase()], owner).filter { member ->
-            leaving[leavingKey(tribe, member.pubkey)]?.let { now - it < LEAVING_MS } != true
-        }
+        return TribeJamie.otherJamies(boxes(), tribe, listed[tribe.lowercase()], owner).filter { !isLeaving(tribe, it.pubkey) }
     }
+
+    /// [member] (a key) removed from [tribe] here just now, by Members: leaving, as one the row removed is.
+    fun removed(tribe: String, member: String) {
+        leaving = leaving + (leavingKey(tribe, member) to nowMs())
+    }
+
+    /// Whether [member] (a key) was removed from [tribe] here within [LEAVING_MS].
+    fun isLeaving(tribe: String, member: String): Boolean =
+        leaving[leavingKey(tribe, member)]?.let { nowMs() - it < LEAVING_MS } == true
 
     /// [removeOther], run here: leaving the details meanwhile does not stop it halfway.
     fun remove(member: TribeMember, tribe: String, owner: TribeOwner): Job = scope.launch { removeOther(member, tribe, owner) }

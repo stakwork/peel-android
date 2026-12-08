@@ -83,9 +83,10 @@ another Jamie is a confirmed member, never the owner, never one waiting to join 
 (`TribeMember.seesSenders`, the server's `sees_senders`): Peel on the Mac and the iPhone marks the Jamies it puts in, so a marked one
 that is no linked box's is usually one never taken out. Neither proves it: a person may choose the name, and any owner's tool can set
 the mark. Nothing is said unless Peel knows where every Jamie of the person's is: its own links read (`BoxesModel.readsLinks`), the
-list read, every linked box read and answered by the box itself (none unread, failed or `404`: `BoxPlaces.answered`), and each box
-that has the tribe saying its Jamie's key. One the owner removed here within a minute is leaving, not another
-(`BoxJamies.LEAVING_MS`, marked before the removal is sent).
+list read, every linked box read and answered by the box itself (none unread, failed or `404`: `BoxPlaces.answered`), and each
+saying its Jamie's key (a box whose Sphinx host is not ready says none, and its Jamie may be in the tribe). One the owner removed
+here within a minute, in the row or in Members, is leaving, not another (`BoxJamies.LEAVING_MS`, `removed`, `isLeaving`; marked
+before the row's removal is sent).
 
 **Unlike the Mac: never a linked box's Jamie**, in the tribe or not (review, 2026-12-07). The Mac lists a linked box's Jamie whose box
 does not have the tribe as a place; but that Jamie is the person's own (its leave not landed yet), or answers there for another
@@ -113,10 +114,13 @@ it is not linked to; the removal reaches the Jamie, whose service lets go of the
 `sayOtherJamies`): only the row says it. Peel does not ask the Jamie that stays to post, so its name on the list stays `Jamie_2` until
 someone asks it something. A linked box is believed about its Jamie's key, as on the Mac: a box that lies can hide a stray Jamie or
 have a member listed by a name it shares; the owner still removes by name and key, with a confirm. A Jamie listed as leaving shows
-again only once the row is drawn again after its minute.
+again only once the row is drawn again after its minute. A linked box that has no Sphinx host at all keeps the row quiet (its
+Jamie's key is unknown), so Hive's leftover in such a person's tribe is only in Members. A box forgotten here within a minute of
+a pick that took its Jamie out may have that Jamie listed while it leaves.
 
 **Members** (phase 23), now that it lists confirmed members and its Remove reaches the server: each confirmed member shows the ends of
-its key under its cleaned name, the confirm names it as the row does, and one removed there is not offered again on that screen.
+its key under its cleaned name, the confirm names it as the row does, and one removed there or in the row is not offered again
+for a minute (`BoxJamies.removed`/`isLeaving`).
 
 Tests: `OtherJamiesTest` (which members are another Jamie, never a linked box's; nothing said until every box has itself answered,
 before Peel's own links are read, or without the list; the minute; the removal read again, once, and what did not go; the groups and
