@@ -366,8 +366,7 @@ class BoxesModel(
 
     // Renewing
 
-    /// Peel came back to the front: a box due is renewed now, where the hourly look may have slept through its turn (Android's own;
-    /// `StadeumModel.cameToFront` does the same for Stadeum).
+    /// Peel came back to the front: a box due is renewed now, where the hourly look may have slept through its turn (Android's own).
     fun cameToFront() {
         if (store == null || renewingNow || links.none { it.due(now()) }) return
         keepRenewed()
@@ -491,7 +490,7 @@ object BoxWords {
     const val HOW_TO_LINK = "To link Peel to a Stadeum server, choose Link Peel in Connect in its Jamie app."
 }
 
-/// The boxes of the open account: one [BoxesModel] (iOS `AppModel.boxes`), beside [Stadeum], never in it. Its work runs on the
+/// The boxes of the open account: one [BoxesModel] (iOS `AppModel.boxes`). Its work runs on the
 /// main thread, and a box on this device's own address is linked only in a debug build ([NetworkPolicy.plainLoopbackAllowed]).
 object Boxes {
     val model: BoxesModel by lazy {

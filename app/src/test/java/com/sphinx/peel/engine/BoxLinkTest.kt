@@ -169,7 +169,7 @@ class BoxLinkTest {
             // Wrapped: no token in the file.
             assertFalse(String(boxFile.readBytes(), Charsets.ISO_8859_1).contains("strut-person"))
 
-            LegacyHive.Kept(hiveFile, hiveWall, "peel.hive.default".toByteArray()).delete()
+            LegacyHive.Kept(hiveFile, hiveWall).delete()
             assertFalse(hiveFile.exists())
             assertEquals(boxes, BoxLink.read(store))
 

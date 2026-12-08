@@ -174,7 +174,7 @@
     <string name="ppl_jamie_try_again">Try again</string>
     <string name="ppl_jamie_other_answers">Another Jamie is in this tribe too, and each answers.</string>
     <string name="ppl_jamie_other_not_linked">Jamie is in this tribe from a server not linked here.</string>
-    <string name="ppl_jamie_other_shared_name">Two members here share the name %1$s, so one shows as %1$s_2.</string>
+    <string name="ppl_jamie_other_shared_name">Also named %1$s</string>
     <plurals name="ppl_replies">
         <item quantity="one">%1$d reply</item>
         <item quantity="other">%1$d replies</item>

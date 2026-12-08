@@ -125,6 +125,20 @@ object TribeMembers {
         return listed.copy(requestUuid = request?.requestUuid)
     }
 
+    /// The longest name a member's line shows (iOS `TextLine.maxName`).
+    const val MAX_NAME = 64
+
+    /// A member as a removal names it, so the owner sees which one goes (iOS `TribeJamiePicker.line`): its name as the tribe lists
+    /// it, on one line with hidden and reordering characters taken out ([TextLine.clean]), and the ends of its key ([keyEnds]),
+    /// since two may share a name or look alike.
+    fun line(member: TribeMember): String {
+        val name = TextLine.clean(member.alias ?: "", MAX_NAME).ifEmpty { "?" }
+        return keyEnds(member.pubkey)?.let { "$name · $it" } ?: name
+    }
+
+    /// The first six and last four characters of a key, or null for one too short to cut.
+    fun keyEnds(key: String): String? = if (key.length > 12) "${key.take(6)}…${key.takeLast(4)}" else null
+
     /// The body that removes a member (type 16): the member by its key in `member`, the one field the tribes server reads a kick's
     /// member from (stakwork/sphinx `tribes/forward.rs`, `GroupKick`: "member required"; iOS `Engine.kickMember`). Before 2026-12-07
     /// only `pubkey` was sent, which the server refused.

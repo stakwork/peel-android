@@ -78,40 +78,50 @@ second member named Jamie is on its list: one whose leave never reached the trib
 forgotten box's, a box whose Jamie got a new key. Only the owner removing that member clears it.
 
 **The rule** (`TribeJamie.otherJamies`, pure). On the owner's member list (`Engine.listedMembers`: the tribes server's list alone),
-beside the Jamies the person has in the tribe from the boxes linked here, another Jamie is a confirmed member, never the owner and
-never one waiting to join, that is either **named as one of the person's Jamies**, `_2` or not (`plainAlias`), or **marked** to be
-told who is speaking (`TribeMember.seesSenders`, the server's `sees_senders`): Peel on the Mac and the iPhone marks the Jamies it puts
-in, so a marked one that is none of the person's is usually one never taken out. Neither proves it: a person may choose the name, and
-any owner's tool can set the mark. Nothing is said unless Peel knows where every Jamie of the person's is: its own links read
-(`BoxesModel.readsLinks`), the list read, every linked box read and answered by the box itself (none unread, failed or `404`:
-`BoxPlaces.answered`), and each box that has the tribe saying its Jamie's key. One the person took out here within a minute is
-leaving, not another (`BoxJamies.LEAVING_MS`: a pick that unlinks a box marks its Jamie; a Remove marks the member before it is sent).
+another Jamie is a confirmed member, never the owner, never one waiting to join and never a linked box's own Jamie, that is either
+**named as one of the person's Jamies in the tribe**, `_2` or not (`plainAlias`), or **marked** to be told who is speaking
+(`TribeMember.seesSenders`, the server's `sees_senders`): Peel on the Mac and the iPhone marks the Jamies it puts in, so a marked one
+that is no linked box's is usually one never taken out. Neither proves it: a person may choose the name, and any owner's tool can set
+the mark. Nothing is said unless Peel knows where every Jamie of the person's is: its own links read (`BoxesModel.readsLinks`), the
+list read, every linked box read and answered by the box itself (none unread, failed or `404`: `BoxPlaces.answered`), and each box
+that has the tribe saying its Jamie's key. One the owner removed here within a minute is leaving, not another
+(`BoxJamies.LEAVING_MS`, marked before the removal is sent).
 
-**The row** (`TribeJamieSection`, `OtherJamies`): a line of what is so, then each other Jamie by its name as the tribe lists it and
-the ends of its key (`TribeJamie.line`), each with a **Remove** that names it and asks first, with Members' own words ("Remove
-<line>?", "They are taken out of #<tribe>."). The line (`TribeJamie.othersNote`): of a marked one "Another Jamie is in this tribe too,
-and each answers.", or with no Jamie picked "Jamie is in this tribe from a server not linked here."; of ones only sharing the name
-"Two members here share the name Jamie, so one shows as Jamie_2.", which calls no one a Jamie. Listed with no box linked too (Hive's
-Jamie may be the only one).
+**Unlike the Mac: never a linked box's Jamie**, in the tribe or not (review, 2026-12-07). The Mac lists a linked box's Jamie whose box
+does not have the tribe as a place; but that Jamie is the person's own (its leave not landed yet), or answers there for another
+person on the same box, and removing it would make its box drop that person's place. It is in Members if it must go.
+
+**The row** (`TribeJamieSection`, `OtherJamies`): the other Jamies in groups (`TribeJamie.groups`), each under its words, each one
+by its name as the tribe lists it (cleaned: `TextLine.clean` takes out hidden and reordering characters) and the ends of its key,
+which the name gives way to, with a **Remove** that names it (to a screen reader too) and asks first, with Members' own words
+("Remove <name · key ends>?", "They are taken out of #<tribe>."; `TribeMembers.line`). The marked ones first, under "Another Jamie is
+in this tribe too, and each answers.", or with no Jamie picked "Jamie is in this tribe from a server not linked here."; then those
+only sharing a name, under "Also named Jamie", which calls no one a Jamie: a group of its own, so a person is never under a Jamie's
+words. Listed with no box linked too (Hive's Jamie may be the only one).
 
 **The removal** (`BoxJamies.removeOther`): the boxes and the list are read again, and only that member is removed, only while it still
 is another Jamie, and once: the tribes server lowers the member count for a removal whether or not the member is there. It is the
-owner's kick (`Engine.kickMember`, a type-16 message at the tribe's message price), as Members uses. One that could not be sent is
-said in place of the line and is no longer leaving.
+owner's kick (`Engine.kickMember`, a type-16 message at the tribe's message price), as Members uses. One that could not be sent, or a
+list that could not be read again, is said in place of the first group's words; the list read before stays (as the Mac's
+`knownMembers`), so the row does not vanish with it.
 
 **Decided.** Never removed unasked: a removal costs the tribe's price, cannot be taken back, and neither the mark nor the name proves
 a member is a leftover (two independent reviews of the Swift side, 2026-12-07). Removed, not asked to leave: Peel cannot ask a source
 it is not linked to; the removal reaches the Jamie, whose service lets go of the tribe itself.
 
-**Not built.** Android does not mark a Jamie it puts in (no `showSenders` call), so a Jamie added from an Android device is found as
-another only by its name once its own box no longer has the tribe. No notice above the tribe's composer (the Mac's `sayOtherJamies`):
-only the row says it. Peel does not ask the Jamie that stays to post, so its name on the list stays `Jamie_2` until someone asks it
-something.
+**Not built.** Android does not mark a Jamie it puts in (no `showSenders` call). No notice above the tribe's composer (the Mac's
+`sayOtherJamies`): only the row says it. Peel does not ask the Jamie that stays to post, so its name on the list stays `Jamie_2` until
+someone asks it something. A linked box is believed about its Jamie's key, as on the Mac: a box that lies can hide a stray Jamie or
+have a member listed by a name it shares; the owner still removes by name and key, with a confirm. A Jamie listed as leaving shows
+again only once the row is drawn again after its minute.
 
-Tests: `OtherJamiesTest` (which members are another Jamie; nothing said until every box has itself answered, before Peel's own links
-are read, or without the list; the minute; the removal read again, once, and what did not go), `TribeMembersTest` (the server's list,
-the mark, a kick naming `member`), `TribeJamieSectionUiTest` (listed by name and key, removed only on the confirm). Not run against a
-tribes server or on a device.
+**Members** (phase 23), now that it lists confirmed members and its Remove reaches the server: each confirmed member shows the ends of
+its key under its cleaned name, the confirm names it as the row does, and one removed there is not offered again on that screen.
+
+Tests: `OtherJamiesTest` (which members are another Jamie, never a linked box's; nothing said until every box has itself answered,
+before Peel's own links are read, or without the list; the minute; the removal read again, once, and what did not go; the groups and
+the line), `TribeMembersTest` (the server's list, the mark, a kick naming `member`), `TribeJamieSectionUiTest` (listed by name and
+key, removed only on the confirm, a removal that did not go said in the row). Not run against a tribes server or on a device.
 
 ## Deliverables
 

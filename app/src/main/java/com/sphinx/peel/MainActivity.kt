@@ -405,7 +405,8 @@ private fun BiometricHousekeeping(engine: Engine, secretStore: SecretStore) {
 }
 
 /// What an earlier build kept of Hive goes, unsaid, once the account is open (`LegacyHive.forget`: the wallet's grants to Hive's
-/// workspaces, then the pairing, then the apps pinned from them; docs/phases/65-stadeum-only.md). A no-op once it is all gone.
+/// workspaces, then the pairing, then the apps pinned from them; docs/phases/65-stadeum-only.md). Once it is all gone, a file check
+/// and two reads.
 @Composable
 private fun LegacyHiveHousekeeping(engine: Engine) {
     val context = androidx.compose.ui.platform.LocalContext.current

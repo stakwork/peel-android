@@ -72,7 +72,7 @@ class PublicPageHostTest {
         controller.reload()
         assertEquals("https://shop.example.com/cart", shadowOf(web).lastLoadedUrl)
         assertTrue(shadowOf(web).lastAdditionalHttpHeaders.isEmpty())
-        controller.failed("The workspace had a problem answering (HTTP 500).", "https://shop.example.com/broken")
+        controller.failed("The server had a problem answering (HTTP 500).", "https://shop.example.com/broken")
         controller.retry()
         assertEquals("https://shop.example.com/broken", shadowOf(web).lastLoadedUrl)
         assertTrue(shadowOf(web).lastAdditionalHttpHeaders.isEmpty())
@@ -117,7 +117,7 @@ class PublicPageHostTest {
     @Test fun `a failing load shows the failure screen`() {
         client.onPageStarted(web, page.url, null)
         client.onReceivedHttpError(web, Req(page.url), WebResourceResponse("text/html", "utf-8", 404, "Not Found", emptyMap(), null))
-        assertEquals("The workspace has nothing there (HTTP 404).", controller.problem)
+        assertEquals("The server has nothing there (HTTP 404).", controller.problem)
     }
 
     @Test fun `the wallet is offered by default and a missing bridge is no failure`() {

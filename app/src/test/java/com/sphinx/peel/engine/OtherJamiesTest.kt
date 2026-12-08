@@ -74,14 +74,15 @@ class OtherJamiesTest {
     }
 
     /// With no Jamie of the person's in the tribe, no name is Jamie's to share: only a marked member is another Jamie, and the row
-    /// says it is from a server not linked here.
-    @Test fun `with no Jamie picked only a marked one is another`() = runBlocking {
+    /// says it is from a server not linked here. A linked box's own Jamie is never another, in the tribe or not: it is the person's,
+    /// or answers there for someone else on that box (a leave that never landed, another member's place).
+    @Test fun `with no Jamie picked only a marked one is another, never a linked box's`() = runBlocking {
         val strut = PlacesStrut(a)
         val jamies = boxJamies(a to strut, nowMs = { clock })
         jamies.read()
         val listed = others(jamies, everyone)
-        assertEquals(listOf(MINE.uppercase(), HIVE), listed.map { it.pubkey })
-        assertEquals(TribeJamie.OthersNote.NotLinkedHere, TribeJamie.othersNote(listed, TribeJamie.pick(jamies.boxes(), tribe.key)))
+        assertEquals(listOf(HIVE), listed.map { it.pubkey })
+        assertEquals(listOf(TribeJamie.OthersNote.NotLinkedHere), TribeJamie.groups(listed, TribeJamie.pick(jamies.boxes(), tribe.key)).map { it.first })
     }
 
     /// No box linked at all: Hive's Jamie may be the only one in the tribe, and is listed.
@@ -134,23 +135,15 @@ class OtherJamiesTest {
         assertEquals(emptyList<TribeMember>(), closed.others(tribe.key, OWNER))
     }
 
-    /// The Jamie a pick here takes out is leaving, not another, for a minute: its box tells it to go a moment after. Past the
-    /// minute it is listed again; picked back, it is the person's own.
-    @Test fun `the Jamie a pick takes out is leaving for a minute`() = runBlocking {
+    /// The Jamie a pick here takes out is its box's, still linked: never another, while it leaves or after.
+    @Test fun `the Jamie a pick takes out is never another`() = runBlocking {
         val (_, jamies) = linked()
         jamies.read()
         val owner = Owner(listOf(member(MINE, "Jamie", marked = true)))
         jamies.readMembers(tribe.key, owner)
-        assertEquals(emptyList<TribeMember>(), jamies.others(tribe.key, OWNER))
-
         jamies.pick(TribeJamie.NONE, tribe)
         assertNull(jamies.problems[tribe.key])
         assertEquals(emptyList<TribeMember>(), jamies.others(tribe.key, OWNER))
-        clock += BoxJamies.LEAVING_MS
-        assertEquals(listOf(MINE), jamies.others(tribe.key, OWNER).map { it.pubkey })
-
-        clock -= BoxJamies.LEAVING_MS
-        jamies.pick(a.url, tribe)
         clock += BoxJamies.LEAVING_MS
         assertEquals(emptyList<TribeMember>(), jamies.others(tribe.key, OWNER))
     }
@@ -215,26 +208,31 @@ class OtherJamiesTest {
         jamies.removeOther(hive, tribe.key, owner)
         assertEquals(emptyList<String>(), owner.removed)
         assertTrue(jamies.removeProblems[tribe.key.lowercase()]!!.contains("The tribes server did not answer"))
-        // The list that could not be read is forgotten: nothing is said from an old one.
-        assertEquals(emptyList<TribeMember>(), jamies.others(tribe.key, OWNER))
+        // The list read before stays, so the row still lists them, with why the removal did not go.
+        assertEquals(listOf(LEFT, HIVE), jamies.others(tribe.key, OWNER).map { it.pubkey })
     }
 
     // What the row says
 
-    /// Each one by its name as the tribe lists it, on one line, and the ends of its key; above them, of a marked one that another
-    /// Jamie answers too (or, with none picked, that it is from a server not linked here), of ones only sharing the name that two
-    /// members do.
+    /// Each one by its name as the tribe lists it, on one line with hidden and reordering characters out, and the ends of its key;
+    /// the marked ones under what is said of a Jamie, those only sharing a name under that name, never called a Jamie.
     @Test fun `what the row says`() {
-        assertEquals("Jamie_2 · 024e4e…4e4e", TribeJamie.line(member(HIVE, "Jamie_2")))
-        assertEquals("Ja mie · 024e4e…4e4e", TribeJamie.line(member(HIVE, "Ja\nmie")))
-        assertEquals("? · 024e4e…4e4e", TribeJamie.line(member(HIVE, null)))
-        assertEquals("Jamie", TribeJamie.line(member("02ab", "Jamie")))
+        assertEquals("Jamie_2 · 024e4e…4e4e", TribeMembers.line(member(HIVE, "Jamie_2")))
+        assertEquals("Ja mie · 024e4e…4e4e", TribeMembers.line(member(HIVE, "Ja\nmie")))
+        assertEquals("Jamie · 024e4e…4e4e", TribeMembers.line(member(HIVE, "Ja\u200Bmie\u202E")))
+        assertEquals("? · 024e4e…4e4e", TribeMembers.line(member(HIVE, null)))
+        assertEquals("Jamie", TribeMembers.line(member("02ab", "Jamie")))
 
-        val marked = listOf(member(LEFT, "Jamie_2"), member(HIVE, "Jamie", marked = true))
-        assertEquals(TribeJamie.OthersNote.AnotherAnswers, TribeJamie.othersNote(marked, a.url))
-        assertEquals(TribeJamie.OthersNote.NotLinkedHere, TribeJamie.othersNote(marked, TribeJamie.NONE))
-        assertEquals(TribeJamie.OthersNote.SharedName("Jamie"), TribeJamie.othersNote(listOf(member(LEFT, "Jamie_2")), a.url))
-        assertNull(TribeJamie.othersNote(emptyList(), a.url))
+        val left = member(LEFT, "Jamie_2")
+        val hive = member(HIVE, "Jamie", marked = true)
+        val ada = member(BOB, "Ada_2")
+        assertEquals(
+            listOf(TribeJamie.OthersNote.AnotherAnswers to listOf(hive), TribeJamie.OthersNote.SharedName("Jamie") to listOf(left),
+                TribeJamie.OthersNote.SharedName("Ada") to listOf(ada)),
+            TribeJamie.groups(listOf(left, hive, ada), a.url),
+        )
+        assertEquals(TribeJamie.OthersNote.NotLinkedHere, TribeJamie.groups(listOf(hive), TribeJamie.NONE).single().first)
+        assertTrue(TribeJamie.groups(emptyList(), a.url).isEmpty())
         assertEquals("Jamie", TribeJamie.plainAlias("Jamie_2"))
         assertEquals("_2", TribeJamie.plainAlias("_2"))
         assertEquals("Jamie_3", TribeJamie.plainAlias("Jamie_3"))

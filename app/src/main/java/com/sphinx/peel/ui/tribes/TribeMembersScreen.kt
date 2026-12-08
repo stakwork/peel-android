@@ -29,7 +29,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sphinx.peel.engine.Engine
+import com.sphinx.peel.engine.TextLine
 import com.sphinx.peel.engine.TribeMember
+import com.sphinx.peel.engine.TribeMembers
 import com.sphinx.peel.engine.approveMember
 import com.sphinx.peel.engine.kickMember
 import com.sphinx.peel.engine.rejectMember
@@ -52,6 +54,9 @@ fun TribeMembersScreen(engine: Engine, chat: String, tribeName: String, isOwner:
     var reload by remember(chat) { mutableStateOf(0) }
     var busy by remember(chat) { mutableStateOf(false) }
     var kicking by remember(chat) { mutableStateOf<TribeMember?>(null) }
+    // Removed here: a removal reaches the tribe a moment after it is sent, and each one costs the tribe's price and lowers its
+    // count, so one is not offered again while the list may still name it.
+    var removedHere by remember(chat) { mutableStateOf(emptySet<String>()) }
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
     val readFailedText = stringResource(R.string.ppl_members_read_failed)
@@ -92,7 +97,7 @@ fun TribeMembersScreen(engine: Engine, chat: String, tribeName: String, isOwner:
             if (problem == null) CircularProgressIndicator(Modifier.padding(top = 24.dp))
         } else {
             val pending = shown.filter { it.pending }
-            val joined = shown.filter { !it.pending }
+            val joined = shown.filter { !it.pending && it.pubkey !in removedHere }
             if (pending.isNotEmpty()) {
                 Text(stringResource(R.string.ppl_waiting_to_join), style = MaterialTheme.typography.labelLarge, color = Theme.colors.secondaryText, modifier = Modifier.padding(vertical = 8.dp))
                 for (member in pending) {
@@ -123,10 +128,17 @@ fun TribeMembersScreen(engine: Engine, chat: String, tribeName: String, isOwner:
     kicking?.let { member ->
         AlertDialog(
             onDismissRequest = { kicking = null },
-            title = { Text(stringResource(R.string.ppl_remove_member_title, member.alias ?: thisMemberText)) },
+            // Named as the tribe lists it, cleaned, with the ends of its key: two members may look alike.
+            title = { Text(stringResource(R.string.ppl_remove_member_title, TribeMembers.line(member.copy(alias = member.alias ?: thisMemberText)))) },
             text = { Text(stringResource(R.string.ppl_remove_member_body, tribeName)) },
             confirmButton = {
-                TextButton(onClick = { kicking = null; act(removedText) { engine.kickMember(chat, member.pubkey) } }) {
+                TextButton(onClick = {
+                    kicking = null
+                    act(removedText) {
+                        engine.kickMember(chat, member.pubkey)
+                        removedHere = removedHere + member.pubkey
+                    }
+                }) {
                     Text(stringResource(R.string.ppl_remove), color = Theme.colors.destructive)
                 }
             },
@@ -138,12 +150,16 @@ fun TribeMembersScreen(engine: Engine, chat: String, tribeName: String, isOwner:
 @Composable
 private fun MemberRow(member: TribeMember, actions: @Composable () -> Unit) {
     val someone = stringResource(R.string.ppl_someone)
-    val name = member.alias ?: member.pubkey.take(12).ifEmpty { someone }
+    val name = member.alias?.let { TextLine.clean(it, TribeMembers.MAX_NAME) }?.ifEmpty { null } ?: member.pubkey.take(12).ifEmpty { someone }
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(name, member.photoUrl, 40.dp, PersonHue.of(member.pubkey.ifEmpty { name }))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, color = Theme.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // The ends of its key, which tell two members of one name, or of names that look alike, apart.
+            if (!member.pending) TribeMembers.keyEnds(member.pubkey)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText, maxLines = 1)
+            }
         }
         Row(horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { actions() }
     }

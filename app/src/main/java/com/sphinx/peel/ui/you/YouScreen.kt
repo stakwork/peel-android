@@ -131,7 +131,7 @@ private enum class YouRoute { WORDS, CHANGE_PIN, DIAGNOSTICS, CONNECTED_APPS, SI
 /// card (photo, whose tap offers add/change/remove; name, whose tap edits it; balance; the
 /// contact-code button that opens [ContactSheet]), "Back up your account" under it until the
 /// words are checked, then the sections Security (the words, Change PIN, Ask for the PIN,
-/// Biometric unlock), Agent (Peel, Voice), Apps (Stadeum servers, Connected apps, Site
+/// Biometric unlock), Agent (Peel, Voice), Stadeum servers, Apps (Connected apps, Site
 /// location), Payments (Boost amount, Confirm payments), Media (Auto download media, Compress
 /// large videos), Help (Diagnostics, Check for updates, Server), a Debug card and "Forget this
 /// account" in its own card. The words, Change PIN, Diagnostics, Connected apps and Site location

@@ -206,8 +206,8 @@ class BoxAppsTest {
     }
 
     /// A tap on a box's app opens that app alone on its box's own strut UI (`?app=<name>&solo=1`, under its mount), as its member: the
-    /// token checked first and renewed once on a 401, the first request's bearer, never in the address. It never goes through
-    /// `Stadeum.openings`; an app of a box no longer linked opens nothing and asks nothing.
+    /// token checked first and renewed once on a 401, the first request's bearer, never in the address. An app of a box no longer
+    /// linked opens nothing and asks nothing.
     @Test fun `a box's app opens alone on its box as its member`() = runBlocking {
         val box = strut(apps = { bearer -> if (bearer == "strut-person.renewed") BoxResponse(200, listed) else BoxResponse(401, "{}") })
         val model = opened(model(mapOf(other to box)), other)

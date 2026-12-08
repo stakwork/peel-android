@@ -191,10 +191,16 @@ class CallLinkTest {
         assertTrue(CallLink.isRecent(null, now))
     }
 
+    /// Hive's own rooms are no call here; a Peel room's link that still carries Hive's `callKey` or `hiveToken` is one, with
+    /// them dropped (never kept in the link or sent on), as on the Mac and the iPhone.
     @Test
-    fun `legacy hive room links and query params are refused`() {
+    fun `hive rooms are refused and hive's query params dropped`() {
         assertNull(CallLink.parse("https://$server/rooms/acme.sphinx.chat-.1730000000", server))
-        assertNull(CallLink.parse("https://$server/rooms/sphinx.call.abc?callKey=abc", server))
-        assertNull(CallLink.parse("https://$server/rooms/sphinx.call.abc?hiveToken=abc", server))
+        val keyed = CallLink.parse("https://$server/rooms/sphinx.call.abc?callKey=abc&startAudioOnly=true", server)!!
+        assertTrue(keyed.audioOnly)
+        assertFalse(keyed.url.contains("callKey"))
+        val tokened = CallLink.parse("https://$server/rooms/sphinx.call.abc?hiveToken=abc", server)!!
+        assertFalse(tokened.url.contains("hiveToken"))
+        assertNull(CallLink.parse("https://$server/rooms/sphinx.call.abc?other=abc", server))
     }
 }

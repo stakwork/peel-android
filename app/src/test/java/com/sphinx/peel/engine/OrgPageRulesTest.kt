@@ -60,13 +60,13 @@ class OrgPageRulesTest {
 
     /// The words, as iOS has them.
     @Test fun `the failure wording is iOS's`() {
-        assertEquals("The workspace did not let this device open it (HTTP 401).", OrgPageRules.failure(401))
-        assertEquals("The workspace did not let this device open it (HTTP 403).", OrgPageRules.failure(403))
-        assertEquals("The workspace has nothing there (HTTP 404).", OrgPageRules.failure(404))
-        assertEquals("The workspace had a problem answering (HTTP 500).", OrgPageRules.failure(500))
-        assertEquals("The workspace had a problem answering (HTTP 599).", OrgPageRules.failure(599))
-        assertEquals("The workspace answered with HTTP 400.", OrgPageRules.failure(400))
-        assertEquals("The workspace answered with HTTP 499.", OrgPageRules.failure(499))
+        assertEquals("The server did not let this device open it (HTTP 401).", OrgPageRules.failure(401))
+        assertEquals("The server did not let this device open it (HTTP 403).", OrgPageRules.failure(403))
+        assertEquals("The server has nothing there (HTTP 404).", OrgPageRules.failure(404))
+        assertEquals("The server had a problem answering (HTTP 500).", OrgPageRules.failure(500))
+        assertEquals("The server had a problem answering (HTTP 599).", OrgPageRules.failure(599))
+        assertEquals("The server answered with HTTP 400.", OrgPageRules.failure(400))
+        assertEquals("The server answered with HTTP 499.", OrgPageRules.failure(499))
         assertEquals("There was no room to keep it.", OrgPageRules.NO_ROOM)
         assertEquals("The download did not finish.", OrgPageRules.DOWNLOAD_FAILED)
         assertEquals("Couldn't save it", OrgPageRules.NOTICE_TITLE)

@@ -30,25 +30,35 @@ Left as they are, on purpose:
 
 - **A Hive deliverable in a tribe** (`metadata.strut.workspace`): read as before, its line says "@<slug> isn't connected here",
   or opens its https link; a workspace's proposal posts draw no card (never ported, phase 61's D8).
+- **A Peel room's call link that still carries Hive's `callKey` or `hiveToken`**: a call, those two dropped (never kept in the link
+  or sent on), as on the Mac and the iPhone, which read `startAudioOnly` alone. Hive's own rooms (`<swarm>.sphinx.chat-.<time>`)
+  are no call.
 - **A Hive-worded push** (a `workspace/feature:ID` or `workspace/task:ID` child, which Hive still sends to Sphinx accounts): it
   does not decrypt, so `PeelMessagingService` shows the server's own title and body, as for any push it cannot resolve.
 - **`hivemq-mqtt-client`**, the MQTT transport: a library, not Hive.
 - **Talk's saved conversations** with a Hive workspace (`talk_history/<slug>_…json`): the person's own records, as on the Mac and
   the iPhone; no row opens them now. They go with the account.
-- **`SidebarLayout.pinnedApps`**: the Mac's pins, carried through untouched.
+- **`SidebarLayout.pinnedApps`**: the Mac's pins, carried through untouched. Its `recentApps` may still name a Hive app
+  (`@<slug>/<name>`): Recent shows only ids that are a listed app's (`SidebarLayout.recent`), so it is never shown, and it ages out.
 
 ## The upgrade cleanup
 
 `account/LegacyHive.kt`, run once the account is open (`MainActivity`'s `LegacyHiveHousekeeping`, off the main thread), silently,
 in this order (peel's `AppModel` as an account loads):
 
-1. **The wallet's grants to Hive's workspaces.** The workspace ids are read from the kept pairing first (`Kept.workspaces`: its
-   `peers[].id`, only those that are a peer id; never a token), and each one's `org:<id>` connection removed
-   (`forgetWalletConnections`). A linked box's grants are `org:box:<address>` and a public app's `origin:…`: neither names a peer
-   id, so neither is touched. (On Android a box's grant is keyed by its address, so no box could have inherited a workspace's grant
-   by sharing its short name, as on the Mac; this is tidying.) If removing them fails, the pairing stays, to name them next time.
-2. **The pairing**: `hive.<account>.v1` and its key `peel.hive.<account>`, each tried.
+1. **The wallet's grants to Hive's workspaces** (`forgetWorkspaceGrants`): every connection whose key is `org:<peer id>`. A Hive
+   workspace's page was `org:<slug>`; every page Peel opens now is a linked box's (`org:box:<address>`: `OrgPageRequest` is built
+   only from `BoxLink.home` and its `app`/`alone` copies) or a stranger's public app's (`origin:…`), neither of which names a peer
+   id, so neither is touched, and no page can ask under an `org:<slug>` key again. If removing them fails, the pairing stays and it
+   is all tried again at the next open.
+2. **The pairing**, while its file is there: `hive.<account>.v1` and its key `peel.hive.<account>`, each tried. Nothing of it is read.
 3. **The apps pinned from Hive** (`Setting.PINNED_APP_RECORDS`), removed when there.
+
+**Unlike the Mac**, the grants are found by their key, not read from the pairing's `peers` first (review, 2026-12-07). On the Mac a
+box's grant is keyed by its short name, which a workspace's slug could share, so only the pairing can say which are Hive's. On
+Android the shapes differ, so the key says it, and the sweep also takes the grants the pairing no longer names (a workspace dropped
+at a renewal, Hive disconnected before the upgrade, a workspace in the pairing's `errors`) and those of a pairing the Keystore can no
+longer open. Once all of it is gone, the cleanup is a file check and two reads at each unlock.
 
 Forgetting the account removes the pairing too (You › Forget, beside the boxes' file); the database goes with the account.
 
@@ -64,6 +74,9 @@ never had a stored pick here.
 - **The kick.** `TribeMembers.kickBody` sent the member as `pubkey`; the tribes server reads a kick's member from `member` alone
   ("member required"), so Remove in Members failed. It sends `member` (and `pubkey`, as before).
 - **A box's `404` to places** is `BoxPlaces.answered` false, not an answer.
+- **Members' Remove**, which works now: each confirmed member shows the ends of its key under its name (cleaned of hidden and
+  reordering characters), the confirm names it that way, and one removed is not offered again on that screen.
+- **A box page that fails to load** says "The server …", as on the Mac, not "The workspace …".
 
 ## Decided
 
@@ -78,5 +91,12 @@ never had a stored pick here.
   from stakwork/sphinx's source, `tribes/src/manager.rs` and `sphinx/src/tribes/cmd.rs`, not observed).
 - With a box: the places read and the pick are as tested against stand-ins (phase 54).
 
-Tests: `LegacyHiveTest` (the ids read, the order, nothing of a box's), `OtherJamiesTest`, `TribeMembersTest`,
-`TribeJamieSectionUiTest`, `BoxPlacesTest`, and #181's updated suites.
+Reviews (2026-12-07): an independent review and a security-only pass, each by a fresh agent; what they found is fixed above (the
+row that vanished on a failed removal, a linked box's Jamie listed, one note over a mixed list, Members' confirm, the cleanup's
+reliance on the pairing, the call-link keys, the "workspace" wording, leftover comments) or written down as not built (a box
+believed about its Jamie's key).
+
+Tests: `LegacyHiveTest` (a workspace's grant told by its key, the order, the pairing kept while grants could not go, nothing of a
+box's), `OtherJamiesTest`, `TribeMembersTest`, `TribeJamieSectionUiTest`, `CallLinkTest`, `BoxPlacesTest`, and #181's updated suites.
+Not covered by a test: `Engine.listedMembers` taking only the tribe's own list (only `TribeMembers.isListOf` is), and the Members
+screen (no UI test drives it).

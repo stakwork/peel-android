@@ -107,7 +107,7 @@ class TribeJamieSectionUiTest {
         show(boxJamies())
         rule.waitForIdle()
         rule.onNodeWithText("Jamie is in this tribe from a server not linked here.").assertExists()
-        rule.onNodeWithText("Jamie · 024e4e…4e4e").assertExists()
+        rule.onNodeWithText(" · 024e4e…4e4e").assertExists()
         rule.onNodeWithText("Bob", substring = true).assertDoesNotExist()
 
         rule.onNodeWithText("Remove").performClick()
@@ -120,7 +120,21 @@ class TribeJamieSectionUiTest {
         rule.onNode(hasText("Remove") and hasAnyAncestor(isDialog())).performClick()
         rule.waitForIdle()
         assertEquals(listOf(hive), removed)
-        rule.onNodeWithText("Jamie · 024e4e…4e4e").assertDoesNotExist()
+        rule.onNodeWithText(" · 024e4e…4e4e").assertDoesNotExist()
+    }
+
+    /// A removal that did not go is said in the row, and the one that stayed is still listed.
+    @Test fun `a removal that did not go is said in the row`() {
+        members = listOf(TribeMember(hive, "Jamie", null, seesSenders = true))
+        show(boxJamies())
+        rule.waitForIdle()
+        members = null
+        rule.onNodeWithText("Remove").performClick()
+        rule.onNode(hasText("Remove") and hasAnyAncestor(isDialog())).performClick()
+        rule.waitForIdle()
+        assertTrue(removed.isEmpty())
+        rule.onNodeWithText("Could not remove Jamie · 024e4e…4e4e. The tribes server did not answer. Try again in a moment.").assertExists()
+        rule.onNodeWithText(" · 024e4e…4e4e").assertExists()
     }
 
     /// One that only shares Jamie's name is listed as that, never called a Jamie.
@@ -129,8 +143,8 @@ class TribeJamieSectionUiTest {
         members = listOf(TribeMember(PlacesStrut.JAMIE, "Jamie_2", null), TribeMember(hive, "Jamie", null))
         show(boxJamies(box to strut))
         rule.waitForIdle()
-        rule.onNodeWithText("Two members here share the name Jamie, so one shows as Jamie_2.").assertExists()
-        rule.onNodeWithText("Jamie · 024e4e…4e4e").assertExists()
+        rule.onNodeWithText("Also named Jamie").assertExists()
+        rule.onNodeWithText(" · 024e4e…4e4e").assertExists()
     }
 
     /// Nothing waiting: nobody is approved.

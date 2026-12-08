@@ -69,6 +69,9 @@ data class CallLink(
         const val LIVE_AGE_MS = 12L * 60 * 60 * 1000
         const val CLOCK_SKEW_MS = 5L * 60 * 1000
         private val QUERY_KEYS = setOf("startAudioOnly")
+        /// What an earlier link may carry for Hive (`callKey`, `hiveToken`): taken and dropped, never kept or sent on, so a Peel
+        /// room's link that still has them is a call here as on the Mac and the iPhone (which read `startAudioOnly` alone).
+        private val DROPPED_KEYS = setOf("callKey", "hiveToken")
         private const val MAX_CONTENT = 4096
         private val random = SecureRandom()
 
@@ -111,6 +114,7 @@ data class CallLink(
             for (raw in (uri.rawQuery ?: "").split("&").filter { it.isNotEmpty() }) {
                 val eq = raw.indexOf('=')
                 val name = if (eq >= 0) raw.substring(0, eq) else raw
+                if (name in DROPPED_KEYS) continue
                 if (name !in QUERY_KEYS || query.containsKey(name)) return null
                 val rawValue = if (eq >= 0) raw.substring(eq + 1) else return null
                 val value = decode(rawValue) ?: return null

@@ -36,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,7 +46,9 @@ import com.sphinx.peel.engine.BoxJamies
 import com.sphinx.peel.engine.Boxes
 import com.sphinx.peel.engine.JamieApprover
 import com.sphinx.peel.engine.TribeJamie
+import com.sphinx.peel.engine.TextLine
 import com.sphinx.peel.engine.TribeMember
+import com.sphinx.peel.engine.TribeMembers
 import com.sphinx.peel.engine.TribeOwner
 import com.sphinx.peel.engine.TribePlace
 import com.sphinx.peel.ui.theme.Theme
@@ -71,7 +75,8 @@ internal fun TribeJamieSection(
 ) {
     val links = jamies.links
     val scope = rememberCoroutineScope()
-    LaunchedEffect(tribe.key, links) {
+    // Asked again when a box is linked or let go, not when a token is renewed.
+    LaunchedEffect(tribe.key, links.map { it.url to it.actor }) {
         jamies.read()
         if (TribeJamie.jamies(jamies.boxes(), tribe.key).isNotEmpty() && waiting()) jamies.requested(tribe.key, approver)
         // The tribe's own list, for another Jamie in it: one that cannot be read says nothing here (Members says why).
@@ -123,8 +128,9 @@ internal fun TribeJamieSection(
     }
 }
 
-/// The tribe's other Jamies ([TribeJamie.othersNote], then each by [TribeJamie.line]), each with a Remove that names it and asks
-/// first; why one would not go is said in place of the note.
+/// The tribe's other Jamies in their groups ([TribeJamie.groups]), each group under what is said of it, each one by its name and the
+/// ends of its key ([TribeMembers.line]) with a Remove that names it and asks first; why one would not go is said in place of the
+/// first group's words.
 @Composable
 private fun OtherJamies(
     others: List<TribeMember>,
@@ -135,41 +141,51 @@ private fun OtherJamies(
     onRemove: (TribeMember) -> Unit,
 ) {
     var confirming by remember { mutableStateOf<TribeMember?>(null) }
-    val note = when (val said = TribeJamie.othersNote(others, pick)) {
-        TribeJamie.OthersNote.AnotherAnswers -> stringResource(R.string.ppl_jamie_other_answers)
-        TribeJamie.OthersNote.NotLinkedHere -> stringResource(R.string.ppl_jamie_other_not_linked)
-        is TribeJamie.OthersNote.SharedName -> stringResource(R.string.ppl_jamie_other_shared_name, said.name)
-        null -> return
-    }
-    Spacer(Modifier.height(8.dp))
-    Note(problem ?: note, isProblem = problem != null)
-    others.forEach { other ->
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                TribeJamie.line(other),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Theme.colors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (working) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            } else {
-                TextButton(onClick = { confirming = other }) { Text(stringResource(R.string.ppl_remove), color = Theme.colors.destructive) }
+    val removeText = stringResource(R.string.ppl_remove)
+    TribeJamie.groups(others, pick).forEachIndexed { index, (said, group) ->
+        val note = when (said) {
+            TribeJamie.OthersNote.AnotherAnswers -> stringResource(R.string.ppl_jamie_other_answers)
+            TribeJamie.OthersNote.NotLinkedHere -> stringResource(R.string.ppl_jamie_other_not_linked)
+            is TribeJamie.OthersNote.SharedName -> stringResource(R.string.ppl_jamie_other_shared_name, said.name)
+        }
+        Spacer(Modifier.height(8.dp))
+        if (index == 0 && problem != null) Note(problem, isProblem = true) else Note(note, isProblem = false)
+        group.forEach { other ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                // The name gives way, never the ends of the key, which tell two of one name apart.
+                Text(
+                    TextLine.clean(other.alias ?: "", TribeMembers.MAX_NAME).ifEmpty { "?" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Theme.colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                TribeMembers.keyEnds(other.pubkey)?.let {
+                    Text(" · $it", style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText, maxLines = 1, softWrap = false)
+                }
+                Spacer(Modifier.weight(1f))
+                if (working) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    val spoken = "$removeText ${TribeMembers.line(other)}"
+                    TextButton(onClick = { confirming = other }, modifier = Modifier.semantics { contentDescription = spoken }) {
+                        Text(removeText, color = Theme.colors.destructive)
+                    }
+                }
             }
         }
     }
     confirming?.let { other ->
         AlertDialog(
             onDismissRequest = { confirming = null },
-            title = { Text(stringResource(R.string.ppl_remove_member_title, TribeJamie.line(other))) },
+            title = { Text(stringResource(R.string.ppl_remove_member_title, TribeMembers.line(other))) },
             text = { Text(stringResource(R.string.ppl_remove_member_body, tribeName)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirming = null
                     onRemove(other)
-                }) { Text(stringResource(R.string.ppl_remove), color = Theme.colors.destructive) }
+                }) { Text(removeText, color = Theme.colors.destructive) }
             },
             dismissButton = { TextButton(onClick = { confirming = null }) { Text(stringResource(R.string.ppl_cancel)) } },
         )

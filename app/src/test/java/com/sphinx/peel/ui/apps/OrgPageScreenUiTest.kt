@@ -112,7 +112,7 @@ class OrgPageScreenUiTest {
             client().onReceivedHttpError(web, Req(org.url), WebResourceResponse("text/html", "utf-8", 401, "Unauthorized", emptyMap(), null))
         }
         rule.onNodeWithText(OrgPageRules.FAILURE_TITLE).assertExists()
-        rule.onNodeWithText("The workspace did not let this device open it (HTTP 401).").assertExists()
+        rule.onNodeWithText("The server did not let this device open it (HTTP 401).").assertExists()
         rule.onNodeWithText(OrgPageRules.TRY_AGAIN).performClick()
         rule.onNodeWithText(OrgPageRules.FAILURE_TITLE).assertDoesNotExist()
         assertEquals(org.url, shadowOf(webView()).lastLoadedUrl)
