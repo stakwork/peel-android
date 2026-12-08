@@ -254,7 +254,7 @@ object MessageMarkup {
             val line = lines[i]
             val trimmed = trimSpaces(line)
             if (trimmed.startsWith(FENCE)) {
-                val fenced = fencedCode(lines, i, closers[i])
+                val fenced = fencedCode(lines, i, closers[i + 1])
                 if (fenced != null) {
                     val startOffset = offset
                     val endLine = fenced.second
