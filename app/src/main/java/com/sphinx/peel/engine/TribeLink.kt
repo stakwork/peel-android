@@ -269,14 +269,14 @@ object TribeLinks {
         return (left + right).trim()
     }
 
-    private val PUNCTUATION_TYPES = setOf(
-        Character.CONNECTOR_PUNCTUATION,
-        Character.DASH_PUNCTUATION,
-        Character.START_PUNCTUATION,
-        Character.END_PUNCTUATION,
-        Character.INITIAL_QUOTE_PUNCTUATION,
-        Character.FINAL_QUOTE_PUNCTUATION,
-        Character.OTHER_PUNCTUATION,
+    private val PUNCTUATION_TYPES: Set<Int> = setOf(
+        Character.CONNECTOR_PUNCTUATION.toInt(),
+        Character.DASH_PUNCTUATION.toInt(),
+        Character.START_PUNCTUATION.toInt(),
+        Character.END_PUNCTUATION.toInt(),
+        Character.INITIAL_QUOTE_PUNCTUATION.toInt(),
+        Character.FINAL_QUOTE_PUNCTUATION.toInt(),
+        Character.OTHER_PUNCTUATION.toInt(),
     )
 }
 
