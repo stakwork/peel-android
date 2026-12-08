@@ -5,10 +5,10 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /// App-wide link handling (`AppLinkHandler`), artifact opening rules (`ArtifactOpening`), and in-page navigation (`OrgNavigation`).
-class OpeningsTest {
+class AppLinkHandlerTest {
     // MARK: The app-wide handler
 
-    @Test fun `any non-peel link including legacy hive urls goes to the system browser`() {
+    @Test fun `any link but a tribe or peel link goes to the system browser, a hive one too`() {
         val system = mutableListOf<String>()
         val handler = AppLinkHandler(system = { system += it })
         handler.open("https://example.com/")

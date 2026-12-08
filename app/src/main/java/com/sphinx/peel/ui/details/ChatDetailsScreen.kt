@@ -73,6 +73,7 @@ import com.sphinx.peel.engine.deleteContact
 import com.sphinx.peel.engine.deleteTribe
 import com.sphinx.peel.engine.hasJoinRequest
 import com.sphinx.peel.engine.jamieApprover
+import com.sphinx.peel.engine.tribeOwner
 import com.sphinx.peel.engine.leaveTribe
 import com.sphinx.peel.engine.ownsTribe
 import com.sphinx.peel.storage.ConversationRow
@@ -230,12 +231,14 @@ private fun TribeDetails(engine: Engine, storage: Storage, conversation: Convers
             OutlinedButton(onClick = { page = TribePage.MEMBERS }) { Text(stringResource(R.string.ppl_members)) }
             if (isOwner) OutlinedButton(onClick = { page = TribePage.EDIT }) { Text(stringResource(R.string.ppl_edit_tribe)) }
         }
-        // Jamie, for the owner of a tribe whose link a box's Jamie can join (iOS `offersJamie`): nothing without a box ready.
+        // Jamie, for the owner of a tribe whose link a box's Jamie can join (iOS `offersJamie`): the picker with a box ready, and any
+        // other Jamie in the tribe.
         if (isOwner && link != null) {
             val name = info?.name ?: conversation.name
             TribeJamieSection(
                 TribePlace(conversation.chat, link, name), name, engine.jamieApprover,
                 waiting = { withContext(Dispatchers.IO) { engine.hasJoinRequest(conversation.chat) } },
+                owner = engine.tribeOwner,
             )
         }
         Spacer(Modifier.height(24.dp))

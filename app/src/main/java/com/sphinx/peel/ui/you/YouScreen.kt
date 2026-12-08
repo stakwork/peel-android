@@ -131,7 +131,7 @@ private enum class YouRoute { WORDS, CHANGE_PIN, DIAGNOSTICS, CONNECTED_APPS, SI
 /// card (photo, whose tap offers add/change/remove; name, whose tap edits it; balance; the
 /// contact-code button that opens [ContactSheet]), "Back up your account" under it until the
 /// words are checked, then the sections Security (the words, Change PIN, Ask for the PIN,
-/// Biometric unlock), Agent (Peel, Voice), Apps (Hive, Stadeum servers, Connected apps, Site
+/// Biometric unlock), Agent (Peel, Voice), Apps (Stadeum servers, Connected apps, Site
 /// location), Payments (Boost amount, Confirm payments), Media (Auto download media, Compress
 /// large videos), Help (Diagnostics, Check for updates, Server), a Debug card and "Forget this
 /// account" in its own card. The words, Change PIN, Diagnostics, Connected apps and Site location
@@ -826,8 +826,8 @@ private fun YouMain(
                         // this one's coreState (Storage.kt, `deleteAccount`).
                         withContext(Dispatchers.Default) {
                             storage.deleteAccount()
-                            // The boxes' links (and any leftover legacy Hive file) are files of their own: removed here too.
-                            com.sphinx.peel.account.LegacyHiveCleanup.delete(appContext)
+                            // The boxes' links, and any Hive pairing an earlier build kept, are files of their own: removed here too.
+                            com.sphinx.peel.account.LegacyHive.Kept(appContext).delete()
                             runCatching { com.sphinx.peel.account.KeystoreBoxStore(appContext).delete() }
                             // Talk to Jamie's saved conversations are this account's.
                             runCatching { java.io.File(appContext.filesDir, "talk_history").deleteRecursively() }

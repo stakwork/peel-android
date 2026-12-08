@@ -103,7 +103,7 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
         return
     }
 
-    val apps = AppsListing.apps(emptyList(), boxes.apps)
+    val apps = AppsListing.apps(boxes.apps)
     val unread = AppsOpenDecision.unreadNames(boxes.unreadApps)
     // Nothing to read: no Stadeum server linked.
     val nothingRead = boxUrls.isEmpty()

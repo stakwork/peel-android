@@ -22,9 +22,9 @@ import kotlinx.coroutines.withContext
 
 /// The strut boxes this account is linked to (strut's plans/people-and-hosts.md §2.1; [BoxLink]; iOS `PeelUI/Boxes.swift`,
 /// docs/phases/45-box-link.md): a box's `peel://strut/link` waits for the person's yes ("Link Peel to <host> as <name>?"), is signed
-/// with the account's key and kept beside Stadeum's pairing ([BoxStore]), its token renewed by signing again about daily while the
+/// with the account's key and kept ([BoxStore]), its token renewed by signing again about daily while the
 /// account is open. A box whose member removed the link (`403 not_linked`) is let go and said once. Opening one shows its own strut
-/// UI as the member, where its apps are listed and opened ([home]); its apps are also listed in Apps beside Hive's, read as its member
+/// UI as the member, where its apps are listed and opened ([home]); its apps are also listed in Apps, read as its member
 /// ([readApps], [apps]) and each opened alone on the box ([page] of an app; docs/phases/59-box-apps.md). Observable: its state is
 /// Compose state.
 ///
@@ -51,8 +51,8 @@ class BoxesModel(
     /// A box let go because its member removed the link there: said once.
     var notice: String? by mutableStateOf(null)
 
-    /// Each box's apps as last read ([readApps]), by its address. In memory only, never kept (no [PinnedAppRecord] for a box's
-    /// app: a box answers directly, so its pinned apps show once it does).
+    /// Each box's apps as last read ([readApps]), by its address. In memory only, never kept: a box answers directly, so its apps
+    /// show once it does.
     private var appsByBox: Map<String, List<WorkspaceApp>> by mutableStateOf(emptyMap())
     /// The boxes (their addresses) that did not answer the last read.
     private var unreadAppBoxes: Set<String> by mutableStateOf(emptySet())
@@ -85,6 +85,10 @@ class BoxesModel(
 
     /// Whether an account is open ([open]): linking needs one.
     val isOpen: Boolean get() = store != null
+
+    /// Whether [links] are what the open account kept: it is open and its kept links could be read. Until then a box of the
+    /// person's may be missing from them.
+    val readsLinks: Boolean get() = store != null && !unreadable
 
     /// The account opened: what it kept, renewed whenever due while it stays open.
     fun open(store: BoxStore) {

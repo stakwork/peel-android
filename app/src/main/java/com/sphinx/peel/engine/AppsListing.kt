@@ -1,6 +1,6 @@
 package com.sphinx.peel.engine
 
-/// The Apps tab's one list (docs/phases/48-tasks-tab.md): the workspace apps (Stadeum, A–Z), then each linked box's apps (boxes A–Z,
+/// The Apps tab's one list (docs/phases/48-tasks-tab.md): each linked box's apps (boxes A–Z,
 /// docs/phases/59-box-apps.md), then every public app opened here (`Storage.openedApps`, an employer's Tasks page too), last opened
 /// first. An opened app's source is its host. Pure, JVM-tested. iOS's `AppsListing`.
 object AppsListing {
@@ -9,11 +9,9 @@ object AppsListing {
         data class Opened(val app: OpenedApp) : Row
     }
 
-    /// The apps Apps lists, Chats' Apps row pins and a search finds: the [workspace] apps of the workspaces in use
-    /// (`AppsOpenDecision.visible`), then the [boxes]' (`BoxesModel.apps`, only those of boxes linked now), in Apps' order
+    /// The apps Apps lists and a search finds: the [boxes]' (`BoxesModel.apps`, only those of boxes linked now), in Apps' order
     /// ([WorkspaceApp.ordered]).
-    fun apps(workspace: List<WorkspaceApp>, boxes: List<WorkspaceApp>): List<WorkspaceApp> =
-        WorkspaceApp.ordered(workspace.filter { it.box == null } + boxes.filter { it.box != null })
+    fun apps(boxes: List<WorkspaceApp>): List<WorkspaceApp> = WorkspaceApp.ordered(boxes.filter { it.box != null })
 
     /// Whether the apps come from more than one place: each then shows its source.
     fun several(apps: List<WorkspaceApp>): Boolean = WorkspaceApp.sources(apps).size > 1

@@ -71,7 +71,7 @@ class BoxAppsTest {
         val call = box.calls.single()
         assertEquals("GET" to "$base/apps", call.method to call.url)
         assertEquals(model.links.single().token, call.bearer)
-        assertTrue(model.apps.all { it.box == base && it.peer == null && !it.isOwn && !it.refreshing })
+        assertTrue(model.apps.all { it.box == base && it.peer == null && !it.isOwn })
         val canvas = model.apps.first { it.name == "canvas" }
         assertEquals("Infinite Canvas", canvas.title)
         assertEquals("draw anything", canvas.about)
@@ -82,8 +82,7 @@ class BoxAppsTest {
     }
 
     /// A box's app's key is `box:<box url>#<name>`: never a workspace's (`@<peer>/<name>`), the person's own (`<name>`) or another
-    /// box's, whatever the names. The same app on Hive and on a box is listed twice, each under its own source; nothing is kept of a
-    /// box's app to show at launch.
+    /// box's, whatever the names.
     @Test fun `a box's app's key is never a workspace's`() {
         val onBox = WorkspaceApp(null, "canvas", "Infinite Canvas", box = "https://peel.stakwork.ai")
         val onHive = WorkspaceApp("hive", "canvas", "Infinite Canvas")
@@ -100,10 +99,8 @@ class BoxAppsTest {
         // The box's short name, no `@`; Hive's stays `@hive`.
         assertEquals("peel", onBox.source)
         assertEquals("@hive", onHive.source)
-        assertEquals(listOf(onHive, onBox), AppsListing.apps(listOf(onHive), listOf(onBox)))
-        // A pin of a box's app keeps no record: it shows once the box answers.
-        assertNull(PinnedAppRecord.of(onBox))
-        assertEquals(emptyList<PinnedAppRecord>(), PinnedAppRecord.following(listOf(onBox.id), emptyList(), listOf(onHive, onBox)))
+        // Apps lists only boxes' apps.
+        assertEquals(listOf(onBox), AppsListing.apps(listOf(onHive, onBox)))
         // A workspace app with a name like a box key's still has a workspace's key.
         assertNotEquals(onBox.id, WorkspaceApp("hive", "box", "Box").id)
     }

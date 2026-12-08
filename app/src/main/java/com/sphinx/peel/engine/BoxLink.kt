@@ -16,8 +16,7 @@ import org.json.JSONObject
 // docs/phases/45-box-link.md). Ported from `peel`'s PR #574, `Sources/PeelCore/BoxLink.swift`. A member signed in there asks for
 // a link challenge naming them (the Jamie app's Connect › Link Peel), Peel signs it with the account's own key and posts it, and
 // the box links that key to the member and answers a person token for seven days. The key is what lasts: Peel renews the token
-// by signing again, and removing the link in Connect ends it at once. No device flow, no device record; beside Hive's pairing
-// ([HiveLink]), never in its place. Pure (the HTTP is behind [BoxHttp]), JVM-tested (`BoxLinkTest`).
+// by signing again, and removing the link in Connect ends it at once. No device flow, no device record. Pure (the HTTP is behind [BoxHttp]), JVM-tested (`BoxLinkTest`).
 
 /// A failure said in words for the person (iOS `PeelError`), from a box or about one.
 open class BoxException(message: String) : Exception(message)
@@ -130,7 +129,7 @@ data class BoxLinkOffer(
 }
 
 /// Where the boxes are kept (iOS `Profile.boxes`, a Keychain item): a Keystore-wrapped file per account on a phone
-/// (`KeystoreBoxStore`), beside Hive's pairing ([HiveStore]) and never in it.
+/// (`KeystoreBoxStore`).
 interface BoxStore {
     /// The kept text, or null when none is kept.
     fun read(): String?

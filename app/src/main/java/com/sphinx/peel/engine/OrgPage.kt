@@ -9,7 +9,7 @@ import java.util.UUID
 /// Nothing here touches Android, so all of it is JVM-tested (`OrgPageTest`).
 ///
 /// [StrutAppHandle] is the app shape of `AgentArtifact.Handle`, which is all [StrutAppLink] needs; the whole handle (files too,
-/// `onOrg`) is [AgentHandle], and `OrgPage.hiveApp` is here too (`docs/phases/31-open-paths.md`).
+/// `onOrg`) is [AgentHandle] (`docs/phases/31-open-paths.md`).
 
 /// A URL taken apart as RFC 3986 does, without `java.net.URI` (which refuses hosts with an underscore and throws on odd
 /// input) or `android.net.Uri` (not on a plain JVM). Query and path stay percent-encoded exactly as written.

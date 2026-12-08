@@ -286,7 +286,7 @@ private fun PeelApp(
         is Screen.Home -> {
             RelockWhenIdle(current.engine, secretStore) { screen = Screen.Relock(current.engine) }
             BiometricHousekeeping(current.engine, secretStore)
-            LegacyHiveCleanupEffect()
+            LegacyHiveHousekeeping(current.engine)
             BoxesHousekeeping(current.engine, storage)
             InviterNotice(current.engine)
             DisposableEffect(Unit) {
@@ -404,13 +404,14 @@ private fun BiometricHousekeeping(engine: Engine, secretStore: SecretStore) {
     }
 }
 
-/// One-time silent cleanup of any legacy Hive pairing file and Keystore key on launch.
+/// What an earlier build kept of Hive goes, unsaid, once the account is open (`LegacyHive.forget`: the wallet's grants to Hive's
+/// workspaces, then the pairing, then the apps pinned from them; docs/phases/65-stadeum-only.md). A no-op once it is all gone.
 @Composable
-private fun LegacyHiveCleanupEffect() {
+private fun LegacyHiveHousekeeping(engine: Engine) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    androidx.compose.runtime.LaunchedEffect(engine) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            com.sphinx.peel.account.LegacyHiveCleanup.delete(context.applicationContext)
+            com.sphinx.peel.account.LegacyHive.forget(com.sphinx.peel.account.LegacyHive.Kept(context.applicationContext), engine.storage)
         }
     }
 }

@@ -34,17 +34,14 @@ class AppsListingTest {
     private val peel = "https://peel.stakwork.ai"
     private val alpha = "https://strut.alpha.example.com/lab"
 
-    /// docs/phases/59-box-apps.md: the workspaces' apps A–Z as before, then each box's, boxes A–Z by short name, each box's apps A–Z;
-    /// the same app on Hive and on a box listed twice. Only boxes' apps are taken from the boxes' list.
-    @Test fun boxesAfterWorkspacesEachBoxAToZ() {
+    /// docs/phases/59-box-apps.md: each box's apps, boxes A–Z by short name, each box's apps A–Z. Only boxes' apps are taken from
+    /// the boxes' list: one on no box is not listed.
+    @Test fun eachBoxAToZ() {
         val boxes = listOf(onBox("canvas", peel), onBox("zebra", alpha), onBox("canvas", alpha), onBox("board", peel))
-        val listed = AppsListing.apps(listOf(ws("canvas", "hive"), ws("alpha")), boxes + ws("stray", "w9"))
-        assertEquals(
-            listOf("@w1/alpha", "@hive/canvas", "box:$alpha#canvas", "box:$alpha#zebra", "box:$peel#board", "box:$peel#canvas"),
-            listed.map { it.id },
-        )
-        assertEquals(listOf("@hive", "@w1", "alpha", "peel"), WorkspaceApp.sources(listed))
-        assertEquals(listOf("@hive", "@w1", "alpha", "peel", "acme.example.com", "board.example.com"), AppsListing.sources(listed, opened))
+        val listed = AppsListing.apps(boxes + ws("stray", "w9"))
+        assertEquals(listOf("box:$alpha#canvas", "box:$alpha#zebra", "box:$peel#board", "box:$peel#canvas"), listed.map { it.id })
+        assertEquals(listOf("alpha", "peel"), WorkspaceApp.sources(listed))
+        assertEquals(listOf("alpha", "peel", "acme.example.com", "board.example.com"), AppsListing.sources(listed, opened))
         assertEquals(listOf("box:$peel#board", "box:$peel#canvas"), AppsListing.merged(listed, emptyList(), "", "peel").map { (it as AppsListing.Row.Workspace).app.id })
         // A search finds a box's apps by its name too.
         assertEquals(2, AppsListing.merged(listed, emptyList(), "peel", null).size)

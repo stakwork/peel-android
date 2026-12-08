@@ -12,6 +12,9 @@ data class TribeMember(
     val photoUrl: String?,
     val pending: Boolean = false,
     val requestUuid: String? = null,
+    /// The owner marked them to be told who sent each message (the tribes server's `sees_senders`, set by `showSenders`; Peel on
+    /// the Mac and the iPhone marks the Jamies it puts in): known only on the owner's list.
+    val seesSenders: Boolean = false,
 )
 
 /// Message types a tribe's owner sends to run it (the relay's `MessageType`: the same numbers
@@ -24,9 +27,10 @@ const val MEMBER_REJECT_MESSAGE_TYPE = 21
 /// Reading the member list, working out who is waiting to be let in, and the bodies of the
 /// messages that approve, reject, kick and leave. Pure, so JVM-tested.
 object TribeMembers {
-    /// The core's `RunReturn.tribeMembers`: an array of members, or an object holding `members`
-    /// and/or `pending` arrays. A member's key is `pubkey`; its name `alias` (or `nickname`); its
-    /// picture `photo_url` (or `img`). Anything unreadable is skipped, so no list is no members.
+    /// The core's `RunReturn.tribeMembers`: the tribes server's `MemberList`, `{ pubkey, confirmed, pending }` (stakwork/sphinx
+    /// `tribes/cmd.rs`), or an array of members, or an object holding `members`. A member's key is `pubkey`; its name `alias` (or
+    /// `nickname`); its picture `photo_url` (or `img`); `sees_senders`, written only when true, the owner's mark. Anything
+    /// unreadable is skipped, so no list is no members.
     fun parse(json: String?): List<TribeMember> {
         val text = json?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
         val listed = mutableListOf<TribeMember>()
@@ -34,10 +38,20 @@ object TribeMembers {
             readArray(runCatching { JSONArray(text) }.getOrNull(), pending = false, into = listed)
         } else {
             val root = runCatching { JSONObject(text) }.getOrNull() ?: return emptyList()
+            readArray(root.optJSONArray("confirmed"), pending = false, into = listed)
             readArray(root.optJSONArray("members"), pending = false, into = listed)
             readArray(root.optJSONArray("pending"), pending = true, into = listed)
         }
         return listed.distinctBy { it.pubkey to it.pending }
+    }
+
+    /// Whether [json] is [tribe]'s list: one that names its tribe (`MemberList.pubkey`) names that one, matched without case. One
+    /// that names none (an array) is taken as asked for.
+    fun isListOf(json: String, tribe: String): Boolean {
+        val text = json.trim()
+        if (!text.startsWith("{")) return true
+        val named = runCatching { JSONObject(text).opt("pubkey") as? String }.getOrNull() ?: return true
+        return named.equals(tribe, ignoreCase = true)
     }
 
     private fun readArray(array: JSONArray?, pending: Boolean, into: MutableList<TribeMember>) {
@@ -51,6 +65,7 @@ object TribeMembers {
                     alias = (item.optString("alias").ifEmpty { item.optString("nickname") }).trim().takeIf { it.isNotEmpty() },
                     photoUrl = (item.optString("photo_url").ifEmpty { item.optString("img") }).trim().takeIf { it.isNotEmpty() },
                     pending = pending || item.optBoolean("pending", false),
+                    seesSenders = item.opt("sees_senders") == true,
                 ),
             )
         }
@@ -110,8 +125,10 @@ object TribeMembers {
         return listed.copy(requestUuid = request?.requestUuid)
     }
 
-    /// The body that removes a member (type 16).
-    fun kickBody(memberPubkey: String): String = JSONObject().put("content", "").put("pubkey", memberPubkey).toString()
+    /// The body that removes a member (type 16): the member by its key in `member`, the one field the tribes server reads a kick's
+    /// member from (stakwork/sphinx `tribes/forward.rs`, `GroupKick`: "member required"; iOS `Engine.kickMember`). Before 2026-12-07
+    /// only `pubkey` was sent, which the server refused.
+    fun kickBody(memberPubkey: String): String = JSONObject().put("content", "").put("member", memberPubkey).put("pubkey", memberPubkey).toString()
 
     /// The body of a leave (type 15).
     fun leaveBody(): String = JSONObject().put("content", "").toString()

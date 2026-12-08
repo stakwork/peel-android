@@ -101,7 +101,7 @@ data class DeepLink(val chat: String?, val payments: Boolean, val you: Boolean =
 ///
 /// Also where the call this account is on lives — `PeelUI`'s own
 /// `CallStore`, trimmed to what this port needs (no watching calls across
-/// chats, no Hive/Jamie picks): a call is started or joined from inside a
+/// chats, no Jamie picks): a call is started or joined from inside a
 /// conversation (`onJoinCall`, threaded down to `ConversationScreen`), but
 /// the `CallSession` itself is held here, above both the open chat and the
 /// tab content, so it keeps running when either changes underneath it —

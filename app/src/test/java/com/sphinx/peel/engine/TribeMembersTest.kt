@@ -25,6 +25,27 @@ class TribeMembersTest {
         assertEquals(listOf(TribeMember("a", null, null), TribeMember("c", null, null, pending = true)), array)
     }
 
+    /// The tribes server's own list (`MemberList`, stakwork/sphinx `tribes/cmd.rs`): `confirmed` are members, `pending` wait, and
+    /// `sees_senders`, written only when true, is the owner's mark. Before 2026-12-07 `confirmed` was not read at all.
+    @Test
+    fun `the tribes server's list is read, confirmed members and the mark`() {
+        val list = """{"pubkey":"02t","confirmed":[{"pubkey":"02a","route_hint":"","contact_key":"","alias":"Jamie","sees_senders":true},""" +
+            """{"pubkey":"02b","route_hint":"","contact_key":"","alias":"Bo"}],"pending":[{"pubkey":"02c","alias":"Cy"}]}"""
+        assertEquals(
+            listOf(
+                TribeMember("02a", "Jamie", null, seesSenders = true),
+                TribeMember("02b", "Bo", null),
+                TribeMember("02c", "Cy", null, pending = true),
+            ),
+            TribeMembers.parse(list),
+        )
+        // Only a list of the tribe asked for is taken; one that names none is.
+        assertTrue(TribeMembers.isListOf(list, "02T"))
+        assertFalse(TribeMembers.isListOf(list, "02u"))
+        assertTrue(TribeMembers.isListOf("""[{"pubkey":"a"}]""", "02u"))
+        assertTrue(TribeMembers.isListOf("""{"members":[]}""", "02u"))
+    }
+
     @Test
     fun `nothing readable is no members`() {
         assertTrue(TribeMembers.parse(null).isEmpty())
@@ -74,6 +95,8 @@ class TribeMembersTest {
         assertFalse(JSONObject(TribeMembers.answerBody(TribeMember("k", null, null))).has("replyUuid"))
         val kick = JSONObject(TribeMembers.kickBody("m"))
         assertEquals("m", kick.getString("pubkey"))
+        // The tribes server reads a kick's member from `member` alone.
+        assertEquals("m", kick.getString("member"))
         assertEquals("", JSONObject(TribeMembers.leaveBody()).getString("content"))
     }
 

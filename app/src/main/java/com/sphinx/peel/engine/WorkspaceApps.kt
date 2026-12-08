@@ -3,9 +3,9 @@ package com.sphinx.peel.engine
 import java.text.Collator
 import org.json.JSONObject
 
-/// An app a linked box lists to its member ([box]; docs/phases/59-box-apps.md), or a workspace app. Ported
-/// from PeelCore's `WorkspaceApps.swift`; not ported: the icon table, `waiting`/own-strut apps (the Mac's), and
-/// `AgentArtifact.Handle.isAppName` (approximated by [isAppName]).
+/// An app a linked box lists to its member ([box]; docs/phases/59-box-apps.md). Ported from PeelCore's `WorkspaceApps.swift`, whose
+/// [peer] (an app on a strut the Mac puts its peers on) Android never reads: not ported, the icon table, `waiting`/own-strut apps (the
+/// Mac's), and `AgentArtifact.Handle.isAppName` (approximated by [isAppName]).
 data class WorkspaceApp(
     val peer: String?,
     val name: String,
@@ -15,8 +15,6 @@ data class WorkspaceApp(
     val version: String? = null,
     val release: String? = null,
     val problems: Int = 0,
-    /// Shown from what was kept of a pinned app ([PinnedAppRecord]) until it answers.
-    val refreshing: Boolean = false,
     /// The linked box it is on ([BoxLink.url]), with no [peer]: opened on that box as its member ([BoxesModel.page]).
     val box: String? = null,
 ) {
@@ -53,11 +51,6 @@ data class WorkspaceApp(
         fun isAppName(name: String): Boolean =
             name.length <= 128 && name.split("/").all { it.isNotEmpty() && !it.startsWith(".") && it.all { c -> c.isLetterOrDigit() && c.code < 128 || c in "._-" } }
 
-        /// One entry of strut's `GET /apps`; null when not pinned as a tab or
-        /// with a name strut would not have given it.
-        fun parse(peer: String, json: JSONObject): WorkspaceApp? =
-            if (json.opt("pinned") != true) null else entry(json, peer = peer, box = null)
-
         /// One entry as it reads, pinned or not: null with a name strut would not have given it.
         private fun entry(json: JSONObject, peer: String?, box: String?): WorkspaceApp? {
             val name = (json.opt("name") as? String)?.takeIf { it.isNotEmpty() && isAppName(it) } ?: return null
@@ -73,12 +66,6 @@ data class WorkspaceApp(
                 problems = (json.opt("warnings") as? Int)?.coerceAtLeast(0) ?: 0,
                 box = box,
             )
-        }
-
-        /// The apps in strut's `{ apps: [...] }` answer, in its order.
-        fun listing(answer: String, peer: String): List<WorkspaceApp> {
-            val apps = JSONObject(answer).optJSONArray("apps") ?: return emptyList()
-            return (0 until apps.length()).mapNotNull { apps.optJSONObject(it)?.let { e -> parse(peer, e) } }
         }
 
         /// The libraries strut's own member page leaves out of its list (strut's `web/src/page.ts`, `LIBRARIES`): apps other apps
@@ -132,8 +119,8 @@ data class WorkspaceApp(
         private fun boxes(apps: List<WorkspaceApp>): List<String> =
             apps.mapNotNull { it.box }.distinct().sortedWith(compareBy<String>({ BoxLink.shortName(it).lowercase() }, { it }))
 
-        /// Apps' order (docs/phases/59-box-apps.md): the workspaces' apps A–Z by title, as before, then each box's, boxes A–Z by short
-        /// name, each box's apps A–Z by title. The same app on Hive and on a box is listed twice, each under its own source.
+        /// Apps' order (docs/phases/59-box-apps.md): any app on no box A–Z by title, then each box's, boxes A–Z by short name, each
+        /// box's apps A–Z by title.
         fun ordered(apps: List<WorkspaceApp>): List<WorkspaceApp> =
             byTitle(apps.filter { it.box == null }) + boxes(apps).flatMap { box -> byTitle(apps.filter { it.box == box }) }
 

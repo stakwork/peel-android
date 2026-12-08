@@ -2,7 +2,7 @@ package com.sphinx.peel.engine
 
 import com.sphinx.peel.account.FakeWall
 import com.sphinx.peel.account.KeystoreBoxStore
-import com.sphinx.peel.account.LegacyHiveCleanup
+import com.sphinx.peel.account.LegacyHive
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
@@ -169,7 +169,7 @@ class BoxLinkTest {
             // Wrapped: no token in the file.
             assertFalse(String(boxFile.readBytes(), Charsets.ISO_8859_1).contains("strut-person"))
 
-            LegacyHiveCleanup.delete(hiveFile, hiveWall)
+            LegacyHive.Kept(hiveFile, hiveWall, "peel.hive.default".toByteArray()).delete()
             assertFalse(hiveFile.exists())
             assertEquals(boxes, BoxLink.read(store))
 

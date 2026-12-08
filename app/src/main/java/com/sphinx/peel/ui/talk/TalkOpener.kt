@@ -18,7 +18,7 @@ class TalkOpener {
         page = request
     }
 
-    /// iOS `opener.opened = .link(url)`: the address to open outside the app, as it is (no Hive handling on the call screen).
+    /// iOS `opener.opened = .link(url)`: the address to open outside the app, as it is.
     fun link(url: String): String = url
 
     /// A linked box's page closes once its box goes ([shows]: `BoxesModel.shows`, forgotten or let go; docs/phases/60-box-talk.md).

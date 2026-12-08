@@ -57,6 +57,9 @@ class BoxPlacesTest {
 
         val old = FakeBox { _, _, _, _ -> BoxResponse(404, """{"error":"not found"}""") }
         assertEquals(BoxPlaces.NONE, runBlocking { PlacesClient(box, old).read() })
+        // A 404 is not the box saying it has no places: nothing is said of another Jamie from it.
+        assertFalse(BoxPlaces.NONE.answered)
+        assertTrue(read.answered)
 
         val expired = FakeBox { _, _, _, _ -> BoxResponse(401, """{"error":"unauthorized: expired"}""") }
         assertTrue(refused { PlacesClient(box, expired).read() } is BoxTokenRefused)
@@ -222,7 +225,7 @@ class PlacesStrut(private val box: BoxLink, var jamie: String? = JAMIE, var toke
 
 /// The open account linked to [boxes], each answered by its stand-in strut, and its boxes as tribes' Jamies, all on the calling
 /// thread; [sleeps] records each wait between approvals.
-fun boxJamies(vararg boxes: Pair<BoxLink, PlacesStrut>, sleeps: MutableList<Long> = mutableListOf()): BoxJamies {
+fun boxJamies(vararg boxes: Pair<BoxLink, PlacesStrut>, sleeps: MutableList<Long> = mutableListOf(), nowMs: () -> Long = { BoxFixture.NOW_MS }): BoxJamies {
     val by = boxes.associate { (box, strut) -> box.url to strut }
     val model = BoxesModel(
         clientFor = { url -> BoxClient(url, by.getValue(url).http) },
@@ -237,7 +240,7 @@ fun boxJamies(vararg boxes: Pair<BoxLink, PlacesStrut>, sleeps: MutableList<Long
         model,
         clientFor = { box -> PlacesClient(box, by.getValue(box.url).http) },
         dispatcher = Dispatchers.Unconfined,
-        nowMs = { BoxFixture.NOW_MS },
+        nowMs = nowMs,
         sleep = { sleeps += it },
     )
 }

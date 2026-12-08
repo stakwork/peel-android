@@ -93,7 +93,7 @@ sections for code that isn't written yet.
     (`docs/phases/30-one-page-host.md`): `ui/apps/OrgPageHost.kt` (`OrgPageScreen`) shows an org's page and a stranger's public page alike,
     `ui/apps/OrgWalletBridge.kt` is the app wallet's bridge on both, `ui/page/PhoneWalletSheets.kt` its sheet slot and notice; `Engine.walletHost`.
   - `engine/PageLog.kt` + `pageLog` in `ui/apps/OrgPageHost.kt`, `engine/PageMedia.kt` (a page's camera/microphone for its own origin) — the page host's logcat lines (tag `PeelPage`, release builds too; an address's origin only, never a path, query, header or token) and the blank-page fixes (`docs/phases/42-page-host-logs.md`).
-  - `engine/AgentArtifact.kt` (`AgentHandle`, `AgentArtifact`, `AgentMessages`), `Openings.kt` (`AppLinkHandler`) — the ways things open in the page host
+  - `engine/AgentArtifact.kt` (`AgentHandle`, `AgentArtifact`, `AgentMessages`), `AppLinkHandler.kt` (`AppLinkHandler`) — the ways things open in the page host
     (`docs/phases/31-open-paths.md`): `peel://open` and tribe links (`ui/apps/PageOpening.kt` `LocalLinkOpener`, provided at `MainTabs`, which also holds the one org page), the agent's
     DM and a tribe's deliverable lines (`ui/apps/AgentArtifactLines.kt`), Talk cards.
   - `BoxTarget` and `AgentArtifact.boxEntry` (in `engine/AgentArtifact.kt`), `BoxesModel.page(target, title)`, `OrgPageRequest.alone` — a box's Jamie's deliverables in a tribe
@@ -124,11 +124,13 @@ sections for code that isn't written yet.
     opens a public app, `sign_in` sends the account's Sphinx address with the root key, opened public apps stay in Apps.
   - `engine/ModelSight.kt` (`ModelSight`: which pending pictures the model may see), `AttachmentMetadata.kt` (`vision`, `merged`: `{"peel":{"v":1,"vision":true}}` merged into the time-zone metadata), `AgentAttachments` in `AttachmentRules.kt` (32 MB send limit, 4096 px, the Mac note, `jpegName`),
     `AgentToolTitle`/`AgentRequest.words` for `read_attachment`/`attachments.read` — attachments in the agent's DM (`docs/phases/44-agent-attachments.md`): files are held pending until Send (`ui/dashboard/PendingAttachments.kt`, `PendingTray`), pictures become JPEGs; threads still send on pick.
-  - `engine/BoxLink.kt` (`PeelLink`, `BoxChallenge`, `BoxLinkOffer`, `BoxLink`, `BoxClient`/`BoxHttp`), `engine/Boxes.kt` (`BoxesModel`, `Boxes.model`, `BoxWords`), `account/BoxStore.kt` (`KeystoreBoxStore`), `account/HiveStore.kt` (`LegacyHiveCleanup`), `Engine.signBoxLink` — Peel linked to a strut box
-    (`docs/phases/45-box-link.md`, port of peel#574): `peel://strut/link`, renewal, You › Stadeum servers (always shown with linking instructions when empty); a box's page is the one page host's. Legacy `hive.<account>.v1` credentials are silently deleted on launch and account wipe.
+  - `engine/BoxLink.kt` (`PeelLink`, `BoxChallenge`, `BoxLinkOffer`, `BoxLink`, `BoxClient`/`BoxHttp`), `engine/Boxes.kt` (`BoxesModel`, `Boxes.model`, `BoxWords`), `account/BoxStore.kt` (`KeystoreBoxStore`), `account/LegacyHive.kt` (`LegacyHive`), `Engine.signBoxLink` — Peel linked to a strut box
+    (`docs/phases/45-box-link.md`, port of peel#574): `peel://strut/link`, renewal, You › Stadeum servers (always shown with linking instructions when empty); a box's page is the one page host's. Linked Stadeum servers are all Peel links to (`docs/phases/65-stadeum-only.md`): what an earlier build kept of Hive goes unsaid once the account opens (`LegacyHive.forget`: the wallet's grants to the pairing's workspaces, then the pairing, then the pinned-app records).
   - `engine/BoxPlaces.kt` (`BoxPlaces`, `PlacesClient`), `engine/BoxJamies.kt` (`TribeJamie`, `BoxJamies`, `Boxes.jamies`), `BoxesModel.asMember`,
     `Engine.approveWaitingMember`/`incoming`, `ui/details/TribeJamieSection.kt` — Jamie in a tribe from a box (`docs/phases/54-jamie-from-a-box.md`,
     strut's jamie-in-tribes item 7): the owner's Jamie row picks a linked box (`/people/places`), Jamie's join approved by the box's key.
+    Under it, "One Jamie" (`TribeJamie.otherJamies`, `BoxJamies.others`/`removeOther`, `TribeOwner`, `Engine.listedMembers`/`tribeOwner`): each other
+    Jamie in the tribe (marked, or sharing Jamie's name) by name and key, with a Remove that asks first; nothing said until every linked box answered.
   - `WorkspaceApp.box`/`isOwn`/`boxListing`/`boxKey` (`engine/WorkspaceApps.kt`), `BoxClient.apps`, `BoxesModel.readApps`/`apps`/`unreadApps`/`page(app)`,
     `AppsListing.apps`/`several`, `AppsOpenDecision.tap`, `ui/apps/AppOpening.kt` (`rememberAppOpener`) — a linked box's apps in Apps (`docs/phases/59-box-apps.md`):
     read as the member, every app but `strut/views`, keyed `box:<url>#<name>`, opened alone on the box.

@@ -9,7 +9,7 @@ import org.json.JSONTokener
 // (`ProposalRecord`, `ProposalCard`, `StrutProposals`, `TribePost`, `KeptProposal`) for one use only: a linked box's Jamie's proposal
 // post in a tribe (docs/phases/61-box-proposal-cards.md; peel's docs/box-proposals.md §1.1). Pure; JVM-tested (`ProposalTest`).
 //
-// Not ported, by the plan's D6 and D8: Hive's tribe cards (`StrutProposals` with a `workspace`), Peel's own strut's cards (the bridge's
+// Not ported, by the plan's D6 and D8: a workspace's tribe cards (`StrutProposals` with a `workspace`, Hive's), Peel's own strut's cards (the bridge's
 // `approve` requests), a workspace's list at the end of the agent chat, the owner's answer by a reply (`TribeDecider`, `answerInTribe`),
 // and the dates strut writes on a record (nothing here shows them).
 

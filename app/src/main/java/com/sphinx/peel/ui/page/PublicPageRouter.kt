@@ -28,7 +28,7 @@ class PublicPageRouter(private val opened: (link: PublicAppLink, invited: Boolea
     var page by mutableStateOf<PublicAppLink?>(null)
         private set
 
-    /// An org's page on screen, if any (iOS `orgPage`): a workspace's app, a deliverable, a tapped Hive link.
+    /// An org's page on screen, if any (iOS `orgPage`): a box's app or a deliverable.
     var orgPage by mutableStateOf<OrgPageRequest?>(null)
         private set
 

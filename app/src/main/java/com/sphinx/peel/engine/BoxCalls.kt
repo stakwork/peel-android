@@ -20,8 +20,7 @@ import org.json.JSONObject
 // group call now on the call server's LiveKit (`GET /voice/calls`). Choosing one makes a room and a key, asks the box in first
 // (`POST /voice/calls`), then posts the link with the key after `#` and joins encrypted. Anyone linked to the box that is in a call
 // joins with their own ticket from it (`POST /voice/calls/ticket`), so what they ask Jamie runs as them. Pure but for the HTTP
-// (behind [BoxHttp]), JVM-tested (`BoxCallsTest`). Not ported: Hive's orgs in the call menu (Android never had them:
-// `HiveClient.startCall` is kept unused, docs/phases/26-talk-to-jamie.md).
+// (behind [BoxHttp]), JVM-tested (`BoxCallsTest`).
 //
 // The same read says whether a box takes a Talk call (docs/phases/60-box-talk.md, peel's docs/box-talk.md): any box whose
 // `GET /voice/calls` answers 200 has a voice service, and its strut forwards a 1:1 `POST /voice/calls` (no `mode`) from the person's
