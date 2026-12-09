@@ -85,7 +85,8 @@ fun TribeLinkCard(
     }
     val detail = when {
         deleted -> stringResource(R.string.conv_tribe_deleted)
-        read is LinkedTribe.Failed -> read.message
+        // The reason stays in `Failed.message`: an exception's own words are English and often technical.
+        read is LinkedTribe.Failed -> stringResource(R.string.conv_tribe_could_not_load)
         !info?.description.isNullOrBlank() -> info?.description?.trim().orEmpty()
         loading -> stringResource(R.string.conv_tribe_loading_detail)
         link.host != null -> link.host

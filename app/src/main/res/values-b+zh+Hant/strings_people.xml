@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ppl_tribe_details">部落詳情</string>
-    <string name="ppl_tags_desc">標籤：%1$s</string>
     <string name="ppl_seen_here">在此處顯示的資料</string>
     <string name="ppl_tribe_link">部落連結</string>
     <string name="ppl_tribe_link_qr">部落連結 QR Code</string>
@@ -106,7 +105,6 @@
     <string name="ppl_tribe_default_name">部落</string>
     <string name="ppl_picture">圖片</string>
     <string name="ppl_description">簡介</string>
-    <string name="ppl_tags_field">標籤（以逗號分隔）</string>
     <string name="ppl_price_to_join">入群費用 (sats)</string>
     <string name="ppl_price_per_message">每則訊息費用 (sats)</string>
     <string name="ppl_escrow_amount">託管金額 (sats)</string>

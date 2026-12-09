@@ -1,7 +1,12 @@
 package com.sphinx.peel.engine
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,5 +67,26 @@ class LinkedTribeCacheTest {
         assertTrue(cache[link] is LinkedTribe.Failed)
         cache.load(link, again = true)
         assertEquals(LinkedTribe.Deleted, cache[link])
+    }
+
+    @Test
+    fun `a load cut off when the card leaves the screen is not a failure, and loads again`() = runBlocking {
+        var calls = 0
+        val started = CompletableDeferred<Unit>()
+        val cache = LinkedTribeCache(
+            ownHost = { host },
+            fetch = { _, _ ->
+                calls++
+                if (calls == 1) { started.complete(Unit); awaitCancellation() }
+                sampleInfo()
+            },
+        )
+        val link = TribeLinks.Named(key, host)
+        val job = launch { cache.load(link) }
+        started.await()
+        job.cancelAndJoin()
+        assertNull(cache[link])
+        cache.load(link)
+        assertEquals(LinkedTribe.Loaded(sampleInfo()), cache[link])
     }
 }

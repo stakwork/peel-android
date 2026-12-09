@@ -92,6 +92,18 @@
     <string name="conv_send">发送</string>
     <string name="conv_record_voice">录制语音消息</string>
     <string name="conv_agent_tag">代理</string>
+    <string name="conv_tribe_loading">正在加载部落</string>
+    <string name="conv_tribe_loading_detail">正在加载…</string>
+    <string name="conv_tribe_on_host">%1$s 上的部落</string>
+    <string name="conv_tribe_fallback">部落</string>
+    <string name="conv_tribe_deleted">此部落已被删除。</string>
+    <string name="conv_tribe_could_not_load">无法加载此部落。</string>
+    <string name="conv_tribe_joined">已加入</string>
+    <string name="conv_tribe_private">私密</string>
+    <string name="conv_tribe_price_to_join">加入需 %1$s</string>
+    <string name="conv_tribe_open">打开</string>
+    <string name="conv_tribe_join">加入</string>
+    <string name="conv_tribe_try_again">重试</string>
     <plurals name="conv_replies">
         <item quantity="other">%1$d 条回复</item>
     </plurals>
