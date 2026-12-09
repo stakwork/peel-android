@@ -160,7 +160,7 @@ class BoxAppsTest {
         assertEquals(listOf(base), model.unreadApps.map { it.url })
         // Named by its short name when unreadable.
         assertEquals(listOf("127.0.0.1"), AppsOpenDecision.unreadNames(model.unreadApps))
-        assertEquals("Couldn't read 127.0.0.1 just now. Pull to try again.", AppsOpenDecision.unreadNote(AppsOpenDecision.unreadNames(model.unreadApps)))
+        assertEquals(AppsOpenDecision.Note.Unread("127.0.0.1"), AppsOpenDecision.unreadNote(AppsOpenDecision.unreadNames(model.unreadApps)))
 
         answer = { BoxResponse(503, "{}") }
         model.readApps()

@@ -143,6 +143,10 @@
     <string name="misc_apps_no_results">No results</string>
     <string name="misc_apps_nothing_matches">Nothing matches “%1$s”.</string>
     <string name="misc_apps_no_servers">No Stadeum servers yet</string>
+    <string name="misc_how_to_link_server">To link Peel to a Stadeum server, choose Link Peel in Connect in its Jamie app.</string>
+    <string name="misc_apps_from_servers">Apps from your Stadeum servers show here.</string>
+    <string name="misc_apps_did_not_answer">%1$s did not answer. Pull to try again.</string>
+    <string name="misc_apps_unread_note">Couldn\'t read %1$s just now. Pull to try again.</string>
     <string name="misc_apps_unreadable">Couldn\'t read the apps</string>
     <string name="misc_apps_none_yet">No apps yet</string>
     <string name="misc_apps_recent">Recent</string>

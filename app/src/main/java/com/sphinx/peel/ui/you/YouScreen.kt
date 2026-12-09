@@ -101,7 +101,6 @@ import com.sphinx.peel.engine.Sats
 import com.sphinx.peel.engine.BoxLink
 import com.sphinx.peel.engine.Boxes
 import com.sphinx.peel.engine.BoxesModel
-import com.sphinx.peel.engine.BoxWords
 import androidx.compose.foundation.combinedClickable
 import com.sphinx.peel.engine.paymentConfirmationMsat
 import com.sphinx.peel.engine.setPaymentConfirmation
@@ -1469,7 +1468,7 @@ private fun BoxesSection(model: BoxesModel) {
             Text(line, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.attention, modifier = Modifier.padding(start = 8.dp, top = 8.dp, end = 8.dp))
         }
         Text(
-            BoxWords.HOW_TO_LINK, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText,
+            stringResource(R.string.misc_how_to_link_server), style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText,
             modifier = Modifier.padding(start = 8.dp, top = 8.dp, end = 8.dp),
         )
         Spacer(Modifier.height(24.dp))

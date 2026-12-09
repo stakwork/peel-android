@@ -16,19 +16,28 @@ object AppsOpenDecision {
     /// The short names of the boxes that did not answer ([BoxesModel.unreadApps], only boxes still linked).
     fun unreadNames(boxes: List<BoxLink>): List<String> = boxes.map { it.shortName }
 
-    const val LINK_SERVER = BoxWords.HOW_TO_LINK
-    const val NO_APPS = "Apps from your Stadeum servers show here."
+    /// What the Apps list says about itself; the screen puts each in words (`AppsScreen`'s string resources).
+    sealed interface Note {
+        /// No server linked: how to link one.
+        data object LinkServer : Note
+        /// Linked servers that answered with no apps.
+        data object NoApps : Note
+        /// No apps, and [names] (the servers' short names) did not answer.
+        data class DidNotAnswer(val names: String) : Note
+        /// Some apps are listed, but [names] could not be read (iOS `UnreadNote`).
+        data class Unread(val names: String) : Note
+    }
 
     /// The words under the Talk rows when the apps are empty (iOS footer). [liveEmpty]: no box linked, so
     /// nothing is read.
-    fun emptyText(liveEmpty: Boolean, unread: List<String>): String = when {
-        liveEmpty -> LINK_SERVER
-        unread.isEmpty() -> NO_APPS
+    fun emptyNote(liveEmpty: Boolean, unread: List<String>): Note = when {
+        liveEmpty -> Note.LinkServer
+        unread.isEmpty() -> Note.NoApps
         else -> didNotAnswer(unread)
     }
 
-    fun didNotAnswer(unread: List<String>) = "${unread.joinToString(", ")} did not answer. Pull to try again."
+    fun didNotAnswer(unread: List<String>) = Note.DidNotAnswer(unread.joinToString(", "))
 
     /// iOS `UnreadNote`: shown under the apps when some are listed.
-    fun unreadNote(unread: List<String>) = "Couldn't read ${unread.joinToString(", ")} just now. Pull to try again."
+    fun unreadNote(unread: List<String>) = Note.Unread(unread.joinToString(", "))
 }

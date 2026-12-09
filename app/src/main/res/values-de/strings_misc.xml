@@ -143,6 +143,10 @@
     <string name="misc_apps_no_results">Keine Ergebnisse</string>
     <string name="misc_apps_nothing_matches">Keine Treffer für „%1$s“.</string>
     <string name="misc_apps_no_servers">Noch keine Stadeum-Server</string>
+    <string name="misc_how_to_link_server">Um Peel mit einem Stadeum-Server zu verknüpfen, wähle in dessen Jamie-App unter „Connect“ die Option „Link Peel“.</string>
+    <string name="misc_apps_from_servers">Hier erscheinen Apps deiner Stadeum-Server.</string>
+    <string name="misc_apps_did_not_answer">%1$s hat nicht geantwortet. Zum erneuten Versuchen nach unten ziehen.</string>
+    <string name="misc_apps_unread_note">%1$s konnte gerade nicht gelesen werden. Zum erneuten Versuchen nach unten ziehen.</string>
     <string name="misc_apps_unreadable">Apps konnten nicht gelesen werden</string>
     <string name="misc_apps_none_yet">Noch keine Apps</string>
     <string name="misc_apps_recent">Zuletzt</string>

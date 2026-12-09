@@ -20,10 +20,10 @@ class AppsOpenDecisionTest {
     }
 
     @Test fun `the empty words`() {
-        assertEquals(BoxWords.HOW_TO_LINK, AppsOpenDecision.emptyText(true, emptyList()))
-        assertEquals(BoxWords.HOW_TO_LINK, AppsOpenDecision.emptyText(true, listOf("peel")))
-        assertEquals("Apps from your Stadeum servers show here.", AppsOpenDecision.emptyText(false, emptyList()))
-        assertEquals("peel, beta did not answer. Pull to try again.", AppsOpenDecision.emptyText(false, listOf("peel", "beta")))
-        assertEquals("Couldn't read peel, beta just now. Pull to try again.", AppsOpenDecision.unreadNote(listOf("peel", "beta")))
+        assertEquals(AppsOpenDecision.Note.LinkServer, AppsOpenDecision.emptyNote(true, emptyList()))
+        assertEquals(AppsOpenDecision.Note.LinkServer, AppsOpenDecision.emptyNote(true, listOf("peel")))
+        assertEquals(AppsOpenDecision.Note.NoApps, AppsOpenDecision.emptyNote(false, emptyList()))
+        assertEquals(AppsOpenDecision.Note.DidNotAnswer("peel, beta"), AppsOpenDecision.emptyNote(false, listOf("peel", "beta")))
+        assertEquals(AppsOpenDecision.Note.Unread("peel, beta"), AppsOpenDecision.unreadNote(listOf("peel", "beta")))
     }
 }

@@ -182,9 +182,9 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
                     OpenedAppRow(app, onOpen = { onOpenPublic(app.link) }, onRemove = { storage.forgetPublicApp(app.link) })
                 }
                 if (unread.isNotEmpty() && apps.isNotEmpty() && !reading) {
-                    item { Note(AppsOpenDecision.unreadNote(unread)) }
+                    item { Note(noteText(AppsOpenDecision.unreadNote(unread))) }
                 } else if (apps.isEmpty() && homes.isNotEmpty() && !reading) {
-                    item { Note(AppsOpenDecision.emptyText(nothingRead, unread)) }
+                    item { Note(noteText(AppsOpenDecision.emptyNote(nothingRead, unread))) }
                 }
             }
             when {
@@ -192,10 +192,10 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
                 apps.isNotEmpty() && shown.isEmpty() -> Centered(stringResource(R.string.misc_apps_no_results), stringResource(R.string.misc_apps_nothing_matches, query.trim()))
                 opened.isNotEmpty() && shown.isEmpty() && query.isNotBlank() -> Centered(stringResource(R.string.misc_apps_no_results), stringResource(R.string.misc_apps_nothing_matches, query.trim()))
                 apps.isEmpty() && homes.isNotEmpty() -> if (reading) Spinner()
-                apps.isEmpty() && nothingRead -> Centered(stringResource(R.string.misc_apps_no_servers), AppsOpenDecision.LINK_SERVER)
+                apps.isEmpty() && nothingRead -> Centered(stringResource(R.string.misc_apps_no_servers), noteText(AppsOpenDecision.Note.LinkServer))
                 apps.isEmpty() && reading -> Spinner()
-                apps.isEmpty() && unread.isNotEmpty() -> Centered(stringResource(R.string.misc_apps_unreadable), AppsOpenDecision.didNotAnswer(unread))
-                apps.isEmpty() -> Centered(stringResource(R.string.misc_apps_none_yet), AppsOpenDecision.NO_APPS)
+                apps.isEmpty() && unread.isNotEmpty() -> Centered(stringResource(R.string.misc_apps_unreadable), noteText(AppsOpenDecision.didNotAnswer(unread)))
+                apps.isEmpty() -> Centered(stringResource(R.string.misc_apps_none_yet), noteText(AppsOpenDecision.Note.NoApps))
             }
         }
     }
@@ -294,4 +294,13 @@ private fun Centered(title: String, body: String) = Box(Modifier.fillMaxSize().p
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Theme.colors.text)
         Text(body, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText)
     }
+}
+
+/// [note] in the device language.
+@Composable
+private fun noteText(note: AppsOpenDecision.Note): String = when (note) {
+    AppsOpenDecision.Note.LinkServer -> stringResource(R.string.misc_how_to_link_server)
+    AppsOpenDecision.Note.NoApps -> stringResource(R.string.misc_apps_from_servers)
+    is AppsOpenDecision.Note.DidNotAnswer -> stringResource(R.string.misc_apps_did_not_answer, note.names)
+    is AppsOpenDecision.Note.Unread -> stringResource(R.string.misc_apps_unread_note, note.names)
 }

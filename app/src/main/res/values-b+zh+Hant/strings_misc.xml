@@ -143,6 +143,10 @@
     <string name="misc_apps_no_results">無結果</string>
     <string name="misc_apps_nothing_matches">沒有符合「%1$s」的結果。</string>
     <string name="misc_apps_no_servers">還沒有 Stadeum 伺服器</string>
+    <string name="misc_how_to_link_server">要將 Peel 連結到 Stadeum 伺服器，請在該伺服器的 Jamie 應用程式中，於「Connect」裡選擇「Link Peel」。</string>
+    <string name="misc_apps_from_servers">你的 Stadeum 伺服器上的應用程式會顯示在這裡。</string>
+    <string name="misc_apps_did_not_answer">%1$s 沒有回應。下拉重試。</string>
+    <string name="misc_apps_unread_note">暫時無法讀取 %1$s。下拉重試。</string>
     <string name="misc_apps_unreadable">無法讀取應用程式列表</string>
     <string name="misc_apps_none_yet">尚無應用程式</string>
     <string name="misc_apps_recent">最近</string>

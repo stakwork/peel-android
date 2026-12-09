@@ -485,9 +485,6 @@ object BoxWords {
         return "${offer.host} will know your Sphinx account as $who: your @jamie in its tribes runs as $who, " +
             "and Peel opens its apps as $who. Link only if you just asked for this there."
     }
-
-    /// Where a box is linked from, for the rows.
-    const val HOW_TO_LINK = "To link Peel to a Stadeum server, choose Link Peel in Connect in its Jamie app."
 }
 
 /// The boxes of the open account: one [BoxesModel] (iOS `AppModel.boxes`). Its work runs on the
