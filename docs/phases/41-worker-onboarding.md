@@ -32,7 +32,9 @@ this half depends on neither.
   keeps a contact info only when it is `<pubkey>_<lsp_pubkey>_<scid>` (`ContactCode.contactInfo`, lower-cased) and its pubkey is
   `key`. `Engine.signInAddress()` is `Setting.CONTACT_INFO` (what the core reported at registering) checked against `accountKey`,
   and `Engine.signVisitor` adds it with the root key only: none before registering, none rather than another key's, none with a
-  domain's LUD-05 key (a new identity stays unlinkable). Nothing new is signed. Both ways a sign-in is answered (the sheet's yes and
+  domain's LUD-05 key (a new identity stays unlinkable). When the challenge claims `signAddress: true` (strut#987), the address is
+  signed with it, `${challenge}\n${address}` (`VisitorChallenge.message`), so nothing in between can change where a payout goes;
+  without the claim (an older strut) the challenge is signed alone, as before. Both ways a sign-in is answered (the sheet's yes and
   a held connection) return `signVisitor`'s result, so both carry it; `WalletHost` is unchanged.
 - **Vectors**: `src/test/resources/wallet-vectors.json` is strut main at 319d3d6, byte for byte the copy iOS #557 holds: it adds
   #689's two `sign_in_replies` and `sign_in_addresses`, and #690's `native_apps` (not run here). Every older list is unchanged.
