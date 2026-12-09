@@ -1,5 +1,7 @@
 package com.sphinx.peel.storage
 
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -111,6 +113,41 @@ class StorageConversationOrderTest {
         val row = s.conversations().single()
         assertEquals(100L, row.lastTimestamp)
         assertEquals("Message deleted", row.previewLine)
+    }
+
+    /// A contact ready from before `contact.addedAt` existed, as an upgraded database holds it: ready, no time.
+    private fun clearAddedAt(account: String, pubkey: String) {
+        val file = ApplicationProvider.getApplicationContext<Context>().getDatabasePath("peel-$account.db")
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("UPDATE contact SET addedAt = NULL WHERE pubkey = ?", arrayOf(pubkey))
+        }
+    }
+
+    @Test
+    fun `marking everyone ready again does not move an older chat with no message to the top`() {
+        val account = "test-${System.nanoTime()}"
+        val s = Storage(ApplicationProvider.getApplicationContext(), account = account)
+        s.chat("quiet", "Quiet"); s.chat("talk", "Talk")
+        s.insertMessages(listOf(msg("talk", 0, 100)))
+        clearAddedAt(account, "quiet")
+        // A key exchange from someone new marks every contact the core holds ready again.
+        s.markContactsReady(listOf("quiet", "talk", "new"))
+        s.upsertContact("quiet", "Quiet", null, isTribe = false, ready = true)
+        assertEquals(listOf("new", "talk", "quiet"), s.conversations().map { it.chat })
+    }
+
+    @Test
+    fun `an upgraded contact sorts by its first message, a key exchange included`() {
+        val account = "test-${System.nanoTime()}"
+        var s = Storage(ApplicationProvider.getApplicationContext(), account = account)
+        s.chat("old", "Old"); s.chat("talk", "Talk")
+        s.insertMessages(listOf(msg("old", 10, 300), msg("talk", 0, 200)))
+        clearAddedAt(account, "old")
+        s.close()
+        val file = ApplicationProvider.getApplicationContext<Context>().getDatabasePath("peel-$account.db")
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 21 }
+        s = Storage(ApplicationProvider.getApplicationContext(), account = account)
+        assertEquals(listOf("old", "talk"), s.conversations().map { it.chat })
     }
 
     @Test

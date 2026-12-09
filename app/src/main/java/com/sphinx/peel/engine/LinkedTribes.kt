@@ -1,6 +1,7 @@
 package com.sphinx.peel.engine
 
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,10 +53,19 @@ class LinkedTribeCache(
         val result = try {
             val info = fetch(link.pubkey, effectiveHost)
             if (info.deleted) LinkedTribe.Deleted else LinkedTribe.Loaded(info)
+        } catch (e: CancellationException) {
+            // The card left the screen mid-fetch: not a failure. Forget the entry so it loads again when it comes back.
+            remove(link)
+            throw e
         } catch (e: Exception) {
             LinkedTribe.Failed(e.message?.takeIf { it.isNotBlank() } ?: "Could not load tribe.")
         }
         put(link, result)
+    }
+
+    private fun remove(link: TribeLinks.Named) {
+        map.remove(link)
+        _entries.value = LinkedHashMap(map)
     }
 
     private fun put(link: TribeLinks.Named, state: LinkedTribe) {

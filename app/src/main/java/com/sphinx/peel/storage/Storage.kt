@@ -1344,7 +1344,9 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             put("photoUrl", if (tribe) (if (keepTribeInfo) existing?.photoUrl else null) else (photoUrl ?: existing?.photoUrl))
             put("isTribe", if (tribe) 1 else 0)
             put("ready", if (ready || existing?.ready == true) 1 else 0)
-            put("addedAt", existing?.addedAt ?: if (ready) System.currentTimeMillis() else null)
+            // Stamped only as the contact becomes ready: one already ready from before `addedAt` existed keeps none (v22 gives it
+            // its first message's time), or the next write would move every such chat to the top at once.
+            put("addedAt", existing?.addedAt ?: if (ready && existing?.ready != true) System.currentTimeMillis() else null)
             // `CONFLICT_REPLACE` replaces the whole row — a price fetched
             // by `updateTribeInfo` must survive the next ordinary message
             // from the same tribe, or it would be silently wiped back to
@@ -1405,7 +1407,9 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                     put("photoUrl", existing?.photoUrl)
                     put("isTribe", if (existing?.isTribe == true) 1 else 0)
                     put("ready", 1)
-                    put("addedAt", existing?.addedAt ?: System.currentTimeMillis())
+                    // Only a contact becoming ready now is stamped (as in `upsertContact`): marking everyone ready again after a
+                    // key exchange must not give every older chat with no message today's time.
+                    put("addedAt", existing?.addedAt ?: if (existing?.ready == true) null else System.currentTimeMillis())
                     put("pricePerMessageMsat", existing?.pricePerMessageMsat ?: 0)
                     put("escrowMsat", existing?.escrowMsat ?: 0)
                     put("isNew", if (existing?.isNew == true) 1 else 0)
@@ -2329,7 +2333,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
 
     companion object {
         /// The schema version the app's database is at (a seam: tests assert it rather than a number of their own).
-        const val VERSION = 21
+        const val VERSION = 22
     }
 
     fun deleteAccount() {
@@ -2367,6 +2371,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             v19(db)
             v20(db)
             v21(db)
+            v22(db)
         }
 
         // Append only, same rule PeelCore's migrator follows: a new version
@@ -2393,6 +2398,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             if (oldVersion < 19) v19(db)
             if (oldVersion < 20) v20(db)
             if (oldVersion < 21) v21(db)
+            if (oldVersion < 22) v22(db)
         }
 
         private fun v1(db: SQLiteDatabase) {
@@ -2406,6 +2412,17 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         // `contact.addedAt` (PeelCore's v43): when a contact was added, the time a chat with no message sorts by. Not set for rows stored before, which stay last.
         private fun v21(db: SQLiteDatabase) {
             db.execSQL("ALTER TABLE contact ADD COLUMN addedAt INTEGER")
+        }
+
+        // `contact.addedAt` backfilled from each contact's first stored message (PeelCore's v44), so a contact from before v21
+        // sorts by when it was added (its key exchange, at the latest) instead of last.
+        private fun v22(db: SQLiteDatabase) {
+            // A message table with no times (only the bare schemas the migration tests build) has nothing to backfill from.
+            val hasTimes = db.rawQuery("PRAGMA table_info(message)", null).use { c ->
+                generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow("name")) else null }.any { it == "timestamp" }
+            }
+            if (!hasTimes) return
+            db.execSQL("UPDATE contact SET addedAt = (SELECT MIN(timestamp) FROM message WHERE chat = contact.pubkey) WHERE addedAt IS NULL")
         }
 
         private fun v2(db: SQLiteDatabase) {

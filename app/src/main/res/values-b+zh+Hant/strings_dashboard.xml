@@ -3,6 +3,10 @@
     <string name="dash_could_not_mark_read">無法標記為已讀。</string>
     <string name="dash_could_not_mark_unread">無法標記為未讀。</string>
     <string name="dash_could_not_change_notifications">無法變更通知設定。</string>
+    <string name="dash_delete_contact">刪除聯絡人</string>
+    <string name="dash_delete_contact_title">刪除 %1$s 和你們的聊天紀錄？</string>
+    <string name="dash_delete">刪除</string>
+    <string name="dash_could_not_delete_contact">無法刪除該聯絡人。</string>
     <string name="dash_unmute">取消靜音</string>
     <string name="dash_mute">靜音</string>
     <string name="dash_notify_about">通知範圍</string>

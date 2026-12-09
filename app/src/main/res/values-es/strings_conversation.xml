@@ -105,6 +105,7 @@
     <string name="conv_tribe_on_host">Tribu en %1$s</string>
     <string name="conv_tribe_fallback">Tribu</string>
     <string name="conv_tribe_deleted">Esta tribu fue eliminada.</string>
+    <string name="conv_tribe_could_not_load">No se pudo cargar esta tribu.</string>
     <string name="conv_tribe_joined">Unido</string>
     <string name="conv_tribe_private">Privada</string>
     <string name="conv_tribe_price_to_join">%1$s para unirse</string>
