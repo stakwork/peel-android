@@ -220,4 +220,22 @@
     <string name="misc_you_help">Ayuda</string>
     <string name="misc_you_compress_videos">Comprimir vídeos grandes</string>
     <string name="misc_you_compress_videos_note">Comprime automáticamente los vídeos de más de 100 MB antes de subirlos.</string>
+    <string name="misc_you_pin_opt_every_time">Cada vez que se abre Peel</string>
+    <string name="misc_you_pin_1h">Después de 1 hora</string>
+    <string name="misc_you_pin_4h">Después de 4 horas</string>
+    <string name="misc_you_pin_12h">Después de 12 horas</string>
+    <string name="misc_you_pin_24h">Después de un día</string>
+    <string name="misc_you_pin_never">No pedir nunca el PIN</string>
+    <string name="misc_you_over_100">Más de 100 sats</string>
+    <string name="misc_you_over_1000">Más de 1.000 sats</string>
+    <string name="misc_you_over_10000">Más de 10.000 sats</string>
+    <string name="misc_update_available_title">Peel %1$s está disponible</string>
+    <string name="misc_update_current_version">Tienes %1$s.</string>
+    <string name="misc_update_action">Actualizar</string>
+    <string name="misc_update_later">Más tarde</string>
+    <string name="misc_update_downloading_title">Descargando %1$s</string>
+    <string name="misc_update_permission_title">Permitir que Peel instale actualizaciones</string>
+    <string name="misc_update_permission_body">Android necesita tu permiso antes de que Peel pueda instalar su propia actualización. Permite \"Instalar aplicaciones desconocidas\" para Peel en la siguiente pantalla y vuelve aquí; la actualización continuará desde este punto.</string>
+    <string name="misc_update_open_settings">Abrir ajustes</string>
+    <string name="misc_update_failed_title">La actualización no terminó</string>
 </resources>

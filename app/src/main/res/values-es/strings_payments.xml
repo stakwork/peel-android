@@ -105,4 +105,11 @@
     <string name="pay_fact_amount">Cantidad</string>
     <string name="pay_fact_hash">Hash del pago</string>
     <string name="pay_hash_copied">Hash del pago copiado</string>
+    <string name="pay_problem_no_amount">Esta factura no indica una cantidad, así que no se puede pagar aquí.</string>
+    <string name="pay_problem_expired">Esta factura ha caducado. No se ha pagado nada.</string>
+    <string name="pay_problem_own">Esta es tu propia factura.</string>
+    <string name="pay_problem_pending">Esta factura se está pagando.</string>
+    <string name="pay_problem_already_paid">Esta factura ya se ha pagado.</string>
+    <string name="pay_problem_balance_unknown">Tu saldo aún no se conoce.</string>
+    <string name="pay_problem_insufficient_balance">Supera tu saldo (con margen para las comisiones de envío).</string>
 </resources>

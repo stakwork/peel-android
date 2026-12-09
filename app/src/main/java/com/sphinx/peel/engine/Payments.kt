@@ -129,32 +129,45 @@ fun Engine.requestInvoiceOf(body: String?): Invoice? {
     return bolt11?.let { runCatching { decodeInvoice(it) }.getOrNull() }
 }
 
-/// What stops paying this invoice from here, in words, as paying it checks
-/// (the confirmation threshold aside): no amount, expired, this account's
-/// own, pending or paid, or more than the balance less the fee reserve.
+/// Structured reason an invoice cannot be paid right now, so UI checks never match on English wording.
+enum class InvoiceProblem(val message: String) {
+    NO_AMOUNT("This invoice names no amount, so it can't be paid here."),
+    EXPIRED("This invoice has expired. Nothing was paid."),
+    OWN("This is your own invoice."),
+    PENDING("This invoice is being paid."),
+    ALREADY_PAID("This invoice was already paid."),
+    BALANCE_UNKNOWN("Your balance isn't known yet."),
+    INSUFFICIENT_BALANCE("That is more than your balance (with room for routing fees)."),
+}
+
+/// What stops paying this invoice from here, as a structured reason (the
+/// confirmation threshold aside): no amount, expired, this account's own,
+/// pending or paid, or more than the balance less the fee reserve.
 /// Null when nothing does. Reads only storage, so a screen can ask before
 /// offering Pay. PeelCore also refuses an invoice another device made
 /// through the same server (`isOurRequest`) and subtracts sats waiting for
 /// people to come online, as this does.
-fun Engine.invoiceProblem(invoice: Invoice): String? {
-    if (invoice.amountMsat <= 0) return "This invoice names no amount, so it can't be paid here."
-    if (invoice.isExpired()) return "This invoice has expired. Nothing was paid."
+fun Engine.invoiceProblemKind(invoice: Invoice): InvoiceProblem? {
+    if (invoice.amountMsat <= 0) return InvoiceProblem.NO_AMOUNT
+    if (invoice.isExpired()) return InvoiceProblem.EXPIRED
     val parts = PaymentRules.contactInfoParts(storage.value(Setting.CONTACT_INFO))
-    if (invoice.payee == parts?.get(0)) return "This is your own invoice."
+    if (invoice.payee == parts?.get(0)) return InvoiceProblem.OWN
     when (storage.paidState(invoice.paymentHash)) {
-        Storage.PaidState.OWN -> return "This is your own invoice."
-        Storage.PaidState.PENDING -> return "This invoice is being paid."
-        Storage.PaidState.PAID -> return "This invoice was already paid."
+        Storage.PaidState.OWN -> return InvoiceProblem.OWN
+        Storage.PaidState.PENDING -> return InvoiceProblem.PENDING
+        Storage.PaidState.PAID -> return InvoiceProblem.ALREADY_PAID
         null -> {}
     }
     // Our own request, made by our server on another device: paying it would move sats from us to us, or mark it paid with none moved.
-    if (parts != null && invoice.payee == parts[1] && storage.isOurRequest(invoice.paymentHash, parts[0])) return "This is your own invoice."
-    val balance = storage.spendableMsat() ?: return "Your balance isn't known yet."
+    if (parts != null && invoice.payee == parts[1] && storage.isOurRequest(invoice.paymentHash, parts[0])) return InvoiceProblem.OWN
+    val balance = storage.spendableMsat() ?: return InvoiceProblem.BALANCE_UNKNOWN
     if (!PaymentRules.fits(invoice.amountMsat, PaymentRules.feeReserveMsat(invoice.amountMsat), balance)) {
-        return "That is more than your balance (with room for routing fees)."
+        return InvoiceProblem.INSUFFICIENT_BALANCE
     }
     return null
 }
+
+fun Engine.invoiceProblem(invoice: Invoice): String? = invoiceProblemKind(invoice)?.message
 
 // MARK: - Payment history
 

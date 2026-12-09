@@ -100,4 +100,15 @@
         <item quantity="one">%1$s sats from %2$d boost</item>
         <item quantity="other">%1$s sats from %2$d boosts</item>
     </plurals>
+    <string name="conv_tribe_loading">Loading tribe</string>
+    <string name="conv_tribe_loading_detail">Loading…</string>
+    <string name="conv_tribe_on_host">Tribe on %1$s</string>
+    <string name="conv_tribe_fallback">Tribe</string>
+    <string name="conv_tribe_deleted">This tribe has been deleted.</string>
+    <string name="conv_tribe_joined">Joined</string>
+    <string name="conv_tribe_private">Private</string>
+    <string name="conv_tribe_price_to_join">%1$s to join</string>
+    <string name="conv_tribe_open">Open</string>
+    <string name="conv_tribe_join">Join</string>
+    <string name="conv_tribe_try_again">Try again</string>
 </resources>

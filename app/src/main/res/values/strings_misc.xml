@@ -220,4 +220,22 @@
     <string name="misc_you_payments">Payments</string>
     <string name="misc_you_media">Media</string>
     <string name="misc_you_help">Help</string>
+    <string name="misc_you_pin_opt_every_time">Every time Peel opens</string>
+    <string name="misc_you_pin_1h">After 1 hour</string>
+    <string name="misc_you_pin_4h">After 4 hours</string>
+    <string name="misc_you_pin_12h">After 12 hours</string>
+    <string name="misc_you_pin_24h">After a day</string>
+    <string name="misc_you_pin_never">Never ask for PIN</string>
+    <string name="misc_you_over_100">Over 100 sats</string>
+    <string name="misc_you_over_1000">Over 1.000 sats</string>
+    <string name="misc_you_over_10000">Over 10.000 sats</string>
+    <string name="misc_update_available_title">Peel %1$s is available</string>
+    <string name="misc_update_current_version">You have %1$s.</string>
+    <string name="misc_update_action">Update</string>
+    <string name="misc_update_later">Later</string>
+    <string name="misc_update_downloading_title">Downloading %1$s</string>
+    <string name="misc_update_permission_title">Allow Peel to install updates</string>
+    <string name="misc_update_permission_body">Android needs your OK before Peel can install its own update. Allow \"Install unknown apps\" for Peel on the next screen, then come back; the update continues from here.</string>
+    <string name="misc_update_open_settings">Open settings</string>
+    <string name="misc_update_failed_title">Update didn\'t finish</string>
 </resources>

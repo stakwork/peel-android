@@ -130,4 +130,33 @@ class TribeLinksTest {
         assertEquals(listOf(tasks), taken)
         assertEquals(listOf("peel://open?url=http%3A%2F%2Fa.co%2F"), system)
     }
+
+    @Test
+    fun `card extracts a tribe link and strips it from the message text`() {
+        val bare = TribeLinks.card(peel)!!
+        assertEquals(TribeLinks.Named(key, "tribes.v2.sphinx.chat"), bare.link)
+        assertEquals("", bare.text)
+        assertEquals(peel, bare.openUrl)
+
+        val withText = TribeLinks.card("Join us: $official.")!!
+        assertEquals(TribeLinks.Named(key, "tribes.v2.sphinx.chat"), withText.link)
+        assertEquals("Join us:", withText.text)
+        assertEquals(peel, withText.openUrl)
+
+        val named = TribeLinks.card("Come hang in [Builders]($peel)!")!!
+        assertEquals("Come hang in Builders!", named.text)
+
+        val wrapped = TribeLinks.card("See ($peel) soon")!!
+        assertEquals("See soon", wrapped.text)
+    }
+
+    @Test
+    fun `card ignores tribe links inside inline code or fenced code blocks`() {
+        assertNull(TribeLinks.card("`$peel`"))
+        assertNull(TribeLinks.card("```\n$peel\n```"))
+        assertNull(TribeLinks.card("hello world"))
+        val afterCode = TribeLinks.card("`$official` and $peel")!!
+        assertEquals(peel, afterCode.raw)
+        assertEquals("`$official` and", afterCode.text)
+    }
 }

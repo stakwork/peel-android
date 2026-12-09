@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_could_not_mark_read">无法标记为已读。</string>
+    <string name="dash_could_not_mark_unread">无法标记为未读。</string>
+    <string name="dash_could_not_change_notifications">无法更改通知设置。</string>
+    <string name="dash_unmute">取消静音</string>
+    <string name="dash_mute">静音</string>
+    <string name="dash_notify_about">通知范围</string>
+    <string name="dash_selected">已选择</string>
+    <string name="dash_search_this_chat">搜索此聊天</string>
+    <string name="dash_close_search">关闭搜索</string>
+    <string name="dash_newer_match">较新的匹配项</string>
+    <string name="dash_older_match">较早的匹配项</string>
+    <string name="dash_search_results">搜索结果</string>
+    <string name="dash_done">完成</string>
+    <string name="dash_in_thread">在话题中</string>
+    <string name="dash_request_done">%1$s，已完成</string>
+    <string name="dash_tool_failed">失败</string>
+    <string name="dash_attach_unreadable">无法读取该文件。</string>
+    <string name="dash_attach_not_image">这看起来不是图片。</string>
+    <string name="dash_attach_send_failed">无法发送 %1$s。</string>
+    <string name="dash_attach_remove">移除 %1$s</string>
+    <string name="dash_cannot_discard">该消息已无法丢弃。</string>
+    <string name="dash_could_not_resend">无法重新发送。</string>
+    <string name="dash_discard_question">丢弃未发送的消息？</string>
+    <string name="dash_discard">丢弃</string>
+    <string name="dash_retry">重试</string>
+    <string name="dash_dismiss">关闭</string>
+    <string name="dash_back">返回</string>
+    <string name="dash_coming_soon">即将推出</string>
+    <string name="dash_agent_tag">代理</string>
+    <string name="dash_video">视频</string>
+    <string name="dash_play">播放</string>
+    <string name="dash_full_screen">全屏</string>
+    <string name="dash_close">关闭</string>
+    <string name="dash_image">图片</string>
+    <string name="dash_inviter_failed">添加邀请你的人失败：%1$s</string>
+    <string name="dash_inviter_will_retry">暂时未能添加邀请你的人。Peel 将稍后重试。</string>
+    <string name="dash_attach_too_many">一次最多可附加 %1$d 张照片。</string>
+    <string name="dash_attach_too_large">%1$s 太大，无法发送。</string>
+    <string name="dash_attach_too_large_agent">%1$s 太大，无法发送。代理仅支持最大 32 MB 的文件。</string>
+    <string name="dash_proposal_not_all_shown">未显示全部内容。</string>
+</resources>

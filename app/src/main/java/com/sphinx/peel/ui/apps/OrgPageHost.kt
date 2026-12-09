@@ -905,7 +905,7 @@ fun OrgPageScreen(
             onDismissRequest = { controller.notice = null },
             title = { Text(OrgPageRules.NOTICE_TITLE) },
             text = { Text(notice) },
-            confirmButton = { TextButton(onClick = { controller.notice = null }) { Text("OK") } },
+            confirmButton = { TextButton(onClick = { controller.notice = null }) { Text(stringResource(R.string.common_ok)) } },
         )
     }
 }

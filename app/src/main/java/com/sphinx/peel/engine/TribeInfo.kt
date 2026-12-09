@@ -26,10 +26,9 @@ data class TribeInfo(
     /// Staked with each message, paid back later — `"escrow_amount"`.
     val escrowMsat: Long,
     /// What the tribe says about itself, for its details view only —
-    /// `"description"`, `"tags"`, `"owner_alias"`, `"member_count"`. Not
+    /// `"description"`, `"owner_alias"`, `"member_count"`. Not
     /// stored: read again each time the details open.
     val description: String? = null,
-    val tags: List<String> = emptyList(),
     val ownerAlias: String? = null,
     val memberCount: Long? = null,
     /// `"private"`: null when the registry did not say. Only a private tribe is
@@ -53,6 +52,7 @@ data class TribeInfo(
     /// them (what a join needs as its route hint).
     val ownerPubkey: String? = null,
     val ownerRouteHint: String? = null,
+    val deleted: Boolean = false,
 ) {
     companion object {
         /// `pubkey` doesn't match what the registry actually answered —
@@ -76,7 +76,6 @@ data class TribeInfo(
                 pricePerMessageMsat = root.optLong("price_per_message", 0L).coerceAtLeast(0L),
                 escrowMsat = root.optLong("escrow_amount", 0L).coerceAtLeast(0L),
                 description = text("description"),
-                tags = root.optJSONArray("tags")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).trim().takeIf { t -> t.isNotEmpty() } } } ?: emptyList(),
                 ownerAlias = text("owner_alias"),
                 memberCount = if (root.has("member_count")) root.optLong("member_count").takeIf { it > 0 } else null,
                 isPrivate = if (root.has("private") && !root.isNull("private")) root.optBoolean("private") else null,
@@ -90,6 +89,7 @@ data class TribeInfo(
                 pin = text("pin"),
                 ownerPubkey = text("owner_pubkey"),
                 ownerRouteHint = text("owner_route_hint"),
+                deleted = root.optBoolean("deleted", false),
             )
         }
 

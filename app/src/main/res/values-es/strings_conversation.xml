@@ -100,4 +100,15 @@
     <string name="video_ready_chip">%1$s está listo para enviar</string>
     <string name="video_busy">Otro vídeo todavía se está preparando.</string>
     <string name="video_remove">Quitar vídeo</string>
+    <string name="conv_tribe_loading">Cargando tribu</string>
+    <string name="conv_tribe_loading_detail">Cargando…</string>
+    <string name="conv_tribe_on_host">Tribu en %1$s</string>
+    <string name="conv_tribe_fallback">Tribu</string>
+    <string name="conv_tribe_deleted">Esta tribu fue eliminada.</string>
+    <string name="conv_tribe_joined">Unido</string>
+    <string name="conv_tribe_private">Privada</string>
+    <string name="conv_tribe_price_to_join">%1$s para unirse</string>
+    <string name="conv_tribe_open">Abrir</string>
+    <string name="conv_tribe_join">Unirse</string>
+    <string name="conv_tribe_try_again">Reintentar</string>
 </resources>

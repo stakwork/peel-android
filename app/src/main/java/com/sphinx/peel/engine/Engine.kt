@@ -178,6 +178,11 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         fetch = { row, cachedOnly, upTo, progress -> downloadAttachment(row, cachedOnly, upTo, progress) },
         autoOn = { autoDownloadsMedia() },
     )
+    /// Bounded cache of tribe metadata for in-message tribe link cards
+    /// (PeelUI's `AppModel.linkedTribes`), restricted to this account's own tribes host.
+    val linkedTribes: LinkedTribeCache = LinkedTribeCache(
+        ownHost = { storage.value(Setting.TRIBE_HOST)?.takeIf { it.isNotEmpty() } },
+    )
     private var started = false
     /// A restore is paging right now (set while [restoreBody] runs, cleared in its `finally`).
     @Volatile private var restoreRunning = false

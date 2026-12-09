@@ -3,6 +3,10 @@
     <string name="dash_could_not_mark_read">Could not mark as read.</string>
     <string name="dash_could_not_mark_unread">Could not mark as unread.</string>
     <string name="dash_could_not_change_notifications">Could not change notifications.</string>
+    <string name="dash_delete_contact">Delete contact</string>
+    <string name="dash_delete_contact_title">Delete %1$s and your chat?</string>
+    <string name="dash_delete">Delete</string>
+    <string name="dash_could_not_delete_contact">Could not delete the contact.</string>
     <string name="dash_unmute">Unmute</string>
     <string name="dash_mute">Mute</string>
     <string name="dash_notify_about">Notify me about</string>
@@ -39,4 +43,5 @@
     <string name="dash_attach_too_many">You can attach up to %1$d photos at a time.</string>
     <string name="dash_attach_too_large">%1$s is too large to send.</string>
     <string name="dash_attach_too_large_agent">%1$s is too large to send. The agent takes files up to 32 MB.</string>
+    <string name="dash_proposal_not_all_shown">Not everything is shown.</string>
 </resources>

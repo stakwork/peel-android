@@ -1562,6 +1562,10 @@ private fun MessageRowView(
     val callLink = remember(content, row.type) {
         engine.callServer()?.let { CallLink.inMessage(content, isCallType = row.type == CALL_MESSAGE_TYPE, server = it) }
     }
+    val tribeCard = remember(content, callLink, row.deleted) {
+        if (callLink == null && !row.deleted) com.sphinx.peel.engine.TribeLinks.card(content) else null
+    }
+    val shownContent = tribeCard?.text ?: content
     // The device's own 12/24-hour setting, not a hardcoded format -
     // PeelCore's `Formatting.time` honors `Date.FormatStyle`'s locale
     // the same way; `SimpleDateFormat("HH:mm", ...)` ignored it outright.
@@ -1640,16 +1644,23 @@ private fun MessageRowView(
                 RequestMessage(row, name, engine, engine.storage, onError = onMoneyError)
             } else if (!row.deleted && callLink != null) {
                 CallBlock(callLink, engine, row.timestamp, onJoinCall)
-            } else if (!row.deleted && (content.isNotEmpty() || row.type != ATTACHMENT_MESSAGE_TYPE)) {
+            } else if (!row.deleted && (shownContent.isNotEmpty() || (tribeCard == null && row.type != ATTACHMENT_MESSAGE_TYPE))) {
                 // Markdown as the iOS app reads it; an @mention of this
                 // account (or @all) lights up. None in the agent chat.
                 val mentionAliases = remember(myAlias, isAgent) {
                     if (isAgent) emptySet() else com.sphinx.peel.engine.Mentions.ownAliases(myAlias)
                 }
                 com.sphinx.peel.ui.components.MessageText(
-                    content,
+                    shownContent,
                     myAliases = mentionAliases,
                     modifier = Modifier.alpha(if (SendRetry.isSending(row, sendNow)) 0.6f else 1f),
+                )
+            }
+            if (!row.deleted && tribeCard != null) {
+                com.sphinx.peel.ui.tribes.TribeLinkCard(
+                    card = tribeCard,
+                    engine = engine,
+                    modifier = Modifier.padding(top = if (shownContent.isNotEmpty()) 6.dp else 0.dp),
                 )
             }
             // What an agent's reply points to (the agent's DM: `metadata.peel.artifacts`), or what a member's post points to from

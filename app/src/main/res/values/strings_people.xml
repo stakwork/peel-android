@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ppl_tribe_details">Tribe details</string>
-    <string name="ppl_tags_desc">Tags: %1$s</string>
     <string name="ppl_seen_here">Seen here</string>
     <string name="ppl_tribe_link">Tribe link</string>
     <string name="ppl_tribe_link_qr">QR code of the tribe link</string>
@@ -106,7 +105,6 @@
     <string name="ppl_tribe_default_name">Tribe</string>
     <string name="ppl_picture">Picture</string>
     <string name="ppl_description">Description</string>
-    <string name="ppl_tags_field">Tags (comma separated)</string>
     <string name="ppl_price_to_join">Price to join (sats)</string>
     <string name="ppl_price_per_message">Price per message (sats)</string>
     <string name="ppl_escrow_amount">Escrow amount (sats)</string>

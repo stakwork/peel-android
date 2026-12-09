@@ -22,13 +22,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MarkEmailUnread
+import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -46,13 +50,17 @@ import androidx.compose.ui.unit.dp
 import com.sphinx.peel.engine.Engine
 import com.sphinx.peel.engine.MuteLevel
 import com.sphinx.peel.engine.ReadToggle
+import com.sphinx.peel.engine.deleteContact
+import com.sphinx.peel.push.Notifications
 import com.sphinx.peel.storage.ConversationRow
 import com.sphinx.peel.ui.theme.Theme
 import com.sphinx.peel.ui.toast.LocalToast
 import com.sphinx.peel.ui.toast.ToastType
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /// Swipe and long-press actions of a chat-list row — iOS's `ChatLink`
 /// (`ChatsTab.swift`'s `.swipeActions`): a swipe reveals a fixed-width
@@ -63,9 +71,11 @@ import kotlinx.coroutines.launch
 /// drag. Tapping the row elsewhere while open closes it instead of
 /// opening the chat, same as tapping away from iOS's revealed actions. A
 /// long press has the same two actions plus the notification level ("All
-/// messages", "Mentions only" in a tribe, "Nothing (mute)"). iOS has no
-/// pin, archive or delete for a chat, so neither does this. A refusal
-/// (mute needs a connection, as on iOS) shows as a toast.
+/// messages", "Mentions only" in a tribe, "Nothing (mute)") and, for a
+/// contact, "Delete contact" behind a confirm (`Engine.deleteContact`, as
+/// on contact details). iOS has no pin or archive for a chat, so neither
+/// does this. A refusal (mute and delete need a connection, as on iOS)
+/// shows as a toast.
 @Composable
 fun ChatRowActions(
     conversation: ConversationRow,
@@ -76,12 +86,15 @@ fun ChatRowActions(
     val scope = rememberCoroutineScope()
     val toast = LocalToast.current
     var menuOpen by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val toggle = conversation.readToggle
     val level = MuteLevel.of(conversation.muteLevel)
 
     val couldNotMarkRead = stringResource(R.string.dash_could_not_mark_read)
     val couldNotMarkUnread = stringResource(R.string.dash_could_not_mark_unread)
     val couldNotChangeNotifications = stringResource(R.string.dash_could_not_change_notifications)
+    val couldNotDeleteContact = stringResource(R.string.dash_could_not_delete_contact)
 
     fun attempt(failure: String, action: suspend () -> Unit) {
         scope.launch {
@@ -195,6 +208,31 @@ fun ChatRowActions(
                     onClick = { menuOpen = false; setLevel(choice) },
                 )
             }
+            if (!conversation.isTribe) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.dash_delete_contact), color = Theme.colors.destructive) },
+                    leadingIcon = { Icon(Icons.Filled.PersonRemove, contentDescription = null, tint = Theme.colors.destructive) },
+                    onClick = { menuOpen = false; confirmDelete = true },
+                )
+            }
+        }
+
+        if (confirmDelete) {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text(stringResource(R.string.dash_delete_contact_title, conversation.name)) },
+                text = { Text(stringResource(R.string.ppl_remove_contact_body)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmDelete = false
+                        attempt(couldNotDeleteContact) {
+                            withContext(Dispatchers.IO) { engine.deleteContact(conversation.chat) }
+                            Notifications.cancelChat(context, conversation.chat)
+                        }
+                    }) { Text(stringResource(R.string.dash_delete), color = Theme.colors.destructive) }
+                },
+                dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.ppl_cancel)) } },
+            )
         }
     }
 }

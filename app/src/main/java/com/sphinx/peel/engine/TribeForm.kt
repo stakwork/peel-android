@@ -1,6 +1,5 @@
 package com.sphinx.peel.engine
 
-import org.json.JSONArray
 import org.json.JSONObject
 
 /// What the create / edit tribe form holds, and the JSON the core's `create_tribe` /
@@ -17,7 +16,6 @@ data class TribeForm(
     val escrowSat: Long = 0,
     /// How long escrow is held, in hours: required when there is an escrow amount.
     val escrowHours: Long = 0,
-    val tags: List<String> = emptyList(),
     val unlisted: Boolean = false,
     val appUrl: String = "",
     val feedUrl: String = "",
@@ -36,7 +34,6 @@ data class TribeForm(
         if (img != null && !img.startsWith("https://", ignoreCase = true)) return "The picture must be an https link."
         if (priceToJoinSat < 0 || pricePerMessageSat < 0 || escrowSat < 0 || escrowHours < 0) return "Amounts cannot be negative."
         if (escrowSat > 0 && escrowHours <= 0) return "Escrow needs a time: how many hours it is held."
-        if (tags.size > MAX_TAGS) return "A tribe can have at most $MAX_TAGS tags."
         if (!isUrlOrEmpty(appUrl)) return "The app URL must be an https link."
         if (!isUrlOrEmpty(feedUrl)) return "The feed URL must be an https link."
         return null
@@ -47,7 +44,6 @@ data class TribeForm(
         val root = JSONObject()
         root.put("name", name.trim())
         root.put("description", description.trim())
-        root.put("tags", JSONArray(tags))
         img?.let { root.put("img", it) }
         root.put("price_to_join", priceToJoinSat * MSAT_PER_SAT)
         root.put("price_per_message", pricePerMessageSat * MSAT_PER_SAT)
@@ -66,7 +62,6 @@ data class TribeForm(
     companion object {
         const val MAX_NAME = 100
         const val MAX_DESCRIPTION = 500
-        const val MAX_TAGS = 10
         private const val MSAT_PER_SAT = 1_000L
         private const val MILLIS_PER_HOUR = 3_600_000L
 
@@ -74,10 +69,6 @@ data class TribeForm(
             val t = text.trim()
             return t.isEmpty() || (t.startsWith("https://", ignoreCase = true) && t.length > "https://".length && t.none { it.isWhitespace() })
         }
-
-        /// "art, music ,, art" -> [art, music]: trimmed, lower-case, no blanks, no repeats.
-        fun tagsFrom(text: String): List<String> =
-            text.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
 
         /// The edit form, filled from what the registry says now (msat to sats, millis to hours).
         fun from(info: TribeInfo): TribeForm = TribeForm(
@@ -88,7 +79,6 @@ data class TribeForm(
             pricePerMessageSat = info.pricePerMessageMsat / MSAT_PER_SAT,
             escrowSat = info.escrowMsat / MSAT_PER_SAT,
             escrowHours = (info.escrowMillis ?: 0L) / MILLIS_PER_HOUR,
-            tags = info.tags,
             unlisted = info.unlisted,
             appUrl = info.appUrl ?: "",
             feedUrl = info.feedUrl ?: "",
