@@ -238,7 +238,46 @@ object MessageMarkup {
     private val codePattern = Pattern.compile("""(?<!`)(`+)([^`\n]+)\1(?!`)""")
     /// `[text](address)`: text on one line with no brackets, an address with
     /// no space or parentheses.
-    private val namedLinkPattern = Pattern.compile("""\[([^\[\]\n]++)\]\(([^\s()]++)\)""")
+    internal val namedLinkPattern: Pattern = Pattern.compile("""\[([^\[\]\n]++)\]\(([^\s()]++)\)""")
+
+    /// Character ranges in `text` (already `\n`-normalized) covered by fenced
+    /// code blocks or inline code spans, so link card extraction ignores them
+    /// (PeelCore's `MessageMarkup.codeRanges`).
+    internal fun codeRanges(text: String): List<IntRange> {
+        if (!text.contains('`')) return emptyList()
+        val ranges = ArrayList<IntRange>()
+        val lines = text.split("\n")
+        val closers = closers(lines, text)
+        var offset = 0
+        var i = 0
+        while (i < lines.size) {
+            val line = lines[i]
+            val trimmed = trimSpaces(line)
+            if (trimmed.startsWith(FENCE)) {
+                val fenced = fencedCode(lines, i, closers[i + 1])
+                if (fenced != null) {
+                    val startOffset = offset
+                    val endLine = fenced.second
+                    while (i <= endLine) {
+                        offset += lines[i].length + 1
+                        i++
+                    }
+                    val endOffset = (offset - 1).coerceAtMost(text.length)
+                    if (endOffset > startOffset) ranges.add(startOffset until endOffset)
+                    continue
+                }
+            }
+            if (line.contains('`')) {
+                val cm = codePattern.matcher(line)
+                while (cm.find()) {
+                    ranges.add((offset + cm.start()) until (offset + cm.end()))
+                }
+            }
+            offset += line.length + 1
+            i++
+        }
+        return ranges
+    }
     /// What marks emphasis: **bold**, __bold__, *italic*, _italic_, ~~struck~~.
     private val emphasisMarks = setOf('*', '_', '~')
 

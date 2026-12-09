@@ -52,6 +52,7 @@ data class TribeInfo(
     /// them (what a join needs as its route hint).
     val ownerPubkey: String? = null,
     val ownerRouteHint: String? = null,
+    val deleted: Boolean = false,
 ) {
     companion object {
         /// `pubkey` doesn't match what the registry actually answered —
@@ -88,6 +89,7 @@ data class TribeInfo(
                 pin = text("pin"),
                 ownerPubkey = text("owner_pubkey"),
                 ownerRouteHint = text("owner_route_hint"),
+                deleted = root.optBoolean("deleted", false),
             )
         }
 

@@ -189,6 +189,95 @@ object TribeLinks {
         }
         return found
     }
+
+    /// A message's tribe link card: its first tribe link outside code, the raw
+    /// matched URL, and the text drawn above the card with that link removed
+    /// (PeelCore's `MessageLink.Card`).
+    data class Card(val link: Named, val raw: String, val text: String) {
+        /// The URL handed to `LocalLinkOpener` / `TribeRoute`: Peel's own form
+        /// when the link named a host, else the raw link as written.
+        val openUrl: String get() = peel(link.pubkey, link.host) ?: raw
+    }
+
+    private const val OPENING_BRACKETS = "<([{\"'`"
+    private const val CLOSING_BRACKETS = ">)]}\"'`"
+    private val MATCHING_OPEN = mapOf('>' to '<', ')' to '(', ']' to '[', '}' to '{')
+    private const val LIST_OR_QUOTE_MARKS = "-•*>"
+
+    /// The tribe card for [text], if any: its first tribe link outside code
+    /// blocks and inline code spans, with that link stripped from the text
+    /// shown above the card. Copying and quoting still use the original text.
+    fun card(text: String): Card? {
+        if (!text.contains("://")) return null
+        val normalized = if (text.contains("\r\n")) text.replace("\r\n", "\n") else text
+        val links = inText(normalized)
+        if (links.isEmpty()) return null
+        val code = MessageMarkup.codeRanges(normalized)
+        val range = links.firstOrNull { r -> code.none { it.first <= r.last && r.first <= it.last } } ?: return null
+        val raw = normalized.substring(range.first, range.last + 1)
+        val named = parse(raw) ?: return null
+        return Card(link = named, raw = raw, text = without(range, normalized))
+    }
+
+    private fun without(range: IntRange, text: String): String {
+        val linkStart = range.first
+        val linkEnd = range.last + 1
+        if (text.contains("](")) {
+            val m = MessageMarkup.namedLinkPattern.matcher(text)
+            while (m.find()) {
+                if (m.start(2) == linkStart && m.end(2) == linkEnd) {
+                    return (text.substring(0, m.start()) + m.group(1) + text.substring(m.end())).trim()
+                }
+            }
+        }
+        var wordStart = linkStart
+        while (wordStart > 0 && !text[wordStart - 1].isWhitespace()) wordStart--
+        var wordEnd = linkEnd
+        while (wordEnd < text.length && !text[wordEnd].isWhitespace()) wordEnd++
+
+        var start = linkStart
+        while (start > wordStart && text[start - 1] in OPENING_BRACKETS) start--
+        val opened = text.substring(start, linkStart)
+        var end = linkEnd
+        while (end < wordEnd && text[end] in CLOSING_BRACKETS) {
+            val needed = MATCHING_OPEN[text[end]]
+            if (needed != null && needed !in opened) break
+            end++
+        }
+
+        var left = text.substring(0, start)
+        var right = text.substring(wordEnd)
+        if (start == wordStart) {
+            left = left.trimEnd { it == ' ' || it == '\t' }
+        }
+        val lineStart = left.lastIndexOf('\n').let { if (it < 0) 0 else it + 1 }
+        val rightToNewline = right.takeWhile { it != '\n' }
+        if (rightToNewline.all { it.isWhitespace() } &&
+            left.substring(lineStart).all { it.isWhitespace() || it in LIST_OR_QUOTE_MARKS }
+        ) {
+            left = left.substring(0, lineStart)
+        }
+        val endsLine = left.isEmpty() || left.last() == '\n'
+        val lastIsPunct = left.lastOrNull()?.let { Character.getType(it) in PUNCTUATION_TYPES } == true
+        if (!endsLine && !lastIsPunct) {
+            left += text.substring(end, wordEnd)
+        }
+        if (endsLine) {
+            right = right.dropWhile { it == ' ' || it == '\t' }
+            if (right.startsWith('\n')) right = right.drop(1)
+        }
+        return (left + right).trim()
+    }
+
+    private val PUNCTUATION_TYPES: Set<Int> = setOf(
+        Character.CONNECTOR_PUNCTUATION.toInt(),
+        Character.DASH_PUNCTUATION.toInt(),
+        Character.START_PUNCTUATION.toInt(),
+        Character.END_PUNCTUATION.toInt(),
+        Character.INITIAL_QUOTE_PUNCTUATION.toInt(),
+        Character.FINAL_QUOTE_PUNCTUATION.toInt(),
+        Character.OTHER_PUNCTUATION.toInt(),
+    )
 }
 
 /// What a tapped or opened tribe link does: the tribe's chat when this account already is in it, else the Join screen with the
