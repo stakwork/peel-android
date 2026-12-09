@@ -30,9 +30,9 @@ class ChatSectionsTest {
     }
 
     @Test
-    fun `new contacts come first, newest first, the rest in order`() {
+    fun `a new contact keeps the place the storage gave it`() {
         val list = listOf(row("t1", at = 50), row("n1", at = 40, isNew = true), row("d1", at = 30), row("n2", at = 20, isNew = true))
-        assertEquals(listOf("n1", "n2", "t1", "d1"), ChatSections.latest(list, "agent").map { it.chat })
+        assertEquals(listOf("t1", "n1", "d1", "n2"), ChatSections.latest(list, "agent").map { it.chat })
     }
 
     @Test
