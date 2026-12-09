@@ -34,8 +34,10 @@ core before trusting any of it.
 - `create_tribe`/`update_tribe` JSON field names (the registry's: `name, description, tags, img, price_to_join,
   price_per_message, escrow_amount, escrow_millis, unlisted, private, app_url, feed_url, pubkey, uuid, pin`) and that the
   amounts are msat. If the core wants sats, change `TribeForm.toJson`/`from` and the two `updateTribeInfo` calls.
-- `RunReturn.newTribe` is a JSON object with the new tribe's `pubkey`; `RunReturn.tribeMembers` is an array or an object
-  with `members`/`pending` arrays of `{pubkey, alias|nickname, photo_url|img}`.
+- `RunReturn.newTribe` is a JSON object with the new tribe's `pubkey`. `RunReturn.tribeMembers` is the tribes server's
+  `MemberList`, `{ pubkey, confirmed, pending }` (stakwork/sphinx `tribes/cmd.rs`; checked 2026-12-07: until then only
+  `members`/`pending` were read, so the owner's Members listed no confirmed member), each `{pubkey, alias, sees_senders?}`;
+  an array, or `members`, is still read.
 - The registry gives `owner_route_hint`, the route hint `join_tribe` needs; without it a join is refused.
 - Message types 15 (leave), 16 (kick), 19 (member request), 20 (approve), 21 (reject) and their bodies (`content`,
   `pubkey`, `replyUuid`), and where a join request's asker's key is (`body.pubkey`).

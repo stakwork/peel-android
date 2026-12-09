@@ -147,8 +147,8 @@ enum class Setting(val key: String) {
     /// Local to a device, as in PeelCore: it is not a synced preference there either.
     SIDEBAR_LAYOUT("sidebarLayout"),
 
-    /// The minimal records of the apps pinned under the Apps row (`PinnedAppRecord`, JSON; PeelCore's `Setting.pinnedAppRecords`):
-    /// shown at launch before a workspace answers. Device-local; wiped with the account and Stadeum's disconnect.
+    /// What an earlier build kept of the apps Hive's workspaces pinned (PeelCore's `Setting.pinnedAppRecords`). Nothing reads it:
+    /// it is only cleared ([com.sphinx.peel.account.LegacyHive]).
     PINNED_APP_RECORDS("pinnedAppRecords"),
 
     /// Peel's `peel.chats_recent_view` ("1" Recent / "0" Separated): the chat list's switch, synced.

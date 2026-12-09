@@ -108,7 +108,6 @@ class TribeLinksTest {
         val taken = ArrayList<String>()
         val system = ArrayList<String>()
         val handler = AppLinkHandler(
-            tap = { LinkTap.NotOurs }, reopen = { Opening.OnMac }, openPage = {}, announce = {},
             system = { system.add(it) }, tribe = { taken.add(it); true },
         )
         handler.open(official)
@@ -123,7 +122,6 @@ class TribeLinksTest {
         val taken = ArrayList<String>()
         val system = ArrayList<String>()
         val handler = AppLinkHandler(
-            tap = { LinkTap.NotOurs }, reopen = { Opening.OnMac }, openPage = {}, announce = {},
             system = { system.add(it) }, publicApp = { taken.add(it); true },
         )
         val tasks = "peel://open?url=https%3A%2F%2Fstrut.stadeum.stakwork.ai%2F%3Fapp%3Dstrut%2Fworker"

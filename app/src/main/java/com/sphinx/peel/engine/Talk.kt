@@ -32,19 +32,25 @@ import org.json.JSONObject
 // `Boxes` ([BoxCalls.talk]), with the same body and checks. Its home keeps
 // no token, and it is never one of Stadeum's workspaces.
 
+/// A Talk call could not start or its home's answer could not be used.
+class TalkException(message: String) : Exception(message)
+
+/// A raw HTTP reply from a Talk home.
+class TalkResponse(val status: Int, val body: String)
+
 /// How Talk reaches a home; a test's stand-in answers without a network.
 fun interface TalkHttp {
     /// Posts [json] to [url] with the person's [bearer] token. The reply is
-    /// capped at [limit] bytes: a longer one throws [HiveException] naming
+    /// capped at [limit] bytes: a longer one throws [TalkException] naming
     /// [what]. Throws `java.io.IOException` when no answer came.
-    suspend fun post(url: String, json: String, bearer: String, timeoutSeconds: Long, limit: Int, what: String): HiveResponse
+    suspend fun post(url: String, json: String, bearer: String, timeoutSeconds: Long, limit: Int, what: String): TalkResponse
 }
 
 /// OkHttp's [TalkHttp]: no redirects followed (the token must not follow one).
 class OkHttpTalk(
     private val client: OkHttpClient = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build(),
 ) : TalkHttp {
-    override suspend fun post(url: String, json: String, bearer: String, timeoutSeconds: Long, limit: Int, what: String): HiveResponse =
+    override suspend fun post(url: String, json: String, bearer: String, timeoutSeconds: Long, limit: Int, what: String): TalkResponse =
         withContext(Dispatchers.IO) {
             val request = Request.Builder().url(url).header("Accept", "application/json")
                 .header("Authorization", "Bearer $bearer")
@@ -52,17 +58,16 @@ class OkHttpTalk(
             client.newBuilder().callTimeout(timeoutSeconds, TimeUnit.SECONDS).build().newCall(request).execute().use { r ->
                 val source = r.body?.source()
                 val bytes = source?.let { it.request(limit + 1L); it.buffer.snapshot().toByteArray() } ?: ByteArray(0)
-                if (bytes.size > limit) throw HiveException("$what was too large.")
-                HiveResponse(r.code, String(bytes, Charsets.UTF_8))
+                if (bytes.size > limit) throw TalkException("$what was too large.")
+                TalkResponse(r.code, String(bytes, Charsets.UTF_8))
             }
         }
 }
 
-/// Where Talk calls: an org's strut and the person's token for it (iOS
-/// `TalkHome`), or a linked box's strut ([of] a [BoxLink], [isBox]), whose
-/// token stays with the box's link. Never described with its token.
+/// Where Talk calls: a linked box's strut ([of] a [BoxLink], [isBox]), whose
+/// token stays with the box's link, or a development home. Never described with its token.
 data class TalkHome(
-    /// The org's peer id ([HivePeer.id]), [DEVELOPMENT], or a box's `box:<its address>` ([BoxLink.peer]).
+    /// [DEVELOPMENT], or a box's `box:<its address>` ([BoxLink.peer]).
     val id: String,
     /// What the person reads.
     val name: String,
@@ -76,7 +81,7 @@ data class TalkHome(
     /// A linked box's home: started as the box's member through `Boxes` ([BoxCalls.talk]), never by [startCall].
     val isBox: Boolean get() = id.startsWith(BOX)
 
-    /// What its row says under its name: a workspace's `@<id>`, a box's host, the development home's address.
+    /// What its row says under its name: a box's host, the development home's address, or `@<id>`.
     val caption: String
         get() = when {
             id == DEVELOPMENT -> url
@@ -90,8 +95,8 @@ data class TalkHome(
     /// words (400 for a voice it does not know).
     suspend fun startCall(voice: TalkVoice? = null, http: TalkHttp = OkHttpTalk(), key: String = newKey()): TalkTicket {
         // A box's home has no token of its own: it starts only as the box's member.
-        if (isBox) throw HiveException("Peel calls Jamie on $name only through its link.")
-        val base = strutUrl(url) ?: throw HiveException("$name's address is not one Peel sends your sign-in to.")
+        if (isBox) throw TalkException("Peel calls Jamie on $name only through its link.")
+        val base = strutUrl(url) ?: throw TalkException("$name's address is not one Peel sends your sign-in to.")
         val reply = http.post(base.trimEnd('/') + "/voice/calls", callBody(key, voice), token, TIMEOUT_SECONDS, REPLY_LIMIT, "$name's answer")
         if (reply.status != 200) throw TalkRefusal.of(reply.status, reply.body, name)
         return TalkTicket.parse(reply.body, name, key)
@@ -107,15 +112,8 @@ data class TalkHome(
         const val REPLY_LIMIT = 64 * 1024
         const val TIMEOUT_SECONDS = 30L
 
-        /// A paired org's home: its strut and the person's token from Stadeum.
-        /// Null when its address is not one Peel may send the token to, or it has no token.
-        fun of(peer: HivePeer): TalkHome? {
-            if (peer.token.isEmpty() || strutUrl(peer.baseUrl) == null || peer.id.startsWith(BOX)) return null
-            return TalkHome(peer.id, peer.name, peer.baseUrl, peer.token)
-        }
-
         /// A linked box's home: `box:<its address>`, named by its short name ([BoxLink.shortName]), with no token. Its history is
-        /// kept by that id, apart from any workspace's.
+        /// kept by that id.
         fun of(box: BoxLink): TalkHome = TalkHome(box.peer, box.shortName, box.url, token = "")
 
         /// A strut's address: https anywhere, plain http only on this device
@@ -215,23 +213,23 @@ data class TalkTicket(
         /// token for the room named, two identities, and the home's word that
         /// its agent joined with [key].
         fun parse(body: String, home: String, key: String): TalkTicket {
-            val unreadable = HiveException("$home's answer could not be read.")
+            val unreadable = TalkException("$home's answer could not be read.")
             val json = runCatching { JSONObject(body) }.getOrNull() ?: throw unreadable
             fun text(name: String) = json.opt(name) as? String
             val given = text("url"); val room = text("room"); val token = text("token")
             val identity = text("identity"); val agent = text("agent")
             if (given == null || room == null || token == null || identity == null || agent == null) throw unreadable
             val url = mediaUrl(given)
-                ?: throw HiveException("$home named a call server Peel can't use: only wss://, or ws:// on this device.")
+                ?: throw TalkException("$home named a call server Peel can't use: only wss://, or ws:// on this device.")
             // A home whose agent did not take the key (a voice service from
             // before end-to-end encryption) answers without `encrypted: true`.
             // Never a call in the clear: refused.
             if (json.opt("encrypted") != true) {
-                throw HiveException("$home can't make an encrypted call yet: its voice service needs an update.")
+                throw TalkException("$home can't make an encrypted call yet: its voice service needs an update.")
             }
             if (!listOf(room, identity, agent).all { CallServer.isIdentity(it) }) throw unreadable
             val claimed = try { CallServer.parseClaims(token).room } catch (e: CallServer.TicketException) { null }
-            if (claimed != room) throw HiveException("$home's call token is not for the room it named.")
+            if (claimed != room) throw TalkException("$home's call token is not for the room it named.")
             return TalkTicket(url, room, token, identity, agent, TalkVoice.of(text("voice")), key)
         }
 

@@ -2,7 +2,7 @@ package com.sphinx.peel.engine
 
 import com.sphinx.peel.account.FakeWall
 import com.sphinx.peel.account.KeystoreBoxStore
-import com.sphinx.peel.account.KeystoreHiveStore
+import com.sphinx.peel.account.LegacyHive
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
@@ -150,15 +150,15 @@ class BoxLinkTest {
 
     // The box list
 
-    /// The boxes are kept in their own Keystore-wrapped file beside Hive's pairing, which they never touch, several at once; none
-    /// kept reads as none, the last one forgotten removes the file, and what cannot be read throws rather than reading as none.
-    @Test fun `the boxes are kept beside Hive's pairing`() {
+    /// The boxes are kept in their own Keystore-wrapped file; legacy Hive cleanup removes any leftover `hive.<account>.v1` file
+    /// and Keystore key without touching `boxes.<account>.v1`. None kept reads as none, the last one forgotten removes the file,
+    /// and what cannot be read throws rather than reading as none.
+    @Test fun `the boxes are kept safely and legacy hive cleanup leaves them untouched`() {
         val folder = Files.createTempDirectory("boxes").toFile()
         try {
             val hiveFile = File(folder, "hive.default.v1")
-            val hive = KeystoreHiveStore(hiveFile, FakeWall(), "peel.hive.default".toByteArray())
-            hive.write("""{"hive":"pairing"}""")
-            val hiveBytes = hiveFile.readBytes()
+            hiveFile.writeText("""{"hive":"pairing"}""")
+            val hiveWall = FakeWall()
             val boxFile = File(folder, "boxes.default.v1")
             val store = KeystoreBoxStore(boxFile, FakeWall(), "peel.boxes.default".toByteArray())
             assertTrue(BoxLink.read(store).isEmpty())
@@ -168,12 +168,14 @@ class BoxLinkTest {
             assertTrue(boxFile.exists())
             // Wrapped: no token in the file.
             assertFalse(String(boxFile.readBytes(), Charsets.ISO_8859_1).contains("strut-person"))
-            assertTrue(hiveFile.readBytes().contentEquals(hiveBytes))
-            assertEquals("""{"hive":"pairing"}""", hive.read())
+
+            LegacyHive.Kept(hiveFile, hiveWall).delete()
+            assertFalse(hiveFile.exists())
+            assertEquals(boxes, BoxLink.read(store))
+
             BoxLink.write(emptyList(), store)
             assertNull(store.read())
             assertFalse(boxFile.exists())
-            assertTrue(hiveFile.readBytes().contentEquals(hiveBytes))
 
             val memory = MemoryBoxStore("""{"boxes":[{"url":"https://a.example.com"}]}""")
             try { BoxLink.read(memory); fail("read what could not be read") } catch (e: BoxException) {}
@@ -225,14 +227,13 @@ class BoxLinkTest {
             link("https://deep.example.com", actor = "alice/x"), link("https://nl.example.com", actor = "alice\n"),
             link("http://127.0.0.1:3410"), link("http://[::1]:3411"),
         )
-        val workspaces = listOf(HivePeer("acme", "https://acme.sphinx.chat/lab", "t", "Acme"))
-        assertEquals(listOf("peel", "lab"), BoxLink.peers(links, workspaces, allowsLoopback = false).map { it.peerId })
+        assertEquals(listOf("peel", "lab", "acme"), BoxLink.peers(links, allowsLoopback = false).map { it.peerId })
         // On this device's own address only in a debug build; `::1` is no peer id.
-        assertEquals(listOf("peel", "lab", "127.0.0.1"), BoxLink.peers(links, workspaces, allowsLoopback = true).map { it.peerId })
-        // The second "peel" goes on once the first is gone; "acme" once no workspace has it.
+        assertEquals(listOf("peel", "lab", "acme", "127.0.0.1"), BoxLink.peers(links, allowsLoopback = true).map { it.peerId })
+        // The second "peel" goes on once the first is gone.
         assertEquals(
             listOf("peel.example.com", "strut.lab.example.com", "acme.example.com"),
-            BoxLink.peers(links.drop(1), emptyList(), allowsLoopback = false).map { it.host },
+            BoxLink.peers(links.drop(1), allowsLoopback = false).map { it.host },
         )
         assertEquals("peel", peel.peerId)
         assertEquals("box:https://peel.stakwork.ai", peel.peer)

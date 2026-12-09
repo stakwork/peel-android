@@ -8,11 +8,7 @@ import org.json.JSONObject
 /// `https://<call server>/rooms/sphinx.call.<name>`, with `startAudioOnly=true`
 /// for an audio call. A message carries it bare (the Mac app) or as
 /// `call::{"link":…}` (iOS, Android, and this port). Ported from PeelCore's
-/// `Call.swift` `CallLink`, trimmed: Hive's own call-with-Jamie rooms come in
-/// through [hive] (Stadeum starts those; the link is never posted to a chat)
-/// and no `callKey` parsing on the way in, since nothing here ever
-/// reads one — but still parsed and round-tripped, in case a link posted by
-/// another client carries one.
+/// `Call.swift` `CallLink`.
 ///
 /// Anyone can write a call message, so a link is only ever a link that
 /// passed [parse]'s checks against the account's own call server: https
@@ -35,8 +31,6 @@ data class CallLink(
     private val port: Int,
     val room: String,
     val audioOnly: Boolean,
-    val callKey: String?,
-    val hiveToken: String?,
     /// The call's end-to-end encryption key, from the link's fragment: the
     /// room is joined with it ([com.sphinx.peel.ui.call.CallSession]). Null
     /// for a call in the clear.
@@ -53,12 +47,7 @@ data class CallLink(
     val url: String
         get() {
             val authority = if (hasDefaultPort(scheme, port)) host else "$host:$port"
-            val items = buildList {
-                if (audioOnly) add("startAudioOnly=true")
-                callKey?.let { add("callKey=${encode(it)}") }
-                hiveToken?.let { add("hiveToken=${encode(it)}") }
-            }
-            val query = if (items.isEmpty()) "" else "?" + items.joinToString("&")
+            val query = if (audioOnly) "?startAudioOnly=true" else ""
             // A key holds only characters a fragment may carry as they are ([isKey]).
             val fragment = encryptionKey?.let { "#$it" } ?: ""
             return "$scheme://$authority$ROOMS_PATH$room$query$fragment"
@@ -79,8 +68,10 @@ data class CallLink(
         /// stamped before it counts as not from now (clock skew).
         const val LIVE_AGE_MS = 12L * 60 * 60 * 1000
         const val CLOCK_SKEW_MS = 5L * 60 * 1000
-        private val HIVE_ROOM = Regex("^[A-Za-z0-9._-]{1,100}\\.sphinx\\.chat-\\.[0-9]{1,12}$")
-        private val QUERY_KEYS = setOf("startAudioOnly", "callKey", "hiveToken")
+        private val QUERY_KEYS = setOf("startAudioOnly")
+        /// What an earlier link may carry for Hive (`callKey`, `hiveToken`): taken and dropped, never kept or sent on, so a Peel
+        /// room's link that still has them is a call here as on the Mac and the iPhone (which read `startAudioOnly` alone).
+        private val DROPPED_KEYS = setOf("callKey", "hiveToken")
         private const val MAX_CONTENT = 4096
         private val random = SecureRandom()
 
@@ -93,7 +84,7 @@ data class CallLink(
             val base = baseURL(server) ?: throw IllegalArgumentException("the call server $server is unreadable")
             require(encryptionKey == null || isKey(encryptionKey)) { "a call's key is base64 of at most $MAX_KEY characters" }
             val name = ByteArray(16).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
-            return CallLink(server, base.first, base.second, base.third, ROOM_PREFIX + name, audioOnly, null, null, encryptionKey)
+            return CallLink(server, base.first, base.second, base.third, ROOM_PREFIX + name, audioOnly, encryptionKey)
         }
 
         /// A link on `server` (`host[:port]`), checked as this class's own
@@ -123,15 +114,14 @@ data class CallLink(
             for (raw in (uri.rawQuery ?: "").split("&").filter { it.isNotEmpty() }) {
                 val eq = raw.indexOf('=')
                 val name = if (eq >= 0) raw.substring(0, eq) else raw
+                if (name in DROPPED_KEYS) continue
                 if (name !in QUERY_KEYS || query.containsKey(name)) return null
                 val rawValue = if (eq >= 0) raw.substring(eq + 1) else return null
                 val value = decode(rawValue) ?: return null
-                if (name != "startAudioOnly" && !isToken(value)) return null
                 query[name] = value
             }
             return CallLink(
-                server, scheme, host, port, room, query["startAudioOnly"] == "true",
-                query["callKey"], query["hiveToken"], key,
+                server, scheme, host, port, room, query["startAudioOnly"] == "true", key,
             )
         }
 
@@ -170,41 +160,14 @@ data class CallLink(
             return nowMs - timestampMs <= LIVE_AGE_MS && timestampMs - nowMs <= CLOCK_SKEW_MS
         }
 
-        /// A room on the call server: Peel's own, or one Hive made for a call
-        /// with Jamie.
-        fun isRoom(room: String): Boolean = isPeelRoom(room) || isHiveRoom(room)
-
-        /// Hive's room name: `<swarm>.sphinx.chat-.<unix seconds>` (Hive's `startCall`).
-        fun isHiveRoom(room: String): Boolean = HIVE_ROOM.matches(room)
-
-        /// The link to a call Hive started (`HiveClient.startCall`'s `url`):
-        /// the account's own call server, its room the last path segment
-        /// (Hive's call base URL may or may not carry `/rooms/`), no
-        /// credentials, query or fragment. Null for anything else.
-        fun hive(url: String, server: String, audioOnly: Boolean = false): CallLink? {
-            val base = baseURL(server) ?: return null
-            if (url.toByteArray(Charsets.UTF_8).size > MAX_CONTENT) return null
-            val uri = try { URI(url) } catch (e: Exception) { return null }
-            val scheme = uri.scheme?.lowercase() ?: return null
-            val host = uri.host?.lowercase() ?: return null
-            if (scheme != base.first || host != base.second) return null
-            val port = if (uri.port == -1) defaultPort(scheme) else uri.port
-            if (port != base.third) return null
-            if (uri.userInfo != null || uri.fragment != null || uri.rawQuery != null) return null
-            val room = (uri.rawPath ?: return null).trimEnd('/').substringAfterLast('/')
-            if (!isHiveRoom(room)) return null
-            return CallLink(server, scheme, host, port, room, audioOnly, null, null)
-        }
+        /// A room on the call server: Peel's own.
+        fun isRoom(room: String): Boolean = isPeelRoom(room)
 
         fun isPeelRoom(room: String): Boolean {
             if (!room.startsWith(ROOM_PREFIX)) return false
             val name = room.removePrefix(ROOM_PREFIX)
             return name.length in 1..128 && name.all { isAlphanumeric(it) || it in "._-" }
         }
-
-        /// A Hive key or token: base64, base64url or JWT characters, at most 2 KB.
-        private fun isToken(value: String): Boolean =
-            value.length in 1..2048 && value.all { isAlphanumeric(it) || it in "-._~+/=" }
 
         /// The longest key a link may carry: Peel's own are 44 (32 bytes as base64).
         const val MAX_KEY = 256

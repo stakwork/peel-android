@@ -41,7 +41,9 @@ data class BoxPlace(
 }
 
 /// What `GET /people/places` answers: the host ready to take a place from the person's account, and the places they linked.
-data class BoxPlaces(val hosts: List<Host>, val places: List<BoxPlace>) {
+/// [answered] is false for a box that did not say (a `404`: a strut from before places, or a proxy in front of one), which has no
+/// Jamie to offer but may still have one in a tribe: nothing is said of another Jamie while one has not ([TribeJamie.otherJamies]).
+data class BoxPlaces(val hosts: List<Host>, val places: List<BoxPlace>, val answered: Boolean = true) {
     /// A host ready here: its name and its own account on its medium.
     data class Host(val host: String, val account: String)
 
@@ -65,8 +67,8 @@ data class BoxPlaces(val hosts: List<Host>, val places: List<BoxPlace>) {
         /// The Sphinx host's name, and its kind of account.
         const val SPHINX = "sphinx"
 
-        /// A strut from before places: no host ready, nothing linked.
-        val NONE = BoxPlaces(emptyList(), emptyList())
+        /// A strut from before places (or whatever answered `404` for it): no host ready, nothing linked, nothing said.
+        val NONE = BoxPlaces(emptyList(), emptyList(), answered = false)
 
         /// The key a Sphinx account names (`sphinx:<66 hex>`, or the bare key), lower case; null for anything else.
         fun sphinxKey(account: String): String? {

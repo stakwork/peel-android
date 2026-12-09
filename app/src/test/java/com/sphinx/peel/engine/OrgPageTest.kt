@@ -231,30 +231,9 @@ class OrgPageTest {
         assertEquals("org page on Acme", "$request")
         assertFalse(request.request.toString().contains("jwt"))
         assertFalse(request.toString().contains("jwt"))
-        assertFalse(HivePeer("acme", "https://acme.sphinx.chat", "jwt-secret", "Acme").toString().contains("jwt"))
         // The same request only by identity, as on iOS.
         assertEquals(request, request)
         assertNotEquals(request, page("https://acme.sphinx.chat/lab/?app=x&solo=1", token = "jwt-secret"))
-    }
-
-    @Test fun `an app opens on its workspaces own strut with its token`() {
-        val peers = listOf(
-            HivePeer("acme", "https://acme.sphinx.chat:3355/lab", "jwt-acme", "Acme"),
-            HivePeer("globex", "https://globex.example", "jwt-globex", null),
-        )
-        val app = WorkspaceApp("acme", "hive/board", "Board")
-        val opened = OrgPageRequest.opening(app, peers)!!
-        assertEquals("https://acme.sphinx.chat:3355/lab/?app=hive%2Fboard&solo=1", opened.url)
-        assertEquals("acme", opened.peer)
-        assertEquals("Acme", opened.workspace)
-        assertEquals("Board", opened.title)
-        assertEquals("Bearer jwt-acme", opened.request.headers["Authorization"])
-        // Titled by the app's own; a workspace with no label is read by its id.
-        assertEquals("globex", OrgPageRequest.opening(WorkspaceApp("globex", "x", "X"), peers)!!.workspace)
-        // No workspace, or one not live: none.
-        assertNull(OrgPageRequest.opening(WorkspaceApp(null, "mine", "Mine"), peers))
-        assertNull(OrgPageRequest.opening(WorkspaceApp("other", "a", "A"), peers))
-        assertNull(OrgPageRequest.opening(app, listOf(HivePeer("acme", "not a url", "t", null))))
     }
 
     @Test fun `a page knows the app its address shows`() {
@@ -282,15 +261,6 @@ class OrgPageTest {
         assertEquals(request.url, request.retry(file, file).url)
         assertEquals(request.url, request.retry(null, null).url)
         assertEquals("Bearer t", request.retry(file, file).headers["Authorization"])
-    }
-
-    @Test fun `a page is live while its workspace is`() {
-        val request = page("https://acme.sphinx.chat/lab/?app=x&solo=1")
-        val acme = HivePeer("acme", "https://acme.sphinx.chat", "t", null)
-        val globex = HivePeer("globex", "https://globex.example", "t", null)
-        assertTrue(request.isLive(listOf(globex, acme)))
-        assertFalse(request.isLive(listOf(globex)))
-        assertFalse(request.isLive(emptyList()))
     }
 
     @Test fun `origins are read as a page reads them`() {

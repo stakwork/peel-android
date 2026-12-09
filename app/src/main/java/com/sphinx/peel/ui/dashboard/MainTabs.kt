@@ -13,7 +13,6 @@ import android.content.Intent
 import com.sphinx.peel.call.CallController
 import com.sphinx.peel.call.CallNotice
 import androidx.compose.runtime.LaunchedEffect
-import com.sphinx.peel.engine.Stadeum
 import com.sphinx.peel.engine.Boxes
 import com.sphinx.peel.engine.BoxWords
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -102,7 +101,7 @@ data class DeepLink(val chat: String?, val payments: Boolean, val you: Boolean =
 ///
 /// Also where the call this account is on lives — `PeelUI`'s own
 /// `CallStore`, trimmed to what this port needs (no watching calls across
-/// chats, no Hive/Jamie picks): a call is started or joined from inside a
+/// chats, no Jamie picks): a call is started or joined from inside a
 /// conversation (`onJoinCall`, threaded down to `ConversationScreen`), but
 /// the `CallSession` itself is held here, above both the open chat and the
 /// tab content, so it keeps running when either changes underneath it —
@@ -283,14 +282,10 @@ fun MainTabs(
     }
 
 
-    // An org's page over everything (iOS `router.orgPage`): a deliverable from the agent's DM, a workspace's app, a tapped Hive link or
-    // a Talk card. Its workspace no longer in use (revoked, disconnected, renewed without it): the page and its token go.
-    // The state is the router's (one holder of both pages, as iOS's `PhoneRouter`); a Talk card's page is the call screen's own (`talkOpener`).
-    // A linked box's page (its own strut UI as the member, docs/phases/45-box-link.md) is held the same way and goes when its box does
-    // (forgotten, or let go because the member removed the link there): iOS `closeGoneOrgPage`.
-    val live = Stadeum.live
+    // A linked box's page over everything (iOS `router.orgPage`, docs/phases/45-box-link.md): its own strut UI as the member,
+    // held by the router and closed when its box goes (forgotten, or let go because the member removed the link there): iOS `closeGoneOrgPage`.
     val orgPage = pages.orgPage
-    val shownPage = orgPage?.takeIf { it.isLive(live) || boxes.shows(it) }
+    val shownPage = orgPage?.takeIf { boxes.shows(it) }
     // An app shown inside Apps, every app's home (docs/phases/48-tasks-tab.md, "An app opens inside Apps"): any public page (a
     // worker's Tasks, from its row, an invite or a link), or an org page opened from its Apps row. Titled with the app's own name,
     // never its host. The tab moves to Apps, so leaving it lands on the list; an open chat stays over the tab and is back on leaving.
@@ -305,19 +300,14 @@ fun MainTabs(
         }
     }
     LaunchedEffect(appsPage) { if (appsPage != null) tab = MainTab.APPS }
-    LaunchedEffect(live.map { it.id }, boxes.links.map { it.url }, orgPage) { pages.workspacesChanged(live, boxes::shows) }
+    LaunchedEffect(boxes.links.map { it.url }, orgPage) { pages.boxesChanged(boxes::shows) }
     val talkOpener = remember { com.sphinx.peel.ui.talk.TalkOpener() }
-    LaunchedEffect(live.map { it.id }, boxes.links.map { it.url }) { talkOpener.workspacesChanged(live, boxes::shows) }
+    LaunchedEffect(boxes.links.map { it.url }) { talkOpener.boxesChanged(boxes::shows) }
     // The call screen gone: its sheet goes with it.
     LaunchedEffect(talk.home == null) { if (talk.home == null) talkOpener.close() }
-    // A tapped Hive link to an app opens it when its workspace is paired here. Otherwise it says to connect that workspace first and
-    // still goes to the browser, so Hive shows its own sign-in or not-found; any other link is the system's, as before.
-    val linkOpener = remember(toast, context, storage) {
+    // A `peel://open` link or tribe link opens inside Peel; any other link goes to the system browser.
+    val linkOpener = remember(context, storage) {
         val handler = com.sphinx.peel.engine.AppLinkHandler(
-            tap = { Stadeum.openings.tap(it) },
-            reopen = { Stadeum.openings.opening(it) },
-            openPage = { pages.openOrg(it) },
-            announce = { toast.show(it, com.sphinx.peel.ui.toast.ToastType.Warning) },
             system = { com.sphinx.peel.ui.apps.openInBrowser(context, it) },
             tribe = { openTribe(it) },
             // As an external `peel://open` link: not invited, so the page asks for sign-in with Peel's sheet.
@@ -439,7 +429,7 @@ fun MainTabs(
     // Over the call screen too: the call goes on behind it (the session is the store's, not the screen's).
     shownPage?.takeIf { !pages.orgInApps }?.let { com.sphinx.peel.ui.apps.OrgPageScreen(it, engine.walletHost, onClose = pages::closeOrg, locations = storage) }
     // A Talk card's page: a sheet over the call screen (iOS `.sheet(item: $opener.opened)`); the call goes on behind it.
-    talkOpener.page?.takeIf { talk.home != null && (it.isLive(live) || boxes.shows(it)) }?.let {
+    talkOpener.page?.takeIf { talk.home != null && boxes.shows(it) }?.let {
         com.sphinx.peel.ui.apps.OrgPageScreen(it, engine.walletHost, onClose = talkOpener::close, locations = storage)
     }
     }

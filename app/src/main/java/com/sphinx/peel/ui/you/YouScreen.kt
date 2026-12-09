@@ -98,12 +98,9 @@ import com.sphinx.peel.engine.ProfilePhoto
 import com.sphinx.peel.ui.components.prepareImageForSending
 import com.sphinx.peel.engine.PaymentRules
 import com.sphinx.peel.engine.Sats
-import com.sphinx.peel.engine.Stadeum
-import com.sphinx.peel.engine.StadeumModel
 import com.sphinx.peel.engine.BoxLink
 import com.sphinx.peel.engine.Boxes
 import com.sphinx.peel.engine.BoxesModel
-import com.sphinx.peel.engine.BoxWords
 import androidx.compose.foundation.combinedClickable
 import com.sphinx.peel.engine.paymentConfirmationMsat
 import com.sphinx.peel.engine.setPaymentConfirmation
@@ -133,7 +130,7 @@ private enum class YouRoute { WORDS, CHANGE_PIN, DIAGNOSTICS, CONNECTED_APPS, SI
 /// card (photo, whose tap offers add/change/remove; name, whose tap edits it; balance; the
 /// contact-code button that opens [ContactSheet]), "Back up your account" under it until the
 /// words are checked, then the sections Security (the words, Change PIN, Ask for the PIN,
-/// Biometric unlock), Agent (Peel, Voice), Apps (Hive, Stadeum servers, Connected apps, Site
+/// Biometric unlock), Agent (Peel, Voice), Stadeum servers, Apps (Connected apps, Site
 /// location), Payments (Boost amount, Confirm payments), Media (Auto download media, Compress
 /// large videos), Help (Diagnostics, Check for updates, Server), a Debug card and "Forget this
 /// account" in its own card. The words, Change PIN, Diagnostics, Connected apps and Site location
@@ -488,12 +485,8 @@ private fun YouMain(
             Spacer(Modifier.height(24.dp))
         }
 
-        // Hive and Stadeum servers keep their own cards (pairing states, the box list and its notes); Connected apps
-        // and Site location follow in one card.
-        item { SectionHeader(stringResource(R.string.misc_you_apps)) }
-        item { StadeumSection(Stadeum.model) }
-        item { Spacer(Modifier.height(16.dp)) }
         item { BoxesSection(Boxes.model) }
+        item { SectionHeader(stringResource(R.string.misc_you_apps)) }
         item {
             Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) {
                 val walletVersion by storage.walletConnectionsVersion.collectAsState()
@@ -823,8 +816,7 @@ private fun YouMain(
                         }.getOrNull()
                         if (unregistered != true) android.util.Log.d("YouScreen", "server push unregister skipped or failed")
                         engine.cancel()
-                        // The Stadeum pairing goes with the account, and so do the boxes linked to its key (docs/phases/45-box-link.md).
-                        Stadeum.model.disconnect()
+                        // The boxes linked to this account's key go with the account (docs/phases/45-box-link.md).
                         Boxes.model.forgetAll()
                         // The public sites' kept sign-ins too (docs/phases/42-page-host-logs.md), on the main thread.
                         com.sphinx.peel.ui.apps.forgetKeptWebData()
@@ -833,9 +825,8 @@ private fun YouMain(
                         // this one's coreState (Storage.kt, `deleteAccount`).
                         withContext(Dispatchers.Default) {
                             storage.deleteAccount()
-                            // The pairing and the boxes' links are files of their own: removed here too, whether or not the
-                            // models above had their stores open (forgetting clears everything, as on iOS; a restore pairs again).
-                            runCatching { com.sphinx.peel.account.KeystoreHiveStore(appContext).delete() }
+                            // The boxes' links, and any Hive pairing an earlier build kept, are files of their own: removed here too.
+                            com.sphinx.peel.account.LegacyHive.Kept(appContext).delete()
                             runCatching { com.sphinx.peel.account.KeystoreBoxStore(appContext).delete() }
                             // Talk to Jamie's saved conversations are this account's.
                             runCatching { java.io.File(appContext.filesDir, "talk_history").deleteRecursively() }
@@ -1406,96 +1397,14 @@ private fun VoiceModeSection(context: android.content.Context) {
     }
 }
 
-/// You › Apps › Hive (iOS `StadeumSection`): Connect Hive (a code to approve
-/// there, its page opened in the browser), each workspace paired, Connect
-/// again once Hive no longer knows this phone, and Disconnect.
-@Composable
-private fun StadeumSection(model: StadeumModel) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val status = model.status
-    val link = model.link
-    val problem = model.problem
-    val refreshScope = rememberCoroutineScope()
-    fun connect() = model.connect(android.os.Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android")
-    fun open(url: String) {
-        runCatching {
-            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
-    }
-    // The approval page opens by itself once a code is ready; Open Hive opens it again.
-    val pairing = (status as? StadeumModel.Status.Pairing)?.pairing
-    LaunchedEffect(pairing?.userCode) { pairing?.let { open(it.verificationUriComplete) } }
-
-    Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) {
-        // Its name, now that the section header above is Apps.
-        AccountRow(label = "Hive")
-        AccountDivider()
-        when (status) {
-            StadeumModel.Status.Off -> {
-                StadeumNote(stringResource(R.string.misc_you_stadeum_intro))
-                if (model.reconnectHint) {
-                    StadeumNote(stringResource(R.string.misc_you_stadeum_lost), Theme.colors.attention)
-                }
-                AccountDivider()
-                StadeumButton(stringResource(R.string.misc_you_stadeum_connect), Theme.colors.accent, ::connect)
-            }
-            is StadeumModel.Status.Pairing -> {
-                StadeumNote(stringResource(R.string.misc_you_stadeum_approve))
-                Text(
-                    status.pairing.userCode, fontSize = 28.sp, fontWeight = FontWeight.SemiBold,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = Theme.colors.text,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-                AccountDivider()
-                StadeumButton(stringResource(R.string.misc_you_stadeum_open), Theme.colors.accent) { open(status.pairing.verificationUriComplete) }
-                AccountDivider()
-                StadeumButton(stringResource(R.string.common_cancel), Theme.colors.secondaryText) { model.cancelPairing() }
-            }
-            StadeumModel.Status.Connected, StadeumModel.Status.NeedsPairing -> {
-                if (status == StadeumModel.Status.NeedsPairing) {
-                    StadeumNote(stringResource(R.string.misc_you_stadeum_unknown), Theme.colors.attention)
-                    StadeumButton(stringResource(R.string.misc_you_connect_again), Theme.colors.accent, ::connect)
-                    AccountDivider()
-                }
-                link?.peers?.forEach { peer ->
-                    AccountRow(label = peer.name, value = "@" + peer.id)
-                    AccountDivider()
-                }
-                link?.errors?.forEach { error ->
-                    AccountRow(label = error.name, value = error.reason)
-                    AccountDivider()
-                }
-                if (model.identified && status == StadeumModel.Status.Connected) {
-                    StadeumNote(Stadeum.IDENTIFIED_LINE)
-                    AccountDivider()
-                }
-                if (status == StadeumModel.Status.Connected) {
-                    StadeumButton(stringResource(R.string.misc_you_stadeum_refresh), Theme.colors.accent) {
-                        refreshScope.launch { model.refreshNow() }
-                    }
-                    AccountDivider()
-                }
-                StadeumButton(stringResource(R.string.misc_you_disconnect), Theme.colors.destructive) { model.disconnect() }
-            }
-        }
-    }
-    if (problem != null) {
-        Text(
-            problem, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.attention,
-            modifier = Modifier.padding(start = 8.dp, top = 8.dp, end = 8.dp),
-        )
-    }
-}
-
 /// You › Stadeum servers (iOS `BoxesSection`, docs/phases/45-box-link.md): the strut boxes this account is linked to, each as its member. A tap
-/// opens the box's own strut UI as them, where its apps are ([BoxesModel.page]); a long press offers Forget. Shown once there is
-/// something to show: a box is linked from its own Connect, by its QR code or Open in Peel.
+/// opens the box's own strut UI as them, where its apps are ([BoxesModel.page]); a long press offers Forget. Always shown with
+/// linking instructions when empty.
 @Composable
 private fun BoxesSection(model: BoxesModel) {
     val links = model.links
     val linking = model.linking
     val lines = listOfNotNull(model.notice, model.problem)
-    if (links.isEmpty() && linking == null && lines.isEmpty()) return
     val openPage = com.sphinx.peel.ui.apps.LocalPageOpener.current
     val scope = rememberCoroutineScope()
     // The box whose page is being opened, and the one whose menu is open.
@@ -1559,7 +1468,7 @@ private fun BoxesSection(model: BoxesModel) {
             Text(line, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.attention, modifier = Modifier.padding(start = 8.dp, top = 8.dp, end = 8.dp))
         }
         Text(
-            BoxWords.HOW_TO_LINK, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText,
+            stringResource(R.string.misc_how_to_link_server), style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText,
             modifier = Modifier.padding(start = 8.dp, top = 8.dp, end = 8.dp),
         )
         Spacer(Modifier.height(24.dp))
@@ -1567,16 +1476,8 @@ private fun BoxesSection(model: BoxesModel) {
 }
 
 @Composable
-private fun StadeumNote(text: String, color: Color = Theme.colors.secondaryText) {
+private fun SectionNote(text: String, color: Color = Theme.colors.secondaryText) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = color, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
-}
-
-@Composable
-private fun StadeumButton(label: String, color: Color, onClick: () -> Unit) {
-    Text(
-        label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = color,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 16.dp),
-    )
 }
 
 /// You › Connected apps (iOS `ConnectedAppsScreen`, docs/phases/34-wallet-host.md): each org or app the person connected, its spending
@@ -1588,7 +1489,7 @@ internal fun ConnectedAppsScreen(storage: Storage, onBack: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
         item { RouteHeader(stringResource(R.string.misc_you_connected_apps), null, onBack) }
         item { Spacer(Modifier.height(24.dp)) }
-        if (connections.isEmpty()) item { StadeumNote(ConnectedAppRow.EMPTY) }
+        if (connections.isEmpty()) item { SectionNote(ConnectedAppRow.EMPTY) }
         items(connections, key = { it.key }) { connection ->
             ConnectedAppCard(storage, connection)
             Spacer(Modifier.height(16.dp))
@@ -1681,7 +1582,7 @@ internal fun SiteLocationScreen(storage: Storage, onBack: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
         item { RouteHeader(stringResource(R.string.misc_you_site_location), null, onBack) }
         item { Spacer(Modifier.height(24.dp)) }
-        if (sites.isEmpty()) item { StadeumNote(stringResource(R.string.misc_you_no_site)) }
+        if (sites.isEmpty()) item { SectionNote(stringResource(R.string.misc_you_no_site)) }
         items(sites, key = { it.origin }) { site ->
             Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill).clickable { open = site.origin }.padding(16.dp)) {
                 Text(com.sphinx.peel.engine.Seller.host(site.origin) ?: site.origin, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Theme.colors.text)

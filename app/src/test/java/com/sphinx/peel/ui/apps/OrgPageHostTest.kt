@@ -138,7 +138,7 @@ class OrgPageHostTest {
         assertNull(controller.problem)
         client.onPageStarted(web, url, null)
         client.onReceivedHttpError(web, Req(url), WebResourceResponse("text/html", "utf-8", 401, "Unauthorized", emptyMap(), null))
-        assertEquals("The workspace did not let this device open it (HTTP 401).", controller.problem)
+        assertEquals("The server did not let this device open it (HTTP 401).", controller.problem)
         // The failed load finishes too, and must not clear its own failure.
         client.onPageFinished(web, url)
         assertNotNull(controller.problem)
@@ -153,7 +153,7 @@ class OrgPageHostTest {
     }
 
     @Test fun `try again loads a failed file as the page's own ui, not the file`() {
-        controller.failed("The workspace has nothing there (HTTP 404).", "https://acme.sphinx.chat/lab/jobs/j/files/a.md")
+        controller.failed("The server has nothing there (HTTP 404).", "https://acme.sphinx.chat/lab/jobs/j/files/a.md")
         controller.retry()
         // The failed address is a file (no bearer for it), so what loads is the page itself, with its token.
         assertEquals(strut.url, shadowOf(web).lastLoadedUrl)

@@ -1664,7 +1664,7 @@ private fun MessageRowView(
                 )
             }
             // What an agent's reply points to (the agent's DM: `metadata.peel.artifacts`), or what a member's post points to from
-            // strut's own entries (a tribe: `metadata.strut`, Jamie's deliverables from Hive or a box, an app asking first): one quiet line each.
+            // strut's own entries (a tribe: `metadata.strut`, Jamie's deliverables from a box, an app asking first): one quiet line each.
             // Whoever sent it wrote it: never yours, never a deleted message.
             if (!row.fromMe && !row.deleted && row.type == TEXT_MESSAGE_TYPE && (isAgent || isTribe)) {
                 val artifacts = remember(row.body, isAgent, isTribe) {

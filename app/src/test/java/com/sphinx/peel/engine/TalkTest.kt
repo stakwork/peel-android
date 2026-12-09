@@ -18,13 +18,13 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 
 /// Records the call and answers with a canned reply.
-private class FakeTalkHttp(private val reply: HiveResponse? = null, private val failure: IOException? = null) : TalkHttp {
+private class FakeTalkHttp(private val reply: TalkResponse? = null, private val failure: IOException? = null) : TalkHttp {
     var url: String? = null
     var json: String? = null
     var bearer: String? = null
     var timeout: Long? = null
     var limit: Int? = null
-    override suspend fun post(url: String, json: String, bearer: String, timeoutSeconds: Long, limit: Int, what: String): HiveResponse {
+    override suspend fun post(url: String, json: String, bearer: String, timeoutSeconds: Long, limit: Int, what: String): TalkResponse {
         this.url = url; this.json = json; this.bearer = bearer; this.timeout = timeoutSeconds; this.limit = limit
         failure?.let { throw it }
         return reply!!
@@ -55,38 +55,23 @@ class TalkTest {
 
     private fun ticket(body: String) = TalkTicket.parse(body, "Acme", "key")
 
-    private fun refusal(body: String, home: String = "Acme"): HiveException =
-        assertThrows(HiveException::class.java) { TalkTicket.parse(body, home, "key") }
+    private fun refusal(body: String, home: String = "Acme"): TalkException =
+        assertThrows(TalkException::class.java) { TalkTicket.parse(body, home, "key") }
 
     // MARK: - The home
 
     @Test
-    fun `a paired org's home is its strut and the person's token`() {
-        val peer = HivePeer("w1", "https://w1.example.com", "tok", "Acme")
-        val made = TalkHome.of(peer)!!
-        assertEquals(TalkHome("w1", "Acme", "https://w1.example.com", "tok"), made)
-        assertNull(TalkHome.of(HivePeer("w1", "https://w1.example.com", "", null)))
-        assertNull(TalkHome.of(HivePeer("w1", "http://w1.example.com", "tok", null)))
-        assertNull(TalkHome.of(HivePeer("w1", "ftp://w1.example.com", "tok", null)))
-        assertNotNull(TalkHome.of(HivePeer("w1", "http://127.0.0.1:3000", "tok", null)))
-        assertNotNull(TalkHome.of(HivePeer("w1", "http://localhost:3000", "tok", null)))
-        assertNull(TalkHome.of(HivePeer("w1", "https://user:pw@w1.example.com", "tok", null)))
-    }
-
-    @Test
     fun `a home never shows its token`() {
         assertFalse("person-token" in home.toString())
-        assertFalse("secret-tok" in TalkHome.of(HivePeer("w1", "https://w1.example.com", "secret-tok", null))!!.toString())
     }
 
     @Test
-    fun `the development home id is not a peer id and none is configured`() {
+    fun `the development home id is not a peer id`() {
         assertEquals("@development", TalkHome.DEVELOPMENT)
-        assertNull(Stadeum.developmentHome)
     }
 
     @Test
-    fun `a linked box's home is its address and short name, with no token, apart from every workspace`() {
+    fun `a linked box's home is its address and short name, with no token`() {
         val box = BoxFixture.box("https://strut.peel.stakwork.ai")
         val made = TalkHome.of(box)
         assertEquals("box:https://strut.peel.stakwork.ai", made.id)
@@ -95,24 +80,22 @@ class TalkTest {
         assertEquals("", made.token)
         assertTrue(made.isBox)
         assertFalse(box.token in made.toString())
-        // What its row says under its name: the host; a workspace's `@id`; the development home's address.
+        // What its row says under its name: the host; `@id`; the development home's address.
         assertEquals("strut.peel.stakwork.ai", made.caption)
         assertEquals("@w1", home.caption)
         assertEquals("http://127.0.0.1:3000", TalkHome(TalkHome.DEVELOPMENT, "Dev", "http://127.0.0.1:3000", "t").caption)
         assertFalse(home.isBox)
         assertFalse(TalkHome(TalkHome.DEVELOPMENT, "Dev", "http://127.0.0.1:3000", "t").isBox)
-        // No workspace passes for a box.
-        assertNull(TalkHome.of(HivePeer("box:https://strut.peel.stakwork.ai", "https://strut.peel.stakwork.ai", "tok", "Acme")))
     }
 
     @Test
     fun `a box's home never starts with a token of its own, only as the box's member`() = runBlocking {
         val box = TalkHome.of(BoxFixture.box("https://strut.peel.stakwork.ai"))
-        val http = FakeTalkHttp(HiveResponse(200, reply()))
-        assertThrows(HiveException::class.java) { runBlocking { box.startCall(null, http, "k") } }
+        val http = FakeTalkHttp(TalkResponse(200, reply()))
+        assertThrows(TalkException::class.java) { runBlocking { box.startCall(null, http, "k") } }
         assertNull(http.url)
 
-        // A box's goes to the member's start; a workspace's to its strut with its token.
+        // A box's goes to the member's start; a non-box's to its strut with its token.
         val asked = mutableListOf<String>()
         val memberStart: suspend (TalkHome, TalkVoice?) -> TalkTicket = { h, v -> asked += "${h.id} ${v?.wire}"; ticket(reply()) }
         com.sphinx.peel.ui.talk.TalkStore.start(box, TalkVoice.MALE, http, memberStart)
@@ -128,7 +111,7 @@ class TalkTest {
 
     @Test
     fun `startCall posts the key, voice and artifacts capability with the token`() = runBlocking {
-        val http = FakeTalkHttp(HiveResponse(200, reply()))
+        val http = FakeTalkHttp(TalkResponse(200, reply()))
         val got = home.startCall(TalkVoice.MALE, http, key = "k3y")
         assertEquals("https://acme.example.com/voice/calls", http.url)
         assertEquals("person-token", http.bearer)
@@ -150,15 +133,15 @@ class TalkTest {
 
     @Test
     fun `a trailing slash on the strut does not double up`() = runBlocking {
-        val http = FakeTalkHttp(HiveResponse(200, reply()))
+        val http = FakeTalkHttp(TalkResponse(200, reply()))
         TalkHome("w1", "Acme", "https://acme.example.com/lab/", "t").startCall(null, http, "k")
         assertEquals("https://acme.example.com/lab/voice/calls", http.url)
     }
 
     @Test
     fun `startCall never sends the token over plain http off this device`() {
-        val http = FakeTalkHttp(HiveResponse(200, reply()))
-        assertThrows(HiveException::class.java) {
+        val http = FakeTalkHttp(TalkResponse(200, reply()))
+        assertThrows(TalkException::class.java) {
             runBlocking { TalkHome("w1", "Acme", "http://acme.example.com", "t").startCall(null, http, "k") }
         }
         assertNull(http.url)
@@ -168,7 +151,7 @@ class TalkTest {
 
     @Test
     fun `startCall turns a refusal into the home's words`() {
-        val http = FakeTalkHttp(HiveResponse(401, """{"error":"bad  token"}"""))
+        val http = FakeTalkHttp(TalkResponse(401, """{"error":"bad  token"}"""))
         val e = assertThrows(TalkRefusal::class.java) { runBlocking { home.startCall(null, http, "k") } }
         assertEquals("Acme did not accept your sign-in: bad token.", e.message)
     }
@@ -189,7 +172,7 @@ class TalkTest {
 
     @Test
     fun `each call makes its own key and sends it`() = runBlocking {
-        val http = FakeTalkHttp(HiveResponse(200, reply()))
+        val http = FakeTalkHttp(TalkResponse(200, reply()))
         val first = home.startCall(null, http)
         val sent = JSONObject(http.json!!).getString("key")
         val second = home.startCall(null, http)

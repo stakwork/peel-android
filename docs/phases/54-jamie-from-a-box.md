@@ -23,7 +23,8 @@ the box's Jamie joins it (or asks to, in a private tribe, and Peel approves it b
   account key (`sphinx:<66 hex>`, lower case): the box's Jamie, null while no Sphinx host is ready. `place(tribe)` matches a key in
   any case. `linking`/`unlinking` are what a link's or an unlink's answer leaves.
 - `PlacesClient(box, http)` over `BoxHttp`, with the person token Peel holds for the box (Bearer):
-  - `read()`: `GET /people/places`. A strut from before places (`404`) is `BoxPlaces.NONE`: nothing offered from it.
+  - `read()`: `GET /people/places`. A strut from before places (`404`) is `BoxPlaces.NONE`: nothing offered from it, and, since a
+    `404` is not the box saying it has no places (`answered` false), nothing said of another Jamie while it is linked ("One Jamie").
   - `link(TribePlace)`: `POST /people/places { host: "sphinx", key, link, name }` → `{ place, account }`; the answer's `account` is
     the box's Jamie key, checked. `409 place_linked:` → "Someone else on <box> already added Jamie to this tribe."; `404 no_host:` → "<box> isn't ready for tribes yet."; `429` busy; strut's own words for the rest.
   - `unlink(key)`: `DELETE /people/places/sphinx/<key>` → `removed`.
@@ -60,9 +61,71 @@ the box's Jamie joins it (or asks to, in a private tribe, and Peel approves it b
 the owner of a tribe with a link (`ChatDetails.tribeLink`, the account's tribes host): "Jamie", the "Answers from" row with the
 picked box (or No Jamie) and a menu, the line under it in iOS's words with boxes for orgs ("Pick one of your boxes: Jamie joins
 #<tribe> and answers @jamie there from that box, using your access to it." / "Anyone in #<tribe> can ask @jamie. Jamie answers from
-<box>, using your access to it."), a refusal in its place. Nothing at all with no box linked, or none with a Sphinx host ready. "Asking
+<box>, using your access to it."), a refusal in its place. No picker with no box linked, or none with a Sphinx host ready. "Asking
 your boxes…" while they are read; a box that could not be read is said under the row (with Try again when no box could be).
-Strings in `strings_people.xml`, Spanish too.
+Strings in `strings_people.xml`, Spanish too. Under the row, any other Jamie in the tribe ("One Jamie", below), shown with no box
+linked too.
+
+## One Jamie
+
+Added 2026-12-07 with phase 65 (Stadeum servers only), mirroring peel's `docs/jamie-tribes.md`, "One Jamie" (`TribeMembers.otherJamies`,
+`JamieChoices.otherJamies`, `TribeJamiePicker.othersNote`/`line(of:)`/`remove`).
+
+**Why.** The tribes server keeps members' names apart: a member posting under a name another member's record has is forwarded as
+`<name>_2`, which it keeps until it posts again with the name free (stakwork/sphinx `tribes/forward.rs`, `uniqueify_alias`). Every
+Jamie joins as "Jamie" and answers `@jamie` with or without the `_2`. So a tribe reads `Jamie_2`, and two Jamies answer, while a
+second member named Jamie is on its list: one whose leave never reached the tribe, Hive's after Peel stopped pairing with Hive, a
+forgotten box's, a box whose Jamie got a new key. Only the owner removing that member clears it.
+
+**The rule** (`TribeJamie.otherJamies`, pure). On the owner's member list (`Engine.listedMembers`: the tribes server's list alone),
+another Jamie is a confirmed member, never the owner, never one waiting to join and never a linked box's own Jamie, that is either
+**named as one of the person's Jamies in the tribe**, `_2` or not (`plainAlias`), or **marked** to be told who is speaking
+(`TribeMember.seesSenders`, the server's `sees_senders`): Peel on the Mac and the iPhone marks the Jamies it puts in, so a marked one
+that is no linked box's is usually one never taken out. Neither proves it: a person may choose the name, and any owner's tool can set
+the mark. Nothing is said unless Peel knows where every Jamie of the person's is: its own links read (`BoxesModel.readsLinks`), the
+list read, every linked box read and answered by the box itself (none unread, failed or `404`: `BoxPlaces.answered`), and each
+saying its Jamie's key (a box whose Sphinx host is not ready says none, and its Jamie may be in the tribe). One the owner removed
+here within a minute, in the row or in Members, is leaving, not another (`BoxJamies.LEAVING_MS`, `removed`, `isLeaving`; marked
+before the row's removal is sent).
+
+**Unlike the Mac: never a linked box's Jamie**, in the tribe or not (review, 2026-12-07). The Mac lists a linked box's Jamie whose box
+does not have the tribe as a place; but that Jamie is the person's own (its leave not landed yet), or answers there for another
+person on the same box, and removing it would make its box drop that person's place. It is in Members if it must go.
+
+**The row** (`TribeJamieSection`, `OtherJamies`): the other Jamies in groups (`TribeJamie.groups`), each under its words, each one
+by its name as the tribe lists it (cleaned: `TextLine.clean` takes out hidden and reordering characters) and the ends of its key,
+which the name gives way to, with a **Remove** that names it (to a screen reader too) and asks first, with Members' own words
+("Remove <name · key ends>?", "They are taken out of #<tribe>."; `TribeMembers.line`). The marked ones first, under "Another Jamie is
+in this tribe too, and each answers.", or with no Jamie picked "Jamie is in this tribe from a server not linked here."; then those
+only sharing a name, under "Also named Jamie", which calls no one a Jamie: a group of its own, so a person is never under a Jamie's
+words. Listed with no box linked too (Hive's Jamie may be the only one).
+
+**The removal** (`BoxJamies.removeOther`): the boxes and the list are read again, and only that member is removed, only while it still
+is another Jamie, and once: the tribes server lowers the member count for a removal whether or not the member is there. It is the
+owner's kick (`Engine.kickMember`, a type-16 message at the tribe's message price), as Members uses. One that could not be sent, or a
+list that could not be read again, is said in place of the first group's words; the list read before stays (as the Mac's
+`knownMembers`), so the row does not vanish with it.
+
+**Decided.** Never removed unasked: a removal costs the tribe's price, cannot be taken back, and neither the mark nor the name proves
+a member is a leftover (two independent reviews of the Swift side, 2026-12-07). Removed, not asked to leave: Peel cannot ask a source
+it is not linked to; the removal reaches the Jamie, whose service lets go of the tribe itself.
+
+**Not built.** Android does not mark a Jamie it puts in (no `showSenders` call). No notice above the tribe's composer (the Mac's
+`sayOtherJamies`): only the row says it. Peel does not ask the Jamie that stays to post, so its name on the list stays `Jamie_2` until
+someone asks it something. A linked box is believed about its Jamie's key, as on the Mac: a box that lies can hide a stray Jamie or
+have a member listed by a name it shares; the owner still removes by name and key, with a confirm. A Jamie listed as leaving shows
+again only once the row is drawn again after its minute. A linked box that has no Sphinx host at all keeps the row quiet (its
+Jamie's key is unknown), so Hive's leftover in such a person's tribe is only in Members. A box forgotten here within a minute of
+a pick that took its Jamie out may have that Jamie listed while it leaves.
+
+**Members** (phase 23), now that it lists confirmed members and its Remove reaches the server: each confirmed member shows the ends of
+its key under its cleaned name, the confirm names it as the row does, and one removed there or in the row is not offered again
+for a minute (`BoxJamies.removed`/`isLeaving`).
+
+Tests: `OtherJamiesTest` (which members are another Jamie, never a linked box's; nothing said until every box has itself answered,
+before Peel's own links are read, or without the list; the minute; the removal read again, once, and what did not go; the groups and
+the line), `TribeMembersTest` (the server's list, the mark, a kick naming `member`), `TribeJamieSectionUiTest` (listed by name and
+key, removed only on the confirm, a removal that did not go said in the row). Not run against a tribes server or on a device.
 
 ## Deliverables
 
@@ -71,7 +134,7 @@ linked to it: phase 58 (docs/phases/58-box-tribe-cards.md).
 
 ## Decided
 
-- **Boxes only.** Hive's tribe linking (`jamieLinks`, `linkTribe`, `unlinkTribe`) stays unported (`Hive.kt`).
+- **Boxes only.** Hive's tribe linking was never ported, and Hive is gone from Peel (phase 65).
 - **One Jamie per tribe.** A pick links the new box before unlinking the old, so a refused link changes nothing.
 - **A box is named by its host** (`BoxLink.host`), as You › Boxes shows it.
 - **Owner only**, as on iOS (`offersJamie`): strut checks nothing about the tribe's owner, so the row is the only gate.
@@ -79,8 +142,8 @@ linked to it: phase 58 (docs/phases/58-box-tribe-cards.md).
 ## Not ported
 
 - **"Knows who is speaking"** (iOS's switch, the tribes server's `ShowSenders` mark, sphinx `docs/tribe-sender-identity.md`):
-  Android has no way to mark a member to see senders (no `showSenders` call, no `seesSenders` on `TribeMember`). Until it does,
-  every turn in a box-linked tribe runs as the linker.
+  Android reads the mark (`TribeMember.seesSenders`, for "One Jamie") but cannot set it (no `showSenders` call). Until it can, a
+  Jamie added from Android runs every turn in the tribe as the linker.
 - **"Add Jamie from <org>"** (iOS's one-tap suggestion from the tribe's app or second brain): Hive's, no box equivalent.
 - **Someone else's Jamie** (iOS `othersJamie`): on a box, another person's place is a `409` to the pick, said in the row.
 
@@ -90,7 +153,9 @@ linked to it: phase 58 (docs/phases/58-box-tribe-cards.md).
   (`npm run dev` with `STRUT_HOST_KEYS=sphinx:<token>`, a `PUT /hosts/me` as the host) would show a box in the row.
 - On a device or emulator.
 
-## Found, not fixed here
+## Found and fixed
 
-- `TribeMembers.kickBody` sends `pubkey`, but the tribes server reads a kick's member from `member` alone
-  (`MsgType::GroupKick`, "member required"), so Kick in Members likely fails on Android.
+- `TribeMembers.kickBody` sent `pubkey` alone, but the tribes server reads a kick's member from `member`
+  (`MsgType::GroupKick`, "member required"), so Remove in Members failed on Android. Fixed 2026-12-07 (phase 65): `member` too.
+- `TribeMembers.parse` never read the server's `confirmed` array (phase 23 assumed `members`), so the owner's Members listed only
+  those waiting. Fixed 2026-12-07 (phase 65).

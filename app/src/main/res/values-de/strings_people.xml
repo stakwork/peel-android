@@ -169,6 +169,9 @@
     <string name="ppl_jamie_answers_helper">Jeder in #%1$s kann @jamie fragen. Jamie antwortet von %2$s mit deinem Zugriff darauf.</string>
     <string name="ppl_jamie_asking">Deine Stadeum-Server werden abgefragt…</string>
     <string name="ppl_jamie_try_again">Erneut versuchen</string>
+    <string name="ppl_jamie_other_answers">Auch ein anderer Jamie ist in diesem Tribe, und jeder antwortet.</string>
+    <string name="ppl_jamie_other_not_linked">Jamie ist von einem Server in diesem Tribe, der hier nicht verknüpft ist.</string>
+    <string name="ppl_jamie_other_shared_name">Ebenfalls %1$s genannt</string>
     <plurals name="ppl_replies">
         <item quantity="one">%1$d Antwort</item>
         <item quantity="other">%1$d Antworten</item>

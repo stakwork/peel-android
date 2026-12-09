@@ -20,9 +20,8 @@ import kotlinx.coroutines.launch
 // picks, in the tribe's details, which of the boxes Peel is linked to answers `@jamie` there, or No Jamie. A pick links the tribe as a
 // place on that box (`POST /people/places`), whose Sphinx daemon follows the list and joins; No Jamie, or another box, takes it off
 // the box it was on (`DELETE`). A private tribe's join request from that box's Jamie is approved here, by the key the box answered.
-// The Android side of iOS's `TribeJamiePicker` and Stadeum's `jamieOptions`/`jamiePick` (Hive's orgs), for boxes only: Hive's
-// tribe linking is not ported (`Hive.kt`). Not ported either: the "Knows who is speaking" switch (`ShowSenders`): Android has no
-// way to mark a member to see senders yet.
+// The Android side of iOS's `TribeJamiePicker`. Not ported: the "Knows who is speaking" switch (`ShowSenders`): Android marks no
+// member to see senders, though it reads the mark another device put on one ([TribeMember.seesSenders]).
 
 /// A linked box as a tribe's Jamie row reads it: its places as last read, or why they could not be.
 data class JamieBox(val box: BoxLink, val read: BoxJamies.Read?) {
@@ -60,6 +59,68 @@ object TribeJamie {
     /// The keys of the boxes' Jamies that may join [tribe]: those of the boxes where the person linked it.
     fun jamies(boxes: List<JamieBox>, tribe: String): List<String> =
         boxes.mapNotNull { b -> b.places?.takeIf { it.place(tribe) != null }?.jamie }.distinct()
+
+    /// The other Jamies in [tribe] (docs/phases/54-jamie-from-a-box.md, "One Jamie"; iOS `JamieChoices.otherJamies` and
+    /// `TribeMembers.otherJamies`): on [members], the tribe's list as its owner ([owner], this account) reads it, a member that is
+    /// - marked to be told who is speaking ([TribeMember.seesSenders]): Peel on the Mac and the iPhone marks the Jamies it puts in,
+    ///   so a marked one that is no linked box's Jamie is usually one never taken out, whose server is no longer linked here (Hive's,
+    ///   after Peel stopped pairing with Hive); the mark is no proof, any owner's tool can set it;
+    /// - listed under the name of one of the person's Jamies in the tribe, with or without the `_2` the tribes server adds to the
+    ///   second of two members of one name ([plainAlias]): one whose leave never reached the tribe. It may be a person.
+    /// Never a linked box's Jamie, in the tribe or not (unlike the Mac): it is the person's own, or it answers there for someone else
+    /// on that box, whose place a removal would drop. Never one waiting to join (answered in Members), never the owner, never a key
+    /// that is not one.
+    ///
+    /// None unless Peel knows where every Jamie of the person's is: the list read ([members] not null), and every linked box's
+    /// last read answered by the box itself (none unread, failed or `404`, [BoxPlaces.answered]), each saying its Jamie's key (a
+    /// box whose Sphinx host is not ready says none, and its Jamie may be in the tribe). Otherwise a linked box's own may be the one
+    /// listed.
+    fun otherJamies(boxes: List<JamieBox>, tribe: String, members: List<TribeMember>?, owner: String?): List<TribeMember> {
+        if (members == null || boxes.any { it.places?.answered != true }) return emptyList()
+        val read = boxes.mapNotNull { it.places }
+        val linked = read.map { it.jamie ?: return emptyList() }.toSet()
+        val inTribe = read.filter { it.place(tribe) != null }.mapNotNull { it.jamie }.toSet()
+        val names = members.filter { it.pubkey.lowercase() in inTribe }.mapNotNull { it.alias?.let(::plainAlias) }.toSet()
+        return members.filter { member ->
+            val key = member.pubkey.lowercase()
+            !member.pending && BoxPlaces.isKey(key) && key !in linked && !key.equals(owner, ignoreCase = true) &&
+                (member.seesSenders || member.alias?.let { plainAlias(it) in names } == true)
+        }
+    }
+
+    /// An alias without the `_2` the tribes server adds to the second of two members with one name (stakwork/sphinx
+    /// `tribes/forward.rs`, `uniqueify_alias`).
+    fun plainAlias(alias: String): String = if (alias.endsWith("_2") && alias.length > 2) alias.dropLast(2) else alias
+
+    /// [others] as the row lists them (iOS `TribeJamiePicker.othersNote`), each group under what is said of it, with [pick] the
+    /// row's pick ([NONE] for none): the marked ones first, as another Jamie that answers too, or with no Jamie picked as one from a
+    /// server not linked here (it may be one the person added on another device); then those only sharing a name, by that name, as
+    /// members who share it: never called a Jamie, since one may be a person.
+    fun groups(others: List<TribeMember>, pick: String?): List<Pair<OthersNote, List<TribeMember>>> {
+        val (marked, named) = others.partition { it.seesSenders }
+        val markedNote = if (pick == null || pick == NONE) OthersNote.NotLinkedHere else OthersNote.AnotherAnswers
+        return (if (marked.isEmpty()) emptyList() else listOf(markedNote to marked)) +
+            named.groupBy { plainAlias(it.alias ?: "") }.map { (name, them) -> OthersNote.SharedName(TextLine.clean(name, TribeMembers.MAX_NAME)) to them }
+    }
+
+    /// What the row says above a group of other Jamies ([groups]).
+    sealed interface OthersNote {
+        data object AnotherAnswers : OthersNote
+        data object NotLinkedHere : OthersNote
+        data class SharedName(val name: String) : OthersNote
+    }
+}
+
+/// The owner's member list and Remove, as a tribe's Jamie row lists and removes another Jamie ([Engine.tribeOwner] in the app).
+interface TribeOwner {
+    /// This account's key.
+    val key: String
+
+    /// [tribe]'s members as its server lists them to the owner; null when it does not answer.
+    suspend fun members(tribe: String): List<TribeMember>?
+
+    /// Removes [member] (a key) from [tribe], as Members does (a type-16 message, at the tribe's message price).
+    suspend fun remove(tribe: String, member: String)
 }
 
 /// Approves a box's Jamie waiting to join a tribe ([Engine.approveWaitingMember] in the app): true once approved, false when it is
@@ -104,6 +165,18 @@ class BoxJamies(
     private val again = mutableSetOf<String>()
     /// Approvals sent this run of Peel, as "<tribe> <Jamie's key>": another costs the tribe's price again.
     private val approved = mutableSetOf<String>()
+
+    /// Each tribe's members as its server last listed them to its owner ([readMembers]), by tribe (lower case).
+    private var listed: Map<String, List<TribeMember>> by mutableStateOf(emptyMap())
+    /// The members the owner removed here, in the Jamie row or in Members ([removed]), as "<tribe> <key>" (lower case), and since
+    /// when. The removal reaches the tribe a moment later, so for [LEAVING_MS] one is neither listed nor offered for removal again
+    /// (iOS `JamieApprovals.leaving`): the tribes server counts a removal whether or not the member is there, and each costs the
+    /// tribe's price. (A linked box's Jamie, which a pick takes out, is never listed at all.)
+    private var leaving: Map<String, Long> by mutableStateOf(emptyMap())
+    /// The tribes another Jamie is being removed from.
+    var removing: Set<String> by mutableStateOf(emptySet()); private set
+    /// Why another Jamie would not go, in words, by tribe.
+    var removeProblems: Map<String, String> by mutableStateOf(emptyMap()); private set
 
     /// The boxes the open account is linked to ([BoxesModel.links]).
     val links: List<BoxLink> get() = boxes.links
@@ -236,7 +309,74 @@ class BoxJamies(
         }
     }
 
+    // One Jamie (docs/phases/54-jamie-from-a-box.md, "One Jamie")
+
+    /// [tribe]'s members as its server lists them to its owner, kept for [others]. A throw is the list that could not be read;
+    /// the one read before stays (iOS `knownMembers`), so a removal that could not read it again is said where it was asked.
+    suspend fun readMembers(tribe: String, owner: TribeOwner) {
+        val members = owner.members(tribe) ?: throw BoxException("The tribes server did not answer. Try again in a moment.")
+        listed = listed + (tribe.lowercase() to members)
+    }
+
+    /// The other Jamies in [tribe] beside the person's own ([TribeJamie.otherJamies]), as its member list was last read here for
+    /// [owner] (this account's key): none until Peel's own links are read ([BoxesModel.readsLinks]), and never one leaving here.
+    /// Never removed unasked: the row lists each, for the owner to remove ([remove]).
+    fun others(tribe: String, owner: String): List<TribeMember> {
+        if (!boxes.readsLinks) return emptyList()
+        return TribeJamie.otherJamies(boxes(), tribe, listed[tribe.lowercase()], owner).filter { !isLeaving(tribe, it.pubkey) }
+    }
+
+    /// [member] (a key) removed from [tribe] here just now, by Members: leaving, as one the row removed is.
+    fun removed(tribe: String, member: String) {
+        leaving = leaving + (leavingKey(tribe, member) to nowMs())
+    }
+
+    /// Whether [member] (a key) was removed from [tribe] here within [LEAVING_MS].
+    fun isLeaving(tribe: String, member: String): Boolean =
+        leaving[leavingKey(tribe, member)]?.let { nowMs() - it < LEAVING_MS } == true
+
+    /// [removeOther], run here: leaving the details meanwhile does not stop it halfway.
+    fun remove(member: TribeMember, tribe: String, owner: TribeOwner): Job = scope.launch { removeOther(member, tribe, owner) }
+
+    /// The owner's confirmed Remove on another Jamie's line in [tribe] (iOS `AppModel.removeOtherJamie`): what the boxes and the
+    /// tribe say is read again first, and only [member] goes, only while it still is another Jamie and on the list just read, and
+    /// once: it is leaving from before the removal is sent, so a second tap sends nothing. The tribes server drops it, and its own
+    /// service lets go of the tribe when it hears (a box drops the place). One that could not be sent is no longer leaving; why is
+    /// said in [removeProblems].
+    suspend fun removeOther(member: TribeMember, tribe: String, owner: TribeOwner) {
+        val key = tribe.lowercase()
+        if (key in removing) return
+        removing = removing + key
+        removeProblems = removeProblems - key
+        try {
+            read()
+            readMembers(tribe, owner)
+            val still = others(tribe, owner.key).firstOrNull { it.pubkey.equals(member.pubkey, ignoreCase = true) } ?: return
+            val going = leavingKey(tribe, still.pubkey)
+            leaving = leaving + (going to nowMs())
+            try {
+                owner.remove(tribe, still.pubkey)
+            } catch (e: Exception) {
+                leaving = leaving - going
+                throw e
+            }
+            // Off the list held too: it is gone from the tribe once the server acts.
+            listed[key]?.let { kept -> listed = listed + (key to kept.filter { !it.pubkey.equals(still.pubkey, ignoreCase = true) }) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            removeProblems = removeProblems + (key to BoxesModel.noted(e, "remove ${TribeMembers.line(member)}"))
+        } finally {
+            removing = removing - key
+        }
+    }
+
     companion object {
+        /// How long one removed here is leaving, not another Jamie (iOS `JamieApprovals.leaving`).
+        const val LEAVING_MS = 60_000L
+
+        private fun leavingKey(tribe: String, key: String) = "${tribe.lowercase()} ${key.lowercase()}"
+
         /// One HTTP client for every box's places.
         private val sharedHttp: BoxHttp by lazy { OkHttpBox() }
 

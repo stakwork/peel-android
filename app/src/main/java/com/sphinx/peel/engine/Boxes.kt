@@ -22,9 +22,9 @@ import kotlinx.coroutines.withContext
 
 /// The strut boxes this account is linked to (strut's plans/people-and-hosts.md §2.1; [BoxLink]; iOS `PeelUI/Boxes.swift`,
 /// docs/phases/45-box-link.md): a box's `peel://strut/link` waits for the person's yes ("Link Peel to <host> as <name>?"), is signed
-/// with the account's key and kept beside Stadeum's pairing ([BoxStore]), its token renewed by signing again about daily while the
+/// with the account's key and kept ([BoxStore]), its token renewed by signing again about daily while the
 /// account is open. A box whose member removed the link (`403 not_linked`) is let go and said once. Opening one shows its own strut
-/// UI as the member, where its apps are listed and opened ([home]); its apps are also listed in Apps beside Hive's, read as its member
+/// UI as the member, where its apps are listed and opened ([home]); its apps are also listed in Apps, read as its member
 /// ([readApps], [apps]) and each opened alone on the box ([page] of an app; docs/phases/59-box-apps.md). Observable: its state is
 /// Compose state.
 ///
@@ -51,8 +51,8 @@ class BoxesModel(
     /// A box let go because its member removed the link there: said once.
     var notice: String? by mutableStateOf(null)
 
-    /// Each box's apps as last read ([readApps]), by its address. In memory only, never kept (no [PinnedAppRecord] for a box's
-    /// app: a box answers directly, so its pinned apps show once it does).
+    /// Each box's apps as last read ([readApps]), by its address. In memory only, never kept: a box answers directly, so its apps
+    /// show once it does.
     private var appsByBox: Map<String, List<WorkspaceApp>> by mutableStateOf(emptyMap())
     /// The boxes (their addresses) that did not answer the last read.
     private var unreadAppBoxes: Set<String> by mutableStateOf(emptySet())
@@ -85,6 +85,10 @@ class BoxesModel(
 
     /// Whether an account is open ([open]): linking needs one.
     val isOpen: Boolean get() = store != null
+
+    /// Whether [links] are what the open account kept: it is open and its kept links could be read. Until then a box of the
+    /// person's may be missing from them.
+    val readsLinks: Boolean get() = store != null && !unreadable
 
     /// The account opened: what it kept, renewed whenever due while it stays open.
     fun open(store: BoxStore) {
@@ -267,9 +271,9 @@ class BoxesModel(
 
     // A server's Jamie from the agent (peel's docs/box-agent-peer.md, D5)
 
-    /// The linked servers the Mac puts on its strut as peers beside [workspaces] ([BoxLink.peers]): the ones the agent hands a
+    /// The linked servers the Mac puts on its strut as peers ([BoxLink.peers]): the ones the agent hands a
     /// turn to, and whose deliverables in the agent's DM open on them ([page] of a handle).
-    fun peers(workspaces: List<HivePeer>): List<BoxLink> = BoxLink.peers(links, workspaces, allowsLoopback)
+    fun peers(): List<BoxLink> = BoxLink.peers(links, allowsLoopback)
 
     /// A deliverable from [server]'s Jamie in the agent's DM, its handle naming the server by its id on the Mac's strut
     /// (`/peers/peel/…`, `@peel/<app>`; iOS `Boxes.page(on:showing:title:)`): alone on the server's own strut UI as its member,
@@ -362,8 +366,7 @@ class BoxesModel(
 
     // Renewing
 
-    /// Peel came back to the front: a box due is renewed now, where the hourly look may have slept through its turn (Android's own;
-    /// `StadeumModel.cameToFront` does the same for Stadeum).
+    /// Peel came back to the front: a box due is renewed now, where the hourly look may have slept through its turn (Android's own).
     fun cameToFront() {
         if (store == null || renewingNow || links.none { it.due(now()) }) return
         keepRenewed()
@@ -482,12 +485,9 @@ object BoxWords {
         return "${offer.host} will know your Sphinx account as $who: your @jamie in its tribes runs as $who, " +
             "and Peel opens its apps as $who. Link only if you just asked for this there."
     }
-
-    /// Where a box is linked from, for the rows.
-    const val HOW_TO_LINK = "To link Peel to a Stadeum server, choose Link Peel in Connect in its Jamie app."
 }
 
-/// The boxes of the open account: one [BoxesModel] (iOS `AppModel.boxes`), beside [Stadeum], never in it. Its work runs on the
+/// The boxes of the open account: one [BoxesModel] (iOS `AppModel.boxes`). Its work runs on the
 /// main thread, and a box on this device's own address is linked only in a debug build ([NetworkPolicy.plainLoopbackAllowed]).
 object Boxes {
     val model: BoxesModel by lazy {

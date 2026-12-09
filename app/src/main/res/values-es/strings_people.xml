@@ -170,6 +170,9 @@
     <string name="ppl_jamie_answers_helper">Cualquiera en #%1$s puede preguntar a @jamie. Jamie responde desde %2$s, con tu acceso a ella.</string>
     <string name="ppl_jamie_asking">Preguntando a tus servidores Stadeum…</string>
     <string name="ppl_jamie_try_again">Reintentar</string>
+    <string name="ppl_jamie_other_answers">Otro Jamie también está en esta tribu, y cada uno responde.</string>
+    <string name="ppl_jamie_other_not_linked">Jamie está en esta tribu desde un servidor que no está vinculado aquí.</string>
+    <string name="ppl_jamie_other_shared_name">Mismo nombre: %1$s</string>
     <plurals name="ppl_replies">
         <item quantity="one">%1$d respuesta</item>
         <item quantity="other">%1$d respuestas</item>

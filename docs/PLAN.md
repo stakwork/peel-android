@@ -1,5 +1,8 @@
 # Peel for Android
 
+> **Hive is removed from Peel** (phase 65): the phases that built a pairing with Hive, Hive's call tickets and tribe links (26, 31
+> and others below) describe code that no longer exists; Stadeum servers are linked through their Jamie app (phase 45).
+
 Last updated 2026-11-02 (Phase 15). This is the architecture and the phase index, the
 same role `peel`'s `docs/PLAN.md` plays for Mac and iPhone. Each phase has
 its own file under `docs/phases/` with what is done, what is open and what
@@ -226,6 +229,7 @@ Google Play Services anywhere load-bearing. Android SDK, NDK (via
 | 62 | A linked server's deliverables in the agent's DM (peel's box-agent-peer.md item 4, stakwork/peel#645, D5): a handle whose first hop is a linked server's short name (`/peers/peel/…`, `@peel/<app>`), the server one the Mac puts on its strut (`BoxLink.peers`: reachable, a peer id, the member's actor one id segment, the first of a name, no live workspace's id), opens on that server as its member through the box's open path (token checked, renewed once on a 401), that hop taken off; the line names the server; never in a tribe | built; JVM/Robolectric-tested; not run against a live server or on a device | [phases/62-server-agent-artifacts.md](phases/62-server-agent-artifacts.md) |
 | 63 | An invite that came from a link (tapped, or off the clipboard) is applied and locked on the invite step: "You're invited" with the inviter, no code shown, "Use a different invite" under Continue to go manual; manual Paste normalises like iOS | built; not run on a device | [phases/63-locked-link-invite.md](phases/63-locked-link-invite.md) |
 | 64 | Chats as one list (the iPhone's 2026-11-27 change): invites, Peel's row, then every chat newest first, unread in place; no sections, layout switch, pinned apps, Threads/Mentions rows, "+" rows or search; ••• for Mentions and Threads, each page pinning itself as a chip above the list from its own bar; the bolt and New chat; Apps gains Recent and loses its pins | built; JVM/Robolectric tests written; not compiled here (CI) nor run on a device | [phases/64-chats-one-list.md](phases/64-chats-one-list.md) |
+| 65 | Stadeum servers only (2026-12-07, Evan: "ONLY support stadeum moving forward, not hive"): Hive's pairing, its workspaces as peers and their apps, its call links and Talk homes, its strings are out (stakwork/peel-android#181, with what #173–#175 also removed); what an earlier build kept goes unsaid once the account opens (the wallet's grants to Hive's workspaces, then the pairing, then the pinned-app records); a tribe's owner sees each other Jamie in the Jamie row by name and key, with a Remove that asks first, never removed unasked (phase 54, "One Jamie"); the owner's member list reads `confirmed`, and a kick names `member` | built; unit tests, lint and the debug build pass locally; not run on a device or against a live tribe | [phases/65-stadeum-only.md](phases/65-stadeum-only.md) |
 
 ## Open questions
 

@@ -1,11 +1,7 @@
 package com.sphinx.peel.ui.apps
 
-import android.content.ClipData
-import com.sphinx.peel.ui.str
 import com.sphinx.peel.R
 import androidx.compose.ui.res.stringResource
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -60,10 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sphinx.peel.engine.AppsOpenDecision
 import com.sphinx.peel.engine.Boxes
-import com.sphinx.peel.engine.HivePeer
 import com.sphinx.peel.engine.OpenedApp
 import com.sphinx.peel.engine.PublicAppLink
-import com.sphinx.peel.engine.Stadeum
 import com.sphinx.peel.engine.TalkHome
 import com.sphinx.peel.engine.AppsListing
 import com.sphinx.peel.engine.WorkspaceApp
@@ -71,40 +65,20 @@ import com.sphinx.peel.storage.Storage
 import com.sphinx.peel.ui.components.CapsuleChip
 import com.sphinx.peel.ui.dashboard.SidebarLayoutState
 import com.sphinx.peel.ui.theme.Theme
-import com.sphinx.peel.ui.toast.LocalToast
-import com.sphinx.peel.ui.toast.ToastType
 
-/// Apps, from the Dashboard's top rows — `AppsScreen.swift`: Talk to Jamie on
-/// each workspace, Recent (the apps opened last, newest first, one tap each; shown only with no search or filter, the list then
-/// headed All apps; docs/phases/64-chats-one-list.md), then the apps the Stadeum workspaces pinned as tabs, A–Z,
-/// each read and opened on its workspace's own strut with the person's token.
-/// Search, a source filter (with several workspaces), Refresh, long-press to
-/// copy a share link, pull to refresh, lucide icons (`LucideNames`/`AppIcons`), Talk rows' long-press menu
-/// (New conversation, History). Not ported: the Mac-only own-strut apps.
-/// `live` comes from the Stadeum pairing (You › Hive) and is observable, so
-/// this screen follows a connect or disconnect without a restart.
-/// Android only: this is the Apps tab (docs/phases/48-tasks-tab.md). Its one list is the workspace apps, then every public app opened
-/// here (`Storage.openedApps`, an employer's Tasks page too, last opened first; `AppsListing`), so a worker opens a Stadeum's worker
-/// app again with one tap (docs/phases/41-worker-onboarding.md); long-press removes one, and Disconnect in You › Connected apps
-/// removes an origin's. An opened app's source is its host. [onBack] null: in the tab, with no Back.
-/// Each linked box's apps are listed after the workspaces' (docs/phases/59-box-apps.md): read as its member beside Hive's, never
-/// waiting on it, under the box's short name, pinned by their own key and opened on the box ([rememberAppOpener]).
-/// Each linked box that takes a Talk call has its Talk row after the workspaces' (docs/phases/60-box-talk.md): its short name, its
-/// host under it, read as its member (`Boxes.calls`) when Apps shows, when a box is linked, and on a pull.
+/// Apps tab: Talk to Jamie on each linked Stadeum server that supports it, Recent (the apps opened last, newest first,
+/// one tap each; shown only with no search or filter, the list then headed All apps; docs/phases/64-chats-one-list.md),
+/// then each linked Stadeum server's apps, and every public app opened here (`Storage.openedApps`, an employer's Tasks
+/// page too, last opened first; `AppsListing`). Long-press removes a public app, and Disconnect in You › Connected apps
+/// removes an origin's. [onBack] null: in the tab, with no Back.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Unit, onOpenPublic: (PublicAppLink) -> Unit, modifier: Modifier = Modifier) {
-    val live = Stadeum.live
-    val toast = LocalToast.current
-    val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var source by remember { mutableStateOf<String?>(null) }
-    // The read is Stadeum's and the boxes'.
-    val read = Stadeum.apps
     val boxes = Boxes.model
     val boxUrls = boxes.links.map { it.url }
-    val reading = Stadeum.readingApps || boxes.readingApps
-    val unreadIds = Stadeum.unreadAppIds
+    val reading = boxes.readingApps
     // Recent is the layout's `recentApps`, shared with Chats' holder.
     val layoutState = remember(storage) { SidebarLayoutState.of(storage) }
     val openBoxApp = rememberAppOpener(boxes)
@@ -114,12 +88,10 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
     val opened = remember(publicVersion, connectionsVersion) { storage.openedApps() }
     var refresh by remember { mutableStateOf(0) }
     var historyHome by remember { mutableStateOf<TalkHome?>(null) }
-    val context2 = LocalContext.current
-    val history = remember { com.sphinx.peel.engine.TalkHistoryStore(java.io.File(context2.filesDir, "talk_history")) }
+    val context = LocalContext.current
+    val history = remember { com.sphinx.peel.engine.TalkHistoryStore(java.io.File(context.filesDir, "talk_history")) }
 
-    // Read again on opening, and when the workspaces (or Refresh) change; the boxes apart, when they change (one linked) or on
-    // Refresh: a box is read beside Hive, never waiting on it.
-    LaunchedEffect(live.map { it.id }, refresh) { Stadeum.readApps() }
+    // Read linked servers' apps on opening, when links change, or on Refresh.
     LaunchedEffect(boxUrls, refresh) { boxes.readApps() }
     // Whether each linked box takes a Talk call: unless read in the last minute, and again on a pull.
     LaunchedEffect(boxUrls, refresh) { if (boxUrls.isNotEmpty()) Boxes.calls.read(ifOlderThanMs = if (refresh == 0) 60_000 else 0) }
@@ -131,11 +103,10 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
         return
     }
 
-    val liveIds = live.map { it.id }.toSet()
-    val apps = AppsListing.apps(AppsOpenDecision.visible(read, liveIds), boxes.apps)
-    val unread = AppsOpenDecision.unreadNames(unreadIds, live, boxes.unreadApps)
-    // Nothing to read: no workspace in use and no box linked.
-    val nothingRead = live.isEmpty() && boxUrls.isEmpty()
+    val apps = AppsListing.apps(boxes.apps)
+    val unread = AppsOpenDecision.unreadNames(boxes.unreadApps)
+    // Nothing to read: no Stadeum server linked.
+    val nothingRead = boxUrls.isEmpty()
     val several = AppsListing.several(apps)
     val sources = AppsListing.sources(apps, opened)
     val shownSource = if (sources.size > 1 && source in sources) source else null
@@ -143,7 +114,7 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
     val shown = rows.mapNotNull { (it as? AppsListing.Row.Workspace)?.app }
     val openedShown = rows.mapNotNull { (it as? AppsListing.Row.Opened)?.app }
     // Not while searching: the search is of the apps.
-    val homes = if (query.isEmpty()) Stadeum.talkHomes + Boxes.calls.talkHomes else emptyList()
+    val homes = if (query.isEmpty()) Boxes.calls.talkHomes else emptyList()
     // The apps opened last that are still listed; not while searching or filtering (the iPhone's `AppsScreen`).
     val recent = if (query.isEmpty() && shownSource == null) layoutState.layout.recent(apps) else emptyList()
     // An app opened is kept for Recent.
@@ -205,18 +176,15 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
                     item(key = "section:all-header") { Header(stringResource(R.string.misc_apps_all_apps)) }
                 }
                 items(shown, key = { it.id }) { app ->
-                    AppRow(app, several, onOpen = { openApp(app) }, onShare = { link ->
-                        copy(context, link)
-                        toast.show(context.str(R.string.misc_apps_link_copied), ToastType.Success)
-                    })
+                    AppRow(app, several, onOpen = { openApp(app) })
                 }
                 items(openedShown, key = { "opened-${it.link.seller} ${it.link.app ?: ""}" }) { app ->
                     OpenedAppRow(app, onOpen = { onOpenPublic(app.link) }, onRemove = { storage.forgetPublicApp(app.link) })
                 }
                 if (unread.isNotEmpty() && apps.isNotEmpty() && !reading) {
-                    item { Note(AppsOpenDecision.unreadNote(unread)) }
+                    item { Note(noteText(AppsOpenDecision.unreadNote(unread))) }
                 } else if (apps.isEmpty() && homes.isNotEmpty() && !reading) {
-                    item { Note(AppsOpenDecision.emptyText(nothingRead, unread)) }
+                    item { Note(noteText(AppsOpenDecision.emptyNote(nothingRead, unread))) }
                 }
             }
             when {
@@ -224,10 +192,10 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
                 apps.isNotEmpty() && shown.isEmpty() -> Centered(stringResource(R.string.misc_apps_no_results), stringResource(R.string.misc_apps_nothing_matches, query.trim()))
                 opened.isNotEmpty() && shown.isEmpty() && query.isNotBlank() -> Centered(stringResource(R.string.misc_apps_no_results), stringResource(R.string.misc_apps_nothing_matches, query.trim()))
                 apps.isEmpty() && homes.isNotEmpty() -> if (reading) Spinner()
-                apps.isEmpty() && nothingRead -> Centered(stringResource(R.string.misc_apps_no_stadeum), AppsOpenDecision.CONNECT_STADEUM)
+                apps.isEmpty() && nothingRead -> Centered(stringResource(R.string.misc_apps_no_servers), noteText(AppsOpenDecision.Note.LinkServer))
                 apps.isEmpty() && reading -> Spinner()
-                apps.isEmpty() && unread.isNotEmpty() -> Centered(stringResource(R.string.misc_apps_unreadable), AppsOpenDecision.didNotAnswer(unread))
-                apps.isEmpty() -> Centered(stringResource(R.string.misc_apps_none_yet), AppsOpenDecision.NO_APPS)
+                apps.isEmpty() && unread.isNotEmpty() -> Centered(stringResource(R.string.misc_apps_unreadable), noteText(AppsOpenDecision.didNotAnswer(unread)))
+                apps.isEmpty() -> Centered(stringResource(R.string.misc_apps_none_yet), noteText(AppsOpenDecision.Note.NoApps))
             }
         }
     }
@@ -251,28 +219,17 @@ private fun RecentApps(apps: List<WorkspaceApp>, onOpen: (WorkspaceApp) -> Unit)
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun AppRow(app: WorkspaceApp, showsSource: Boolean, onOpen: () -> Unit, onShare: (String) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    val link = app.shareLink()
-    Box {
-        Row(
-            // The menu holds only Share link (pins left with Chats' pinned apps): no long press without one.
-            Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = if (link != null) ({ menu = true }) else null).padding(vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            WorkspaceAppIcon(app.icon, Theme.colors.secondaryText, Modifier.size(26.dp), 20.dp)
-            Column(Modifier.weight(1f)) {
-                Text(app.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = Theme.colors.text)
-                app.about?.let { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText) }
-                app.caption(showsSource)?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText) }
-            }
-        }
-        DropdownMenu(menu, { menu = false }) {
-            // Copies a link to the app: nothing is sent, and it opens only for
-            // someone with that workspace connected.
-            if (link != null) DropdownMenuItem(text = { Text(stringResource(R.string.misc_apps_share_link)) }, onClick = { menu = false; onShare(link) })
+internal fun AppRow(app: WorkspaceApp, showsSource: Boolean, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        WorkspaceAppIcon(app.icon, Theme.colors.secondaryText, Modifier.size(26.dp), 20.dp)
+        Column(Modifier.weight(1f)) {
+            Text(app.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = Theme.colors.text)
+            app.about?.let { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText) }
+            app.caption(showsSource)?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText) }
         }
     }
 }
@@ -339,7 +296,11 @@ private fun Centered(title: String, body: String) = Box(Modifier.fillMaxSize().p
     }
 }
 
-private fun copy(context: Context, text: String) {
-    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    cm.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.misc_apps_link_label), text))
+/// [note] in the device language.
+@Composable
+private fun noteText(note: AppsOpenDecision.Note): String = when (note) {
+    AppsOpenDecision.Note.LinkServer -> stringResource(R.string.misc_how_to_link_server)
+    AppsOpenDecision.Note.NoApps -> stringResource(R.string.misc_apps_from_servers)
+    is AppsOpenDecision.Note.DidNotAnswer -> stringResource(R.string.misc_apps_did_not_answer, note.names)
+    is AppsOpenDecision.Note.Unread -> stringResource(R.string.misc_apps_unread_note, note.names)
 }

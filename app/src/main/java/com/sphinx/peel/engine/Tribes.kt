@@ -162,14 +162,21 @@ suspend fun Engine.leaveTribe(chat: String) {
 /// The tribe's members as its server lists them, with anyone whose join request here is still
 /// unanswered. Throws `TribeRefused` when the server does not answer and nothing is pending.
 suspend fun Engine.tribeMembers(chat: String): List<TribeMember> {
+    val listed = listedMembers(chat)
+    val requests = TribeMembers.pendingRequests(storage.messages(chat))
+    if (listed == null && requests.isEmpty()) throw TribeRefused("The tribes server did not answer. Try again in a moment.")
+    return TribeMembers.merge(listed ?: emptyList(), requests)
+}
+
+/// The tribe's members as its server lists them to the owner, and nothing else: no request stored here is added. Null when the
+/// server does not answer. Only a list of [chat] is taken: another tribe's, read meanwhile, arrives the same way.
+suspend fun Engine.listedMembers(chat: String): List<TribeMember>? {
     if (!isConnected) throw NotConnectedException()
     val seed = seed
-    val answer = askAndAwaitOrNow(TRIBE_ANSWER_WAIT_MS, expect = { it.tribeMembers != null }) {
+    val answer = askAndAwaitOrNow(TRIBE_ANSWER_WAIT_MS, expect = { r -> r.tribeMembers?.let { TribeMembers.isListOf(it, chat) } == true }) {
         run { time, state -> coreListTribeMembers(seed, time, state, coreGetDefaultTribeServer(state), chat) }
     }
-    val requests = TribeMembers.pendingRequests(storage.messages(chat))
-    if (answer == null && requests.isEmpty()) throw TribeRefused("The tribes server did not answer. Try again in a moment.")
-    return TribeMembers.merge(TribeMembers.parse(answer?.tribeMembers), requests)
+    return answer?.tribeMembers?.let(TribeMembers::parse)
 }
 
 /// Lets a member who asked to join in (a type-20 message answering their request).
@@ -188,6 +195,13 @@ suspend fun Engine.approveWaitingMember(chat: String, member: String): Boolean {
 
 /// [approveWaitingMember] as a box's Jamie is approved with ([BoxJamies]).
 val Engine.jamieApprover: JamieApprover get() = JamieApprover { tribe, key -> approveWaitingMember(tribe, key) }
+
+/// The owner's member list and Remove, as a tribe's Jamie row lists and removes another Jamie ([BoxJamies.removeOther]).
+val Engine.tribeOwner: TribeOwner get() = object : TribeOwner {
+    override val key: String get() = accountKey
+    override suspend fun members(tribe: String): List<TribeMember>? = listedMembers(tribe)
+    override suspend fun remove(tribe: String, member: String) = kickMember(tribe, member)
+}
 
 /// Whether a request to join [chat] waits here unanswered (stored, with no approve or reject naming it).
 fun Engine.hasJoinRequest(chat: String): Boolean = TribeMembers.pendingRequests(storage.messages(chat)).isNotEmpty()

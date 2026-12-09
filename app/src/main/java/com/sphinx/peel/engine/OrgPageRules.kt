@@ -32,10 +32,10 @@ object OrgPageRules {
     fun failure(status: Int): String? {
         if (status < 400) return null
         return when (status) {
-            401, 403 -> "The workspace did not let this device open it (HTTP $status)."
-            404 -> "The workspace has nothing there (HTTP 404)."
-            in 500..Int.MAX_VALUE -> "The workspace had a problem answering (HTTP $status)."
-            else -> "The workspace answered with HTTP $status."
+            401, 403 -> "The server did not let this device open it (HTTP $status)."
+            404 -> "The server has nothing there (HTTP 404)."
+            in 500..Int.MAX_VALUE -> "The server had a problem answering (HTTP $status)."
+            else -> "The server answered with HTTP $status."
         }
     }
 

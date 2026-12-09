@@ -168,6 +168,9 @@
     <string name="ppl_jamie_answers_helper">#%1$s 中的任何人都可以向 @jamie 提問。Jamie 將使用你對 %2$s 的存取權限進行回覆。</string>
     <string name="ppl_jamie_asking">正在查詢你的 Stadeum 伺服器…</string>
     <string name="ppl_jamie_try_again">重試</string>
+    <string name="ppl_jamie_other_answers">這個部落裡還有另一個 Jamie，每個都會回答。</string>
+    <string name="ppl_jamie_other_not_linked">Jamie 來自一個未在此連結的伺服器，已在這個部落中。</string>
+    <string name="ppl_jamie_other_shared_name">同樣名為 %1$s</string>
     <plurals name="ppl_replies">
         <item quantity="other">%1$d 則回覆</item>
     </plurals>

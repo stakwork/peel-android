@@ -118,12 +118,6 @@ class CallLinkTest {
     }
 
     @Test
-    fun `Hive's call links still refuse a fragment`() {
-        assertNull(CallLink.hive("https://$server/rooms/swarm1.sphinx.chat-.1700000000#$key", server))
-        assertNotNull(CallLink.hive("https://$server/rooms/swarm1.sphinx.chat-.1700000000", server))
-    }
-
-    @Test
     fun `a path that is not rooms is refused`() {
         assertNull(CallLink.parse("https://$server/other/sphinx.call.abc", server))
     }
@@ -197,23 +191,16 @@ class CallLinkTest {
         assertTrue(CallLink.isRecent(null, now))
     }
 
+    /// Hive's own rooms are no call here; a Peel room's link that still carries Hive's `callKey` or `hiveToken` is one, with
+    /// them dropped (never kept in the link or sent on), as on the Mac and the iPhone.
     @Test
-    fun `a hive call link is the account's call server and a hive room`() {
-        val link = CallLink.hive("https://$server/rooms/acme.sphinx.chat-.1730000000", server)
-        assertNotNull(link)
-        assertEquals("acme.sphinx.chat-.1730000000", link!!.room)
-        assertTrue(CallLink.isRoom(link.room))
-        // Also without /rooms/ in Hive's base URL.
-        assertNotNull(CallLink.hive("https://$server/acme.sphinx.chat-.1730000000", server))
-    }
-
-    @Test
-    fun `a hive call link on another host or with a odd room is refused`() {
-        assertNull(CallLink.hive("https://evil.example/rooms/acme.sphinx.chat-.1730000000", server))
-        assertNull(CallLink.hive("https://$server/rooms/anything", server))
-        assertNull(CallLink.hive("https://$server/rooms/acme.sphinx.chat-.1730000000?x=1", server))
-        assertNull(CallLink.hive("https://user@$server/rooms/acme.sphinx.chat-.1730000000", server))
-        // A message's link is still only a Peel room.
+    fun `hive rooms are refused and hive's query params dropped`() {
         assertNull(CallLink.parse("https://$server/rooms/acme.sphinx.chat-.1730000000", server))
+        val keyed = CallLink.parse("https://$server/rooms/sphinx.call.abc?callKey=abc&startAudioOnly=true", server)!!
+        assertTrue(keyed.audioOnly)
+        assertFalse(keyed.url.contains("callKey"))
+        val tokened = CallLink.parse("https://$server/rooms/sphinx.call.abc?hiveToken=abc", server)!!
+        assertFalse(tokened.url.contains("hiveToken"))
+        assertNull(CallLink.parse("https://$server/rooms/sphinx.call.abc?other=abc", server))
     }
 }

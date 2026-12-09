@@ -64,8 +64,7 @@ class PublicPageRouterTest {
     }
 
     // iOS `PhoneRouter`: one holder of both pages.
-    private val acme = com.sphinx.peel.engine.HivePeer("acme", "https://acme.sphinx.chat:3355/lab", "t", "Acme")
-    private val board = com.sphinx.peel.engine.OrgPageRequest("https://acme.sphinx.chat:3355/lab/?app=board&solo=1", "tok", "acme", "Acme", "Board")
+    private val board = com.sphinx.peel.engine.OrgPageRequest("https://acme.sphinx.chat:3355/lab/?app=board&solo=1", "tok", "box:https://acme.sphinx.chat:3355/lab", "acme", "Board")
 
     /// An org page opened from its Apps row shows inside Apps; one from anywhere else (a chat, a Hive link) over everything.
     @Test fun anOrgPageIsInAppsOnlyWhenOpenedFromApps() {
@@ -132,12 +131,12 @@ class PublicPageRouterTest {
         assertNull(router.waitingLink)
     }
 
-    @Test fun anOrgPageGoesWhenItsWorkspaceIsNoLongerInUse() {
+    @Test fun anOrgPageGoesWhenItsBoxIsNoLongerLinked() {
         val router = PublicPageRouter()
         router.openOrg(board)
-        router.workspacesChanged(listOf(acme))
+        router.boxesChanged { it.peer == board.peer }
         assertEquals(board, router.orgPage)
-        router.workspacesChanged(listOf(acme.copy(id = "other")))
+        router.boxesChanged { false }
         assertNull(router.orgPage)
     }
 
