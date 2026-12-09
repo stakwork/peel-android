@@ -120,7 +120,7 @@ fun ChatDetailsScreen(
 @Composable
 private fun TribeDetails(engine: Engine, storage: Storage, conversation: ConversationRow, onBack: () -> Unit, onLeftTribe: () -> Unit) {
     val host = remember { storage.value(Setting.TRIBE_HOST)?.takeIf { it.isNotEmpty() } }
-    // What the registry says now (description, tags, owner, members); the
+    // What the registry says now (description, owner, members); the
     // stored name, photo and prices show at once and stay if it can't be read.
     val info by produceState<TribeInfo?>(null, conversation.chat) {
         value = host?.let { h -> withContext(Dispatchers.IO) { runCatching { TribeInfo.fetch(conversation.chat, h) }.getOrNull() } }
@@ -180,17 +180,6 @@ private fun TribeDetails(engine: Engine, storage: Storage, conversation: Convers
             SelectionContainer {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.text, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
-        }
-        info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
-            val tagsDescription = stringResource(R.string.ppl_tags_desc, tags.joinToString(", "))
-            Spacer(Modifier.height(12.dp))
-            Text(
-                tags.joinToString("  ·  "),
-                style = MaterialTheme.typography.bodySmall,
-                color = Theme.colors.secondaryText,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = tagsDescription },
-            )
         }
         Spacer(Modifier.height(24.dp))
         FactsCard(facts)

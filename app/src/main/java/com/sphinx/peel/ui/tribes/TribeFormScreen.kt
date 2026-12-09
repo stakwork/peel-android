@@ -55,7 +55,7 @@ import kotlinx.coroutines.withContext
 
 /// Create a tribe (`chat` null) or edit one this account owns (`chat` is the tribe's key, the form
 /// filled from its registry entry). Name, description, picture, price to join, price per message,
-/// escrow (amount and hours held), tags, unlisted, app and feed URLs and "approval required".
+/// escrow (amount and hours held), unlisted, app and feed URLs and "approval required".
 /// [onDone] gets the tribe's key once it is saved.
 @Composable
 fun TribeFormScreen(engine: Engine, chat: String?, onBack: () -> Unit, onDone: (String) -> Unit) {
@@ -95,7 +95,6 @@ private fun TribeFormBody(engine: Engine, chat: String?, initial: TribeForm, onB
     var pricePerMessage by remember { mutableStateOf(initial.pricePerMessageSat.takeIf { it > 0 }?.toString() ?: "") }
     var escrowSat by remember { mutableStateOf(initial.escrowSat.takeIf { it > 0 }?.toString() ?: "") }
     var escrowHours by remember { mutableStateOf(initial.escrowHours.takeIf { it > 0 }?.toString() ?: "") }
-    var tags by remember { mutableStateOf(initial.tags.joinToString(", ")) }
     var unlisted by remember { mutableStateOf(initial.unlisted) }
     var appUrl by remember { mutableStateOf(initial.appUrl) }
     var feedUrl by remember { mutableStateOf(initial.feedUrl) }
@@ -136,7 +135,6 @@ private fun TribeFormBody(engine: Engine, chat: String?, initial: TribeForm, onB
         pricePerMessageSat = pricePerMessage.toLongOrNull() ?: 0,
         escrowSat = escrowSat.toLongOrNull() ?: 0,
         escrowHours = escrowHours.toLongOrNull() ?: 0,
-        tags = TribeForm.tagsFrom(tags),
         unlisted = unlisted,
         appUrl = appUrl,
         feedUrl = feedUrl,
@@ -176,7 +174,6 @@ private fun TribeFormBody(engine: Engine, chat: String?, initial: TribeForm, onB
         }
         Field(stringResource(R.string.ppl_name), name, { name = it.take(TribeForm.MAX_NAME) })
         Field(stringResource(R.string.ppl_description), description, { description = it.take(TribeForm.MAX_DESCRIPTION) }, singleLine = false)
-        Field(stringResource(R.string.ppl_tags_field), tags, { tags = it.take(300) })
         Field(stringResource(R.string.ppl_price_to_join), priceToJoin, { priceToJoin = it.digits() }, number = true)
         Field(stringResource(R.string.ppl_price_per_message), pricePerMessage, { pricePerMessage = it.digits() }, number = true)
         Field(stringResource(R.string.ppl_escrow_amount), escrowSat, { escrowSat = it.digits() }, number = true)
