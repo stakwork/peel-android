@@ -3,6 +3,10 @@
     <string name="dash_could_not_mark_read">Konnte nicht als gelesen markiert werden.</string>
     <string name="dash_could_not_mark_unread">Konnte nicht als ungelesen markiert werden.</string>
     <string name="dash_could_not_change_notifications">Benachrichtigungen konnten nicht geändert werden.</string>
+    <string name="dash_delete_contact">Kontakt löschen</string>
+    <string name="dash_delete_contact_title">%1$s und deinen Chat löschen?</string>
+    <string name="dash_delete">Löschen</string>
+    <string name="dash_could_not_delete_contact">Der Kontakt konnte nicht gelöscht werden.</string>
     <string name="dash_unmute">Stummschaltung aufheben</string>
     <string name="dash_mute">Stummschalten</string>
     <string name="dash_notify_about">Benachrichtige mich über</string>
