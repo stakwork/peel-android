@@ -44,6 +44,7 @@ import com.sphinx.peel.account.AndroidClipboardAccess
 import com.sphinx.peel.account.SensitiveClipboard
 import com.sphinx.peel.engine.Engine
 import com.sphinx.peel.engine.Invoice
+import com.sphinx.peel.engine.InvoiceProblem
 import com.sphinx.peel.engine.InvoiceRecord
 import com.sphinx.peel.engine.PaymentInput
 import com.sphinx.peel.engine.PaymentRefused
@@ -51,7 +52,7 @@ import com.sphinx.peel.engine.PaymentRules
 import com.sphinx.peel.engine.Sats
 import com.sphinx.peel.engine.createInvoice
 import com.sphinx.peel.engine.decodeInvoice
-import com.sphinx.peel.engine.invoiceProblem
+import com.sphinx.peel.engine.invoiceProblemKind
 import com.sphinx.peel.engine.paymentConfirmationMsat
 import com.sphinx.peel.engine.payInvoice
 import com.sphinx.peel.engine.sendPayment
@@ -225,7 +226,7 @@ fun SendScreen(engine: Engine, storage: Storage, prefill: String = "", onBack: (
 private fun PayInvoiceForm(engine: Engine, storage: Storage, bolt11: String, clear: () -> Unit, onBack: () -> Unit, onReceive: () -> Unit) {
     var invoice by remember(bolt11) { mutableStateOf<Invoice?>(null) }
     var readProblem by remember(bolt11) { mutableStateOf<String?>(null) }
-    var blocker by remember(bolt11) { mutableStateOf<String?>(null) }
+    var blocker by remember(bolt11) { mutableStateOf<InvoiceProblem?>(null) }
     var record by remember(bolt11) { mutableStateOf<InvoiceRecord?>(null) }
     var working by remember(bolt11) { mutableStateOf(false) }
     var problem by remember(bolt11) { mutableStateOf<String?>(null) }
@@ -245,7 +246,7 @@ private fun PayInvoiceForm(engine: Engine, storage: Storage, bolt11: String, cle
         val inv = invoice ?: return@LaunchedEffect
         while (true) {
             record = storage.invoice(inv.paymentHash, incoming = false)
-            blocker = withContext(Dispatchers.Default) { engine.invoiceProblem(inv) }
+            blocker = withContext(Dispatchers.Default) { engine.invoiceProblemKind(inv) }
             delay(1_000)
         }
     }
@@ -292,8 +293,8 @@ private fun PayInvoiceForm(engine: Engine, storage: Storage, bolt11: String, cle
             rec != null && (rec.status == InvoiceRecord.Status.PENDING || rec.status == InvoiceRecord.Status.UNSETTLED) ->
                 Text(stringResource(R.string.pay_paying_pending), color = Theme.colors.secondaryText)
             blocker != null -> {
-                Text(blocker!!, color = Theme.colors.attention)
-                if (blocker!!.startsWith("That is more than your balance")) TextButton(onClick = onReceive) { Text(stringResource(R.string.pay_receive_sats), color = Theme.colors.accent) }
+                Text(stringResource(blocker!!.stringRes()), color = Theme.colors.attention)
+                if (blocker == InvoiceProblem.INSUFFICIENT_BALANCE) TextButton(onClick = onReceive) { Text(stringResource(R.string.pay_receive_sats), color = Theme.colors.accent) }
             }
             else -> {
                 if (rec?.status == InvoiceRecord.Status.FAILED) Text(stringResource(R.string.pay_last_try_failed, rec.error ?: stringResource(R.string.pay_failed_word)), color = Theme.colors.attention)
@@ -390,4 +391,14 @@ private fun SendToContactForm(engine: Engine, storage: Storage, chat: String, on
             ConfirmPaymentDialog(msat, onConfirm = { confirming = false; send(msat) }, onDismiss = { confirming = false })
         }
     }
+}
+
+private fun InvoiceProblem.stringRes(): Int = when (this) {
+    InvoiceProblem.NO_AMOUNT -> R.string.pay_problem_no_amount
+    InvoiceProblem.EXPIRED -> R.string.pay_problem_expired
+    InvoiceProblem.OWN -> R.string.pay_problem_own
+    InvoiceProblem.PENDING -> R.string.pay_problem_pending
+    InvoiceProblem.ALREADY_PAID -> R.string.pay_problem_already_paid
+    InvoiceProblem.BALANCE_UNKNOWN -> R.string.pay_problem_balance_unknown
+    InvoiceProblem.INSUFFICIENT_BALANCE -> R.string.pay_problem_insufficient_balance
 }

@@ -105,4 +105,11 @@
     <string name="pay_fact_amount">Amount</string>
     <string name="pay_fact_hash">Payment hash</string>
     <string name="pay_hash_copied">Payment hash copied</string>
+    <string name="pay_problem_no_amount">This invoice names no amount, so it can\'t be paid here.</string>
+    <string name="pay_problem_expired">This invoice has expired. Nothing was paid.</string>
+    <string name="pay_problem_own">This is your own invoice.</string>
+    <string name="pay_problem_pending">This invoice is being paid.</string>
+    <string name="pay_problem_already_paid">This invoice was already paid.</string>
+    <string name="pay_problem_balance_unknown">Your balance isn\'t known yet.</string>
+    <string name="pay_problem_insufficient_balance">That is more than your balance (with room for routing fees).</string>
 </resources>

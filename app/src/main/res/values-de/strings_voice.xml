@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_setting">Sprachmodus</string>
+    <string name="voice_setting_note">Öffne Peel mit einem Mikrofon und einer leeren Fläche. Das Rastersymbol oben rechts schaltet den Sprachmodus aus.</string>
+    <string name="voice_mic_start">Mit Peel sprechen</string>
+    <string name="voice_mic_stop">Zuhören beenden</string>
+    <string name="voice_listening">Hört zu…</string>
+    <string name="voice_tap_to_talk">Zum Sprechen tippen</string>
+    <string name="voice_sending">Wird gesendet…</string>
+    <string name="voice_thinking">Denkt nach…</string>
+    <string name="voice_speaking">Spricht…</string>
+    <string name="voice_mute">Stumm</string>
+    <string name="voice_unmute">Ton an</string>
+    <string name="voice_muted">Stummgeschaltet — tippe auf „Ton an“, um fortzufahren</string>
+    <string name="voice_type_hint">Nachricht eingeben…</string>
+    <string name="voice_send">Senden</string>
+    <string name="voice_turn_off">Sprachmodus ausschalten</string>
+    <string name="voice_sent">An Peel gesendet</string>
+    <string name="voice_no_agent">Der Agent von Peel ist für dieses Konto noch nicht eingerichtet. Öffne die Standardansicht, um ihn einzurichten.</string>
+    <string name="voice_permission_refused">Der Mikrofonzugriff wurde verweigert. Du kannst stattdessen eine Nachricht eingeben.</string>
+    <string name="voice_unavailable">Spracherkennung ist auf diesem Gerät nicht verfügbar. Du kannst stattdessen eine Nachricht eingeben.</string>
+    <string name="voice_heard_nothing">Nichts verstanden. Tippe auf das Mikrofon, um es erneut zu versuchen, oder gib eine Nachricht ein.</string>
+    <string name="voice_echo_ignored">Das klang nach Peels eigener Stimme. Versuche es erneut, sobald es ruhig ist.</string>
+    <string name="voice_auto_send">Nach einer Pause automatisch senden</string>
+    <string name="voice_auto_send_seconds">%1$d Sekunden</string>
+    <string name="voice_auto_send_note">Sage \"peel send\" zum Senden. Automatisches Senden nach Stille kann dich unterbrechen und ist daher standardmäßig aus.</string>
+    <string name="voice_recognition_failed">Spracherkennung fehlgeschlagen. Versuche es erneut oder gib eine Nachricht ein.</string>
+    <string name="voice_send_failed">Senden fehlgeschlagen: %1$s</string>
+    <string name="voice_interaction_label">Interaktionsmodus</string>
+    <string name="voice_interaction_speech_in_speech_out">Spracheingabe, Sprachausgabe</string>
+    <string name="voice_interaction_text_in_text_out">Texteingabe, Textausgabe</string>
+    <string name="voice_interaction_speech_in_text_out">Spracheingabe, Textausgabe</string>
+    <string name="voice_interaction_text_in_speech_out">Texteingabe, Sprachausgabe</string>
+    <string name="voice_subtitles">Untertitel anzeigen</string>
+    <string name="voice_subtitles_note">Zeigt die gesprochene Antwort als Text an, während sie vorgelesen wird.</string>
+    <string name="voice_reply_waiting">Warte auf Antwort…</string>
+    <string name="voice_reply_label">Antwort von Peel</string>
+</resources>

@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="new_messages">新消息</string>
+
+    <!-- Common -->
+    <string name="common_cancel">取消</string>
+    <string name="common_ok">确定</string>
+    <string name="common_paste">粘贴</string>
+    <string name="common_continue">继续</string>
+    <string name="common_back">返回</string>
+    <string name="common_dismiss">关闭</string>
+
+    <!-- Messages for failures the engine and account code raise in English (ui/ErrorText.kt) -->
+    <string name="err_not_an_invite">这看起来不是 Peel 邀请。</string>
+    <string name="err_invite_too_long">内容太长，不是有效的 Peel 邀请。</string>
+    <string name="err_invite_no_inviter">该邀请未指定要添加的人。</string>
+    <string name="err_invite_no_server">该邀请未指定要使用的服务器。</string>
+    <string name="err_not_confirmed">尚未确认。如果一直如此，请重新索取邀请。</string>
+    <string name="err_enter_name">请输入名称。</string>
+    <string name="err_unusable_server">该邀请指定的服务器无法在 Peel 中使用。</string>
+    <string name="err_could_not_save">无法保存账号。</string>
+    <string name="err_server_timeout">服务器未及时响应。</string>
+    <string name="err_no_registration_answer">未及时收到注册响应。</string>
+    <string name="err_could_not_connect">无法连接到服务器。</string>
+    <string name="err_restoring_stopped">恢复已停止。</string>
+    <string name="err_tribe_link">这是部落链接，不是个人联系人。</string>
+    <string name="err_not_contact_info">这不是联系人信息、邀请或 Sphinx 链接。</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_welcome">欢迎使用 Peel</string>
+    <string name="onboarding_tagline">私密消息、比特币支付，以及为你效劳的助手。</string>
+    <string name="invite_ignored_account_exists">此邀请用于设置新账号。此手机上的 Peel 已有账号。要使用该邀请，请先前往“我 → 忘记此账号”。</string>
+    <string name="onboarding_join">通过邀请加入</string>
+    <string name="onboarding_restore">通过恢复词恢复</string>
+    <string name="onboarding_no_invite">没有邀请？向使用 Peel 的朋友索取一个。</string>
+    <string name="onboarding_step_of">第 %1$d 步，共 %2$d 步</string>
+    <string name="onboarding_invite_title">粘贴你的邀请</string>
+    <string name="onboarding_invite_detail">别人发送给你的链接或邀请码。</string>
+    <string name="onboarding_scan_qr">扫描二维码</string>
+    <string name="onboarding_scan_prompt">将相机对准邀请二维码。</string>
+    <string name="onboarding_not_an_invite_code">该二维码不是 Peel 邀请。</string>
+    <string name="onboarding_name_title">大家应该怎么称呼你？</string>
+    <string name="onboarding_invited_you">%1$s 邀请了你。</string>
+    <string name="onboarding_invite_linked_title">你收到了邀请</string>
+    <string name="onboarding_invite_invited_you_to_peel">邀请你加入 Peel</string>
+    <string name="onboarding_invite_invited_by">由 %1$s 邀请</string>
+    <string name="onboarding_invite_ready">你的邀请已就绪</string>
+    <string name="onboarding_invite_use_different">使用其他邀请</string>
+    <string name="onboarding_link_broken">此邀请链接无效。请重新索取邀请。</string>
+    <string name="onboarding_name_label">名称</string>
+    <string name="onboarding_words_detail">按顺序输入，或一次粘贴全部十二个词。</string>
+    <string name="onboarding_words_invalid">这十二个词无法组成有效账号。请逐一检查。</string>
+    <string name="onboarding_set_pin">设置 PIN 码</string>
+    <string name="onboarding_confirm_pin">再次输入 PIN 码</string>
+    <string name="onboarding_pins_dont_match">两次输入的 PIN 码不一致。请重新设置。</string>
+
+    <!-- Restoring an account -->
+    <string name="restore_title">正在恢复你的账号</string>
+    <string name="restore_detail">你可以在旧消息加载的同时立即开始使用。</string>
+    <string name="restore_account">账号</string>
+    <string name="restore_waiting">等待中</string>
+    <string name="restore_connecting">正在连接…</string>
+    <string name="restore_connected">已连接</string>
+    <string name="restore_offline">已离线，%1$d 秒后重试…</string>
+    <string name="restore_contacts_tribes">联系人与部落</string>
+    <string name="restore_messages">消息</string>
+    <string name="restore_noun_checked">已检查</string>
+    <string name="restore_noun_received">已接收</string>
+    <string name="restore_skipped">（已跳过 %1$d 条）</string>
+    <string name="restore_none">无</string>
+    <string name="restore_of">%1$s / %2$s</string>
+    <string name="restore_resume">继续</string>
+    <string name="restore_open">打开 Peel</string>
+
+    <!-- Camera scanner -->
+    <string name="scanner_camera_refused">Peel 无法使用相机。请在“设置”中授予权限，或改为粘贴。</string>
+    <string name="scanner_waiting_camera">正在等待相机权限…</string>
+    <string name="scanner_open_settings">打开设置</string>
+    <string name="scan_invoice_prompt">将相机对准账单二维码。</string>
+    <string name="scan_invoice_refused">Peel 无法使用相机。请在“设置”中授予权限，或粘贴账单。</string>
+    <string name="scan_unsupported">这是 %1$s，Peel 无法支付。请扫描账单。</string>
+    <string name="scan_not_invoice">该二维码不是账单。</string>
+
+    <!-- Lock screen -->
+    <string name="lock_locked">Peel 已锁定</string>
+    <string name="lock_unlock_biometrics">使用生物识别解锁</string>
+    <string name="lock_unlock_peel">解锁 Peel</string>
+    <string name="lock_enter_pin">输入你的 PIN 码</string>
+    <string name="lock_wrong_pin">PIN 码错误</string>
+    <string name="lock_too_many">PIN 码错误次数过多。请在 %1$s 后重试。</string>
+    <string name="lock_could_not_open">无法打开账号。</string>
+
+    <!-- Calls and boxes (MainTabs) -->
+    <string name="call_notifications_off">通知已关闭，因此通话控制按钮不会显示在锁屏界面上。通话仍会正常进行。</string>
+    <string name="call_hang_up_jamie_first">请先挂断与 Jamie 的通话，再加入此通话。</string>
+    <string name="call_leave_first">请先离开 %1$s 中的通话，再与 Jamie 对话。</string>
+    <string name="call_leave_title">离开当前通话？</string>
+    <string name="call_leave_body">你正在 %1$s 中通话。要离开并加入 %2$s 中的通话吗？</string>
+    <string name="call_another_chat">另一个聊天</string>
+    <string name="call_leave_and_join">离开并加入</string>
+    <string name="call_stay">留下</string>
+    <string name="call_device_question">你已在另一台设备上加入此通话。</string>
+    <string name="call_device_switch">切换到此设备</string>
+    <string name="call_device_stay">同时保持在两台设备上</string>
+    <string name="box_link">关联</string>
+
+    <!-- Tabs -->
+    <string name="tab_apps">应用</string>
+    <string name="tab_chats">聊天</string>
+    <string name="tab_payments">支付</string>
+    <string name="tab_you">我</string>
+
+    <!-- Chats list -->
+    <string name="chats_title">聊天</string>
+    <string name="chats_threads">话题</string>
+    <string name="chats_mentions">提及</string>
+    <string name="chats_join_tribe">加入部落</string>
+    <string name="chats_create_tribe">创建部落</string>
+    <string name="chats_add_contact">添加联系人</string>
+    <string name="chats_invite_someone">邀请好友</string>
+    <string name="chats_restoring">正在恢复你的聊天</string>
+    <string name="chats_restoring_detail">聊天记录将在到达后显示在这里。这可能需要一点时间。</string>
+    <string name="chats_none_yet">暂无聊天</string>
+    <string name="chats_none_detail">添加联系人或加入部落后，就会显示在这里。</string>
+    <string name="chats_connected">已连接</string>
+    <string name="chats_not_connected">未连接</string>
+    <string name="chats_on_call">通话中</string>
+    <string name="chats_muted">已静音</string>
+    <string name="chats_new">新</string>
+    <string name="chats_invite">邀请</string>
+    <string name="chats_pages">提及与话题</string>
+    <string name="chats_show_on_chats">在聊天列表中显示</string>
+    <string name="chats_new_chat">新聊天</string>
+    <string name="chats_remove_from_chats">从聊天列表中移除</string>
+
+    <plurals name="duration_seconds">
+        <item quantity="other">%1$d 秒</item>
+    </plurals>
+    <plurals name="duration_minutes">
+        <item quantity="other">%1$d 分钟</item>
+    </plurals>
+    <plurals name="duration_hours">
+        <item quantity="other">%1$d 小时</item>
+    </plurals>
+    <string name="scan_no_app">没有应用可以打开它。</string>
+    <string name="scan_label_open_peel">在 Peel 中打开</string>
+    <string name="scan_label_open_host_peel">在 Peel 中打开 %1$s</string>
+    <string name="scan_label_link_box">关联 Stadeum 服务器</string>
+    <string name="scan_label_invite">Peel 邀请</string>
+    <string name="scan_label_contact">联系人</string>
+    <string name="scan_label_tribe">部落</string>
+    <string name="scan_label_invoice">闪电网络账单</string>
+    <string name="scan_label_invoice_amount">闪电网络账单 · %1$s</string>
+</resources>

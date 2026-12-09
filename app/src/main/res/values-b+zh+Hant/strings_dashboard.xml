@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_could_not_mark_read">無法標記為已讀。</string>
+    <string name="dash_could_not_mark_unread">無法標記為未讀。</string>
+    <string name="dash_could_not_change_notifications">無法變更通知設定。</string>
+    <string name="dash_unmute">取消靜音</string>
+    <string name="dash_mute">靜音</string>
+    <string name="dash_notify_about">通知範圍</string>
+    <string name="dash_selected">已選擇</string>
+    <string name="dash_search_this_chat">搜尋此聊天</string>
+    <string name="dash_close_search">關閉搜尋</string>
+    <string name="dash_newer_match">較新的符合項目</string>
+    <string name="dash_older_match">較早的符合項目</string>
+    <string name="dash_search_results">搜尋結果</string>
+    <string name="dash_done">完成</string>
+    <string name="dash_in_thread">在討論串中</string>
+    <string name="dash_request_done">%1$s，已完成</string>
+    <string name="dash_tool_failed">失敗</string>
+    <string name="dash_attach_unreadable">無法讀取該檔案。</string>
+    <string name="dash_attach_not_image">這看起來不是圖片。</string>
+    <string name="dash_attach_send_failed">無法傳送 %1$s。</string>
+    <string name="dash_attach_remove">移除 %1$s</string>
+    <string name="dash_cannot_discard">該訊息已無法捨棄。</string>
+    <string name="dash_could_not_resend">無法重新傳送。</string>
+    <string name="dash_discard_question">捨棄未傳送的訊息？</string>
+    <string name="dash_discard">捨棄</string>
+    <string name="dash_retry">重試</string>
+    <string name="dash_dismiss">關閉</string>
+    <string name="dash_back">返回</string>
+    <string name="dash_coming_soon">即將推出</string>
+    <string name="dash_agent_tag">代理</string>
+    <string name="dash_video">影片</string>
+    <string name="dash_play">播放</string>
+    <string name="dash_full_screen">全螢幕</string>
+    <string name="dash_close">關閉</string>
+    <string name="dash_image">圖片</string>
+    <string name="dash_inviter_failed">新增邀請你的人失敗：%1$s</string>
+    <string name="dash_inviter_will_retry">暫時未能新增邀請你的人。Peel 將稍後重試。</string>
+    <string name="dash_attach_too_many">一次最多可附加 %1$d 張照片。</string>
+    <string name="dash_attach_too_large">%1$s 太大，無法傳送。</string>
+    <string name="dash_attach_too_large_agent">%1$s 太大，無法傳送。代理僅支援最大 32 MB 的檔案。</string>
+    <string name="dash_proposal_not_all_shown">未顯示全部內容。</string>
+</resources>

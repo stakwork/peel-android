@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wallet_sign_in">Anmelden</string>
+    <string name="wallet_it_may">Sie darf</string>
+    <string name="wallet_hear_payments">Erfahren, wenn eigene Zahlungen eingehen</string>
+    <string name="wallet_spending_limit">Ausgabenlimit</string>
+    <string name="wallet_none">Keines</string>
+    <string name="wallet_over_limit">Über dem Limit</string>
+    <string name="wallet_inside_limit">Innerhalb dieses Limits zahlen Apps ohne Rückfrage. Ändere oder widerrufe es unter Du › Verbundene Apps.</string>
+    <string name="wallet_decline">Ablehnen</string>
+    <string name="wallet_to_named">An %1$s · %2$s</string>
+    <string name="wallet_to_unknown">An %1$s, kein Kontakt</string>
+    <string name="wallet_message">Nachricht: %1$s</string>
+    <string name="wallet_memo">Notiz: %1$s</string>
+    <string name="wallet_fee_async">Gebühr kommt hinzu, plus 1 sat für die Zustellung</string>
+    <string name="wallet_fee">Gebühr kommt hinzu</string>
+    <string name="wallet_limit_spent">%1$s vom Limit von %2$s ausgegeben</string>
+    <string name="wallet_app_says">Die App sagt: „%1$s“</string>
+    <string name="wallet_cancel">Abbrechen</string>
+    <string name="wallet_pay">Bezahlen</string>
+    <string name="wallet_pay_amount">%1$s bezahlen</string>
+    <string name="wallet_runs">Führt %1$s aus</string>
+    <string name="wallet_buys">Kauft %1$s</string>
+    <string name="wallet_server_says">Der Server sagt: „%1$s“</string>
+</resources>

@@ -50,22 +50,30 @@ class LocalizationTest {
     private val placeholder = Regex("%(\\d+\\$)?[-#+ 0,(]*\\d*(\\.\\d+)?[a-zA-Z%]")
     private fun placeholders(text: String) = placeholder.findAll(text).map { it.value }.sorted().toList()
 
-    @Test fun `values-es has every translatable key of values, with the same placeholders`() {
+    @Test fun `all localized values dirs have every translatable key of values, with the same placeholders`() {
         val en = load("values")
-        val es = load("values-es")
         val wanted = en.strings.keys - en.untranslatable
-        assertEquals("missing in values-es", emptySet<String>(), wanted - es.strings.keys)
-        assertEquals("extra in values-es", emptySet<String>(), es.strings.keys - wanted)
-        for (key in wanted) {
-            assertEquals("placeholders of $key", placeholders(en.strings.getValue(key)), placeholders(es.strings.getValue(key)))
-            assertTrue("$key is empty", es.strings.getValue(key).isNotBlank())
-        }
-        assertEquals(en.plurals.keys, es.plurals.keys)
-        for ((name, items) in en.plurals) {
-            val spanish = es.plurals.getValue(name)
-            assertTrue("$name needs one and other", spanish.keys.containsAll(listOf("one", "other")) && items.keys.containsAll(listOf("one", "other")))
-            for (q in listOf("one", "other")) {
-                assertEquals("placeholders of $name/$q", placeholders(items.getValue(q)), placeholders(spanish.getValue(q)))
+        val locales = listOf(
+            "values-es" to listOf("one", "other"),
+            "values-de" to listOf("one", "other"),
+            "values-b+zh+Hans" to listOf("other"),
+            "values-b+zh+Hant" to listOf("other"),
+        )
+        for ((dir, quantities) in locales) {
+            val loc = load(dir)
+            assertEquals("missing in $dir", emptySet<String>(), wanted - loc.strings.keys)
+            assertEquals("extra in $dir", emptySet<String>(), loc.strings.keys - wanted)
+            for (key in wanted) {
+                assertEquals("placeholders of $dir/$key", placeholders(en.strings.getValue(key)), placeholders(loc.strings.getValue(key)))
+                assertTrue("$dir/$key is empty", loc.strings.getValue(key).isNotBlank())
+            }
+            assertEquals("plurals in $dir", en.plurals.keys, loc.plurals.keys)
+            for ((name, items) in en.plurals) {
+                val localized = loc.plurals.getValue(name)
+                assertTrue("$dir/$name needs $quantities", localized.keys.containsAll(quantities) && items.keys.containsAll(listOf("one", "other")))
+                for (q in quantities) {
+                    assertEquals("placeholders of $dir/$name/$q", placeholders(items.getValue(q)), placeholders(localized.getValue(q)))
+                }
             }
         }
     }
@@ -88,6 +96,33 @@ class LocalizationTest {
         assertEquals("Peel", context.getString(R.string.app_name))
     }
 
+    @Test @Config(qualifiers = "de") fun `german follows the device locale`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("Willkommen bei Peel", context.getString(R.string.onboarding_welcome))
+        assertEquals("Schritt 2 von 3", context.getString(R.string.onboarding_step_of, 2, 3))
+        assertEquals("1 Minute", LockoutText.describe(context, 60_000))
+        assertEquals("5 Minuten", LockoutText.describe(context, 300_000))
+        assertEquals("Peel", context.getString(R.string.app_name))
+    }
+
+    @Test @Config(qualifiers = "b+zh+Hans") fun `simplified chinese follows the device locale`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("欢迎使用 Peel", context.getString(R.string.onboarding_welcome))
+        assertEquals("第 2 步，共 3 步", context.getString(R.string.onboarding_step_of, 2, 3))
+        assertEquals("1 分钟", LockoutText.describe(context, 60_000))
+        assertEquals("5 分钟", LockoutText.describe(context, 300_000))
+        assertEquals("Peel", context.getString(R.string.app_name))
+    }
+
+    @Test @Config(qualifiers = "b+zh+Hant") fun `traditional chinese follows the device locale`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("歡迎使用 Peel", context.getString(R.string.onboarding_welcome))
+        assertEquals("第 2 步，共 3 步", context.getString(R.string.onboarding_step_of, 2, 3))
+        assertEquals("1 分鐘", LockoutText.describe(context, 60_000))
+        assertEquals("5 分鐘", LockoutText.describe(context, 300_000))
+        assertEquals("Peel", context.getString(R.string.app_name))
+    }
+
     @Test @Config(qualifiers = "es") fun `a known engine message follows the language, an unknown one is shown as it came`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("Escribe un nombre.", ErrorText.text(context, "Enter a name.", R.string.err_could_not_save))
@@ -98,5 +133,6 @@ class LocalizationTest {
     @Test fun `every message ErrorText knows is the engine's own text`() {
         assertEquals(R.string.err_not_an_invite, ErrorText.resourceFor(com.sphinx.peel.engine.InviteProblem.NOT_AN_INVITE.message))
         assertEquals(R.string.err_not_confirmed, ErrorText.resourceFor(com.sphinx.peel.engine.SignupRules.NOT_CONFIRMED))
+        assertEquals(R.string.pay_problem_insufficient_balance, ErrorText.resourceFor(com.sphinx.peel.engine.InvoiceProblem.INSUFFICIENT_BALANCE.message))
     }
 }

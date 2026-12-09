@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="new_messages">Neue Nachrichten</string>
+
+    <!-- Common -->
+    <string name="common_cancel">Abbrechen</string>
+    <string name="common_ok">OK</string>
+    <string name="common_paste">Einfügen</string>
+    <string name="common_continue">Weiter</string>
+    <string name="common_back">Zurück</string>
+    <string name="common_dismiss">Schließen</string>
+
+    <!-- Messages for failures the engine and account code raise in English (ui/ErrorText.kt) -->
+    <string name="err_not_an_invite">Das sieht nicht nach einer Peel-Einladung aus.</string>
+    <string name="err_invite_too_long">Das ist zu lang für eine Peel-Einladung.</string>
+    <string name="err_invite_no_inviter">Diese Einladung nennt niemanden zum Hinzufügen.</string>
+    <string name="err_invite_no_server">Die Einladung nennt keinen zu verwendenden Server.</string>
+    <string name="err_not_confirmed">Noch nicht bestätigt. Wenn das so bleibt, bitte um eine neue Einladung.</string>
+    <string name="err_enter_name">Gib einen Namen ein.</string>
+    <string name="err_unusable_server">Die Einladung nennt einen Server, den Peel nicht nutzen kann.</string>
+    <string name="err_could_not_save">Das Konto konnte nicht gespeichert werden.</string>
+    <string name="err_server_timeout">Der Server hat nicht rechtzeitig geantwortet.</string>
+    <string name="err_no_registration_answer">Es kam rechtzeitig keine Registrierungsantwort zurück.</string>
+    <string name="err_could_not_connect">Verbindung zum Server fehlgeschlagen.</string>
+    <string name="err_restoring_stopped">Wiederherstellung gestoppt.</string>
+    <string name="err_tribe_link">Das ist ein Tribe-Link, keine Person.</string>
+    <string name="err_not_contact_info">Das sind weder Kontaktinformationen noch eine Einladung oder ein Sphinx-Link.</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_welcome">Willkommen bei Peel</string>
+    <string name="onboarding_tagline">Private Nachrichten, Zahlungen und ein Assistent, der für dich arbeitet.</string>
+    <string name="invite_ignored_account_exists">Diese Einladung ist zum Einrichten eines neuen Kontos gedacht. Peel hat bereits ein Konto auf diesem Telefon. Um die Einladung zu verwenden, gehe zuerst zu Du → Dieses Konto vergessen.</string>
+    <string name="onboarding_join">Mit einer Einladung beitreten</string>
+    <string name="onboarding_restore">Mit Wiederherstellungswörtern wiederherstellen</string>
+    <string name="onboarding_no_invite">Keine Einladung? Frag jemanden, der Peel nutzt.</string>
+    <string name="onboarding_step_of">Schritt %1$d von %2$d</string>
+    <string name="onboarding_invite_title">Einladung einfügen</string>
+    <string name="onboarding_invite_detail">Der Link oder Code, den dir jemand geschickt hat.</string>
+    <string name="onboarding_scan_qr">QR-Code scannen</string>
+    <string name="onboarding_scan_prompt">Richte die Kamera auf den QR-Code der Einladung.</string>
+    <string name="onboarding_not_an_invite_code">Dieser Code ist keine Peel-Einladung.</string>
+    <string name="onboarding_name_title">Wie sollen andere dich nennen?</string>
+    <string name="onboarding_invited_you">%1$s hat dich eingeladen.</string>
+    <string name="onboarding_invite_linked_title">Du bist eingeladen</string>
+    <string name="onboarding_invite_invited_you_to_peel">hat dich zu Peel eingeladen</string>
+    <string name="onboarding_invite_invited_by">Eingeladen von %1$s</string>
+    <string name="onboarding_invite_ready">Deine Einladung ist bereit</string>
+    <string name="onboarding_invite_use_different">Andere Einladung verwenden</string>
+    <string name="onboarding_link_broken">Dieser Einladungslink funktioniert nicht. Bitte um eine neue Einladung.</string>
+    <string name="onboarding_name_label">Name</string>
+    <string name="onboarding_words_detail">Gib sie der Reihe nach ein oder füge alle zwölf ein.</string>
+    <string name="onboarding_words_invalid">Diese zwölf Wörter ergeben kein gültiges Konto. Prüfe jedes einzelne Wort.</string>
+    <string name="onboarding_set_pin">PIN festlegen</string>
+    <string name="onboarding_confirm_pin">PIN erneut eingeben</string>
+    <string name="onboarding_pins_dont_match">Die PINs stimmen nicht überein. Lege sie erneut fest.</string>
+
+    <!-- Restoring an account -->
+    <string name="restore_title">Konto wird wiederhergestellt</string>
+    <string name="restore_detail">Du kannst schon loslegen, während ältere Nachrichten ankommen.</string>
+    <string name="restore_account">Konto</string>
+    <string name="restore_waiting">Wartet</string>
+    <string name="restore_connecting">Verbinde…</string>
+    <string name="restore_connected">Verbunden</string>
+    <string name="restore_offline">Offline, neuer Versuch in %1$ds…</string>
+    <string name="restore_contacts_tribes">Kontakte &amp; Tribes</string>
+    <string name="restore_messages">Nachrichten</string>
+    <string name="restore_noun_checked">geprüft</string>
+    <string name="restore_noun_received">empfangen</string>
+    <string name="restore_skipped">(%1$d übersprungen)</string>
+    <string name="restore_none">Keine</string>
+    <string name="restore_of">%1$s von %2$s</string>
+    <string name="restore_resume">Fortsetzen</string>
+    <string name="restore_open">Peel öffnen</string>
+
+    <!-- Camera scanner -->
+    <string name="scanner_camera_refused">Peel kann die Kamera nicht nutzen. Erlaube den Zugriff in den Einstellungen oder füge stattdessen ein.</string>
+    <string name="scanner_waiting_camera">Warte auf Kamerazugriff…</string>
+    <string name="scanner_open_settings">Einstellungen öffnen</string>
+    <string name="scan_invoice_prompt">Richte die Kamera auf den QR-Code einer Rechnung.</string>
+    <string name="scan_invoice_refused">Peel kann die Kamera nicht nutzen. Erlaube den Zugriff in den Einstellungen oder füge die Rechnung ein.</string>
+    <string name="scan_unsupported">Das ist %1$s – das kann Peel nicht bezahlen. Scanne eine Rechnung.</string>
+    <string name="scan_not_invoice">Dieser Code ist keine Rechnung.</string>
+
+    <!-- Lock screen -->
+    <string name="lock_locked">Peel ist gesperrt</string>
+    <string name="lock_unlock_biometrics">Mit Biometrie entsperren</string>
+    <string name="lock_unlock_peel">Peel entsperren</string>
+    <string name="lock_enter_pin">PIN eingeben</string>
+    <string name="lock_wrong_pin">Falsche PIN</string>
+    <string name="lock_too_many">Zu viele falsche PINs. Versuche es in %1$s erneut.</string>
+    <string name="lock_could_not_open">Das Konto konnte nicht geöffnet werden.</string>
+
+    <!-- Calls and boxes (MainTabs) -->
+    <string name="call_notifications_off">Benachrichtigungen sind aus, daher werden die Anrufsteuerungselemente nicht auf dem Sperrbildschirm angezeigt. Der Anruf läuft trotzdem weiter.</string>
+    <string name="call_hang_up_jamie_first">Lege zuerst bei Jamie auf und tritt dann dem Anruf bei.</string>
+    <string name="call_leave_first">Verlasse zuerst den Anruf in %1$s, um dann mit Jamie zu sprechen.</string>
+    <string name="call_leave_title">Aktuellen Anruf verlassen?</string>
+    <string name="call_leave_body">Du bist in einem Anruf in %1$s. Verlassen und dem Anruf in %2$s beitreten?</string>
+    <string name="call_another_chat">einem anderen Chat</string>
+    <string name="call_leave_and_join">Verlassen und beitreten</string>
+    <string name="call_stay">Bleiben</string>
+    <string name="call_device_question">Du bist bereits auf einem anderen deiner Geräte in diesem Anruf.</string>
+    <string name="call_device_switch">Auf dieses Gerät wechseln</string>
+    <string name="call_device_stay">Auf beiden Geräten bleiben</string>
+    <string name="box_link">Verknüpfen</string>
+
+    <!-- Tabs -->
+    <string name="tab_apps">Apps</string>
+    <string name="tab_chats">Chats</string>
+    <string name="tab_payments">Zahlungen</string>
+    <string name="tab_you">Du</string>
+
+    <!-- Chats list -->
+    <string name="chats_title">Chats</string>
+    <string name="chats_threads">Threads</string>
+    <string name="chats_mentions">Erwähnungen</string>
+    <string name="chats_join_tribe">Tribe beitreten</string>
+    <string name="chats_create_tribe">Tribe erstellen</string>
+    <string name="chats_add_contact">Kontakt hinzufügen</string>
+    <string name="chats_invite_someone">Jemanden einladen</string>
+    <string name="chats_restoring">Deine Chats werden wiederhergestellt</string>
+    <string name="chats_restoring_detail">Sie erscheinen hier, sobald sie ankommen. Das kann eine Weile dauern.</string>
+    <string name="chats_none_yet">Noch keine Chats</string>
+    <string name="chats_none_detail">Füge jemanden hinzu oder tritt einem Tribe bei, dann erscheinen sie hier.</string>
+    <string name="chats_connected">Verbunden</string>
+    <string name="chats_not_connected">Nicht verbunden</string>
+    <string name="chats_on_call">Im Anruf</string>
+    <string name="chats_muted">Stumm</string>
+    <string name="chats_new">NEU</string>
+    <string name="chats_invite">Einladung</string>
+    <string name="chats_pages">Erwähnungen und Threads</string>
+    <string name="chats_show_on_chats">In Chats anzeigen</string>
+    <string name="chats_new_chat">Neuer Chat</string>
+    <string name="chats_remove_from_chats">Aus Chats entfernen</string>
+
+    <plurals name="duration_seconds">
+        <item quantity="one">%1$d Sekunde</item>
+        <item quantity="other">%1$d Sekunden</item>
+    </plurals>
+    <plurals name="duration_minutes">
+        <item quantity="one">%1$d Minute</item>
+        <item quantity="other">%1$d Minuten</item>
+    </plurals>
+    <plurals name="duration_hours">
+        <item quantity="one">%1$d Stunde</item>
+        <item quantity="other">%1$d Stunden</item>
+    </plurals>
+    <string name="scan_no_app">Keine App kann das öffnen.</string>
+    <string name="scan_label_open_peel">In Peel öffnen</string>
+    <string name="scan_label_open_host_peel">%1$s in Peel öffnen</string>
+    <string name="scan_label_link_box">Stadeum-Server verknüpfen</string>
+    <string name="scan_label_invite">Peel-Einladung</string>
+    <string name="scan_label_contact">Kontakt</string>
+    <string name="scan_label_tribe">Tribe</string>
+    <string name="scan_label_invoice">Lightning-Rechnung</string>
+    <string name="scan_label_invoice_amount">Lightning-Rechnung · %1$s</string>
+</resources>

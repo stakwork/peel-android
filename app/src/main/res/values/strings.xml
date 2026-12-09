@@ -5,6 +5,7 @@
 
     <!-- Common -->
     <string name="common_cancel">Cancel</string>
+    <string name="common_ok">OK</string>
     <string name="common_paste">Paste</string>
     <string name="common_continue">Continue</string>
     <string name="common_back">Back</string>

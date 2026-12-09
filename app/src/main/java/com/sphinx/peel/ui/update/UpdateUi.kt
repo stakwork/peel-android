@@ -19,11 +19,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.sphinx.peel.BuildConfig
+import com.sphinx.peel.R
 import com.sphinx.peel.update.ReleaseNotes
 import com.sphinx.peel.update.UpdateState
 import com.sphinx.peel.update.UpdateText
@@ -51,10 +53,10 @@ fun UpdateHost() {
     when (val s = state) {
         is UpdateState.Available -> if (prompt) AlertDialog(
             onDismissRequest = controller::later,
-            title = { Text("Peel ${s.release.version.name} is available") },
+            title = { Text(stringResource(R.string.misc_update_available_title, s.release.version.name)) },
             text = {
                 Column {
-                    Text("You have ${BuildConfig.VERSION_NAME}.", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.misc_update_current_version, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodySmall)
                     val notes = ReleaseNotes.plain(s.release.notes)
                     if (notes.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
@@ -64,12 +66,12 @@ fun UpdateHost() {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = controller::update) { Text("Update") } },
-            dismissButton = { TextButton(onClick = controller::later) { Text("Later") } },
+            confirmButton = { TextButton(onClick = controller::update) { Text(stringResource(R.string.misc_update_action)) } },
+            dismissButton = { TextButton(onClick = controller::later) { Text(stringResource(R.string.misc_update_later)) } },
         )
         is UpdateState.Downloading -> AlertDialog(
             onDismissRequest = {},
-            title = { Text("Downloading ${s.release.version.name}") },
+            title = { Text(stringResource(R.string.misc_update_downloading_title, s.release.version.name)) },
             text = {
                 Column {
                     val f = UpdateText.fraction(s.bytes, s.total)
@@ -79,20 +81,20 @@ fun UpdateHost() {
                     Text(UpdateText.progress(s.bytes, s.total), style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { TextButton(onClick = controller::cancel) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = controller::cancel) { Text(stringResource(R.string.common_cancel)) } },
         )
         is UpdateState.NeedsPermission -> AlertDialog(
             onDismissRequest = controller::abandonPermission,
-            title = { Text("Allow Peel to install updates") },
-            text = { Text("Android needs your OK before Peel can install its own update. Allow \"Install unknown apps\" for Peel on the next screen, then come back; the update continues from here.") },
-            confirmButton = { TextButton(onClick = controller::openPermissionSettings) { Text("Open settings") } },
-            dismissButton = { TextButton(onClick = controller::abandonPermission) { Text("Not now") } },
+            title = { Text(stringResource(R.string.misc_update_permission_title)) },
+            text = { Text(stringResource(R.string.misc_update_permission_body)) },
+            confirmButton = { TextButton(onClick = controller::openPermissionSettings) { Text(stringResource(R.string.misc_update_open_settings)) } },
+            dismissButton = { TextButton(onClick = controller::abandonPermission) { Text(stringResource(R.string.misc_apps_not_now)) } },
         )
         is UpdateState.Failed -> if (s.fromUpdate) AlertDialog(
             onDismissRequest = controller::dismissFailure,
-            title = { Text("Update didn't finish") },
+            title = { Text(stringResource(R.string.misc_update_failed_title)) },
             text = { Text(s.failure.message) },
-            confirmButton = { TextButton(onClick = controller::dismissFailure) { Text("OK") } },
+            confirmButton = { TextButton(onClick = controller::dismissFailure) { Text(stringResource(R.string.common_ok)) } },
         )
         else -> Unit
     }

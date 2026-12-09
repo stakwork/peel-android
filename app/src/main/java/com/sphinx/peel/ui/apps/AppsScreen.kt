@@ -341,5 +341,5 @@ private fun Centered(title: String, body: String) = Box(Modifier.fillMaxSize().p
 
 private fun copy(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    cm.setPrimaryClip(ClipData.newPlainText("App link", text))
+    cm.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.misc_apps_link_label), text))
 }
