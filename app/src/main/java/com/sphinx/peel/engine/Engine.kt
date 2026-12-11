@@ -1379,10 +1379,98 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             }
         }
         if (syncTimeZones(file, target)) upload = true
+        if (syncSignalLinks(file, target)) upload = true
         if (upload) {
             uploadPreferencesFile(memes, secret, target)
             if (file == null) markPreferencesFileSeen()
         }
+    }
+
+    /// Merges `contact_link` rows and unlink tombstones with `peel.signal_links` in the account's
+    /// encrypted preferences file so merges, unmerges, and default-app choices sync across Mac,
+    /// iPhone, and Android.
+    private fun syncSignalLinks(file: PreferencesFile?, target: PreferencesFile): Boolean {
+        val localLinks = storage.contactLinks()
+        val tombstones = SignalLinksSync.decodeTombstones(storage.value(Setting.SIGNAL_LINK_TOMBSTONES))
+        val result = SignalLinksSync.merge(localLinks, tombstones, file)
+        for (link in result.upsertLocal) {
+            storage.upsertContactLink(link)
+        }
+        for (id in result.deleteLocal) {
+            storage.deleteContactLink(id)
+        }
+        if (result.updatedTombstones != tombstones) {
+            storage.apply(
+                Storage.Commit(
+                    settings = mapOf(
+                        Setting.SIGNAL_LINK_TOMBSTONES to SignalLinksSync.encodeTombstones(result.updatedTombstones),
+                    ),
+                ),
+            )
+        }
+        for ((id, value, dateSec) in result.uploadItems) {
+            target.setSignalLink(id, value, dateSec)
+        }
+        return result.uploadItems.isNotEmpty()
+    }
+
+    /// Merges a Sphinx contact and a Signal DM contact into one unified chat and syncs `peel.signal_links`.
+    fun mergeWithSignal(
+        sphinxPubkey: String,
+        signalChatId: String,
+        defaultTransport: DefaultTransport = DefaultTransport.LAST_USED,
+        nowMs: Long = System.currentTimeMillis(),
+    ): ContactLink {
+        val existing = storage.contactLink(sphinxPubkey)
+        val tombstones = SignalLinksSync.decodeTombstones(storage.value(Setting.SIGNAL_LINK_TOMBSTONES)).toMutableMap()
+        val minMs = maxOf(existing?.updatedAt ?: 0L, tombstones[sphinxPubkey] ?: 0L)
+        val stampedMs = maxOf(nowMs, minMs + 1000L)
+        val link = ContactLink(
+            unifiedId = sphinxPubkey,
+            sphinxPubkey = sphinxPubkey,
+            signalChatId = signalChatId,
+            defaultTransport = defaultTransport,
+            updatedAt = stampedMs,
+        )
+        storage.upsertContactLink(link)
+        if (tombstones.remove(sphinxPubkey) != null) {
+            storage.apply(
+                Storage.Commit(
+                    settings = mapOf(Setting.SIGNAL_LINK_TOMBSTONES to SignalLinksSync.encodeTombstones(tombstones)),
+                ),
+            )
+        }
+        syncPreferencesInBackground()
+        return link
+    }
+
+    /// Unmerges a merged Sphinx + Signal contact, recording an unlink tombstone so the unmerge syncs.
+    fun unmergeSignal(unifiedId: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val removed = storage.deleteContactLink(unifiedId) ?: return false
+        val tombstones = SignalLinksSync.decodeTombstones(storage.value(Setting.SIGNAL_LINK_TOMBSTONES)).toMutableMap()
+        val stampedMs = maxOf(nowMs, removed.updatedAt + 1000L)
+        tombstones[removed.unifiedId] = stampedMs
+        storage.apply(
+            Storage.Commit(
+                settings = mapOf(Setting.SIGNAL_LINK_TOMBSTONES to SignalLinksSync.encodeTombstones(tombstones)),
+            ),
+        )
+        syncPreferencesInBackground()
+        return true
+    }
+
+    /// Updates the default send transport for a merged contact and syncs `peel.signal_links`.
+    fun setDefaultTransport(
+        unifiedId: String,
+        defaultTransport: DefaultTransport,
+        nowMs: Long = System.currentTimeMillis(),
+    ): ContactLink? {
+        val existing = storage.contactLink(unifiedId) ?: return null
+        val stampedMs = maxOf(nowMs, existing.updatedAt + 1000L)
+        val updated = existing.copy(defaultTransport = defaultTransport, updatedAt = stampedMs)
+        storage.upsertContactLink(updated)
+        syncPreferencesInBackground()
+        return updated
     }
 
     private suspend fun uploadPreferencesFile(memes: MemesServer, secret: String, file: PreferencesFile) {
