@@ -220,6 +220,8 @@ fun ConversationScreen(
     val restoreProgress by engine.restoreProgress.collectAsState()
     val signalEngine by com.sphinx.peel.engine.SignalRuntime.engineFlow.collectAsState()
     val signalState by (signalEngine?.state?.collectAsState() ?: remember { mutableStateOf(com.sphinx.peel.engine.SignalState()) })
+    val nostrEngine by com.sphinx.peel.engine.NostrRuntime.engineFlow.collectAsState()
+    val nostrState by (nostrEngine?.state?.collectAsState() ?: remember { mutableStateOf(com.sphinx.peel.engine.NostrState()) })
     var contactLink by remember(chat) { mutableStateOf(storage.contactLink(chat)) }
     var composerOverride by remember(chat) { mutableStateOf<com.sphinx.peel.engine.MessageTransport?>(null) }
     var editingSignalRow by remember(chat) { mutableStateOf<MessageRow?>(null) }
@@ -228,6 +230,9 @@ fun ConversationScreen(
     }
     val targetSignalChat = remember(chat, contactLink) {
         com.sphinx.peel.engine.TransportRouter.targetChatId(chat, contactLink, com.sphinx.peel.engine.MessageTransport.SIGNAL)
+    }
+    val targetNostrChat = remember(chat, contactLink) {
+        com.sphinx.peel.engine.TransportRouter.targetChatId(chat, contactLink, com.sphinx.peel.engine.MessageTransport.NOSTR)
     }
     val audioPlayer = remember(chat) { AudioPlayer() }
     DisposableEffect(chat) { onDispose { audioPlayer.release() } }
@@ -262,16 +267,20 @@ fun ConversationScreen(
         // this screen is still open is caught too. Cheap when there is
         // nothing new: `markRead` is a no-op past the first call for the
         // same marker (`Storage.setRead`'s own "did anything change" check).
-        if (!com.sphinx.peel.engine.SignalChatId.isSignal(chat)) {
+        if (!com.sphinx.peel.engine.SignalChatId.isSignal(chat) && !com.sphinx.peel.engine.NostrChatId.isNostr(chat)) {
             engine.markRead(chat)
         }
         val link = contactLink
-        if (link != null || com.sphinx.peel.engine.SignalChatId.isSignal(chat)) {
-            val sigChat = link?.signalChatId ?: chat
+        val sigChat = link?.signalChatId ?: chat.takeIf { com.sphinx.peel.engine.SignalChatId.isSignal(it) }
+        if (sigChat != null) {
             signalEngine?.let { se -> runCatching { se.markRead(sigChat) } }
         }
+        val nostrChat = link?.nostrChatId ?: chat.takeIf { com.sphinx.peel.engine.NostrChatId.isNostr(it) }
+        if (nostrChat != null) {
+            nostrEngine?.let { ne -> runCatching { ne.markRead(nostrChat) } }
+        }
     }
-    LaunchedEffect(chat, restoreProgress, signalState.version) { reload() }
+    LaunchedEffect(chat, restoreProgress, signalState.version, nostrState.version) { reload() }
     // Entering a chat: ask the server what became of its unconfirmed sends,
     // so their bolts settle (PeelCore's `AppModel.selectedChat` didSet). The
     // engine also asks on foreground, reconnect and history pages via `openChat`.
@@ -407,6 +416,22 @@ fun ConversationScreen(
                         ),
                     )
                     composerOverride = null
+                } else if (activeTransport == com.sphinx.peel.engine.MessageTransport.NOSTR) {
+                    val ne = nostrEngine ?: throw IllegalStateException("Nostr is not connected")
+                    val replyEventId = replyTarget?.takeIf { it.transport == com.sphinx.peel.engine.MessageTransport.NOSTR.raw }?.nostrEventId
+                    ne.sendMessage(
+                        chatId = targetNostrChat,
+                        text = caption.takeIf { it.isNotBlank() },
+                        replyTo = replyEventId,
+                        localAttachments = listOf(
+                            com.sphinx.peel.engine.SignalEngine.LocalAttachment(
+                                bytes = bytes,
+                                mimeType = mediaType ?: "application/octet-stream",
+                                filename = pickedName,
+                            ),
+                        ),
+                    )
+                    composerOverride = null
                 } else {
                     engine.sendFileAttachment(chat, bytes, pickedName, mediaType, caption, isTribe, replyUuid, inThread)
                 }
@@ -439,6 +464,21 @@ fun ConversationScreen(
                     val se = signalEngine ?: throw IllegalStateException("Signal is not connected")
                     se.sendMessage(
                         chatId = targetSignalChat,
+                        localAttachments = listOf(
+                            com.sphinx.peel.engine.SignalEngine.LocalAttachment(
+                                bytes = wav,
+                                mimeType = "audio/wav",
+                                filename = "voice-note.wav",
+                            ),
+                        ),
+                    )
+                    composerOverride = null
+                } else if (activeTransport == com.sphinx.peel.engine.MessageTransport.NOSTR) {
+                    val ne = nostrEngine ?: throw IllegalStateException("Nostr is not connected")
+                    val replyEventId = replyTarget?.takeIf { it.transport == com.sphinx.peel.engine.MessageTransport.NOSTR.raw }?.nostrEventId
+                    ne.sendMessage(
+                        chatId = targetNostrChat,
+                        replyTo = replyEventId,
                         localAttachments = listOf(
                             com.sphinx.peel.engine.SignalEngine.LocalAttachment(
                                 bytes = wav,
@@ -496,6 +536,10 @@ fun ConversationScreen(
                     val se = signalEngine ?: throw IllegalStateException("Signal is not connected")
                     val ts = target.signalTimestamp ?: target.timestamp ?: throw IllegalStateException("Missing Signal timestamp")
                     se.deleteMessage(target.chat, ts)
+                } else if (target.transport == com.sphinx.peel.engine.MessageTransport.NOSTR.raw) {
+                    val ne = nostrEngine ?: throw IllegalStateException("Nostr is not connected")
+                    val eid = target.nostrEventId ?: throw IllegalStateException("Missing Nostr event ID")
+                    ne.deleteMessage(target.chat, eid)
                 } else {
                     engine.deleteMessage(chat, targetUuid, isTribe)
                 }
@@ -534,6 +578,34 @@ fun ConversationScreen(
                 reload()
             } catch (e: Exception) {
                 error = e.message ?: "Could not download attachment"
+            }
+        }
+    }
+
+    fun reactNostrMessage(target: MessageRow, emoji: String) {
+        val eid = target.nostrEventId ?: return
+        scope.launch {
+            error = null
+            try {
+                val ne = nostrEngine ?: throw IllegalStateException("Nostr is not connected")
+                ne.sendReaction(target.chat, eid, emoji, target.sender)
+                reload()
+            } catch (e: Exception) {
+                error = e.message ?: "Could not send Nostr reaction"
+            }
+        }
+    }
+
+    fun downloadNostrAttachment(row: MessageRow, ref: com.sphinx.peel.engine.SignalAttachmentRef) {
+        val id = ref.id ?: return
+        scope.launch {
+            error = null
+            try {
+                val ne = nostrEngine ?: throw IllegalStateException("Nostr is not connected")
+                ne.downloadAttachment(row.id, id, ref.filename)
+                reload()
+            } catch (e: Exception) {
+                error = e.message ?: "Could not download Nostr attachment"
             }
         }
     }
@@ -889,6 +961,7 @@ fun ConversationScreen(
                     row.transport != next.transport ||
                     ((next.timestamp ?: 0L) - (row.timestamp ?: 0L) > 5 * 60 * 1000L)
                 val isSignalRow = row.transport == com.sphinx.peel.engine.MessageTransport.SIGNAL.raw
+                val isNostrRow = row.transport == com.sphinx.peel.engine.MessageTransport.NOSTR.raw
                 val rowBoosts = row.uuid?.let { boosts[it] }
                 MessageRowView(
                     row = row, startsRun = startsRun, endsRun = endsRun, isAgent = isAgent, isTribe = isTribe, myAlias = myAlias, myPhotoUrl = myPhotoUrl,
@@ -897,17 +970,25 @@ fun ConversationScreen(
                     threadSummary = row.uuid?.let { threads[it] },
                     onOpenThread = { row.uuid?.let { openThreadRoot = it } },
                     onReply = { replyTo = row },
-                    onBoost = { sendBoost(row) }.takeIf { !isSignalRow && canBoost(row, rowBoosts) },
+                    onBoost = { sendBoost(row) }.takeIf { !isSignalRow && !isNostrRow && canBoost(row, rowBoosts) },
                     onJoinCall = { link -> onJoinCall(chat, title, link, false) },
                     onDelete = { deleteMessage(row) },
-                    onSignalReact = if (isSignalRow) ({ emoji -> reactSignalMessage(row, emoji) }) else null,
+                    onSignalReact = when {
+                        isSignalRow -> ({ emoji -> reactSignalMessage(row, emoji) })
+                        isNostrRow && row.nostrEventId != null -> ({ emoji -> reactNostrMessage(row, emoji) })
+                        else -> null
+                    },
                     onSignalEdit = if (isSignalRow && row.fromMe && row.type == 0) ({
                         editingSignalRow = row
                         draft = previewContent(row)
                     }) else null,
-                    onSignalDownloadAttachment = if (isSignalRow) ({ ref -> downloadSignalAttachment(row, ref) }) else null,
+                    onSignalDownloadAttachment = when {
+                        isSignalRow -> ({ ref -> downloadSignalAttachment(row, ref) })
+                        isNostrRow -> ({ ref -> downloadNostrAttachment(row, ref) })
+                        else -> null
+                    },
                     pinned = row.uuid != null && row.uuid == pinned,
-                    onPin = if (isTribeOwner && !isSignalRow && row.type == 0) ({ setPin(if (row.uuid == pinned) null else row.uuid) }) else null,
+                    onPin = if (isTribeOwner && !isSignalRow && !isNostrRow && row.type == 0) ({ setPin(if (row.uuid == pinned) null else row.uuid) }) else null,
                     onMoneyError = { error = it },
                     highlight = highlight.alphaFor(row.uuid),
                 )
@@ -924,6 +1005,8 @@ fun ConversationScreen(
         }
 
         val isSendingSignal = activeTransport == com.sphinx.peel.engine.MessageTransport.SIGNAL
+        val isSendingNostr = activeTransport == com.sphinx.peel.engine.MessageTransport.NOSTR
+        val isSendingNonSphinx = isSendingSignal || isSendingNostr
         // Hidden while searching; `draft` is kept and the composer comes back with it.
         if (search == null) Composer(
             text = draft,
@@ -946,19 +1029,18 @@ fun ConversationScreen(
             onReleaseRecord = { voiceRecorder.release() },
             onCancelRecord = { voiceRecorder.cancel() },
             sendingLabel = sendingLabel,
-            onSendSats = { moneyAction = ChatMoneyAction.SEND }.takeIf { !isTribe && !isAgent && !isSendingSignal },
-            onRequestSats = { moneyAction = ChatMoneyAction.REQUEST }.takeIf { !isTribe && !isAgent && !isSendingSignal },
+            onSendSats = { moneyAction = ChatMoneyAction.SEND }.takeIf { !isTribe && !isAgent && !isSendingNonSphinx },
+            onRequestSats = { moneyAction = ChatMoneyAction.REQUEST }.takeIf { !isTribe && !isAgent && !isSendingNonSphinx },
             transportPill = if (contactLink != null) ({
+                val linked = contactLink?.linkedTransports.orEmpty()
                 com.sphinx.peel.ui.components.ComposerTransportPill(
                     active = activeTransport,
                     isOverride = composerOverride != null,
                     onToggle = {
-                        val next = if (activeTransport == com.sphinx.peel.engine.MessageTransport.SIGNAL) {
-                            com.sphinx.peel.engine.MessageTransport.SPHINX
-                        } else {
-                            com.sphinx.peel.engine.MessageTransport.SIGNAL
+                        if (linked.size >= 2) {
+                            val idx = linked.indexOf(activeTransport).coerceAtLeast(0)
+                            composerOverride = linked[(idx + 1) % linked.size]
                         }
-                        composerOverride = next
                     },
                 )
             }) else null,
@@ -1042,6 +1124,48 @@ fun ConversationScreen(
                                 chatId = targetSignalChat,
                                 text = toSend.takeIf { it.isNotBlank() },
                                 quote = quote,
+                                localAttachments = localFiles,
+                            )
+                            staged.forEach { pending.remove(it) }
+                            composerOverride = null
+                            reload()
+                        } catch (e: Exception) {
+                            draft = toSend
+                            if (replyTo == null) replyTo = repliedTo
+                            error = e.message ?: context.str(R.string.conv_err_send)
+                        } finally {
+                            sendingLabel = null
+                        }
+                    }
+                    return@Composer
+                }
+                if (isSendingNostr) {
+                    val repliedTo = replyTo
+                    val staged = pending.files.toList()
+                    draft = ""
+                    replyTo = null
+                    error = null
+                    newAfterIndex = null
+                    scope.launch {
+                        sendingLabel = if (staged.isNotEmpty()) context.str(R.string.conv_sending) else null
+                        try {
+                            val ne = nostrEngine ?: throw IllegalStateException("Nostr is not connected")
+                            val replyEventId = repliedTo?.takeIf { it.transport == com.sphinx.peel.engine.MessageTransport.NOSTR.raw }?.nostrEventId
+                            val localFiles = withContext(Dispatchers.IO) {
+                                staged.mapNotNull { item ->
+                                    if (!item.file.exists()) return@mapNotNull null
+                                    val bytes = item.file.readBytes()
+                                    com.sphinx.peel.engine.SignalEngine.LocalAttachment(
+                                        bytes = bytes,
+                                        mimeType = item.mediaType,
+                                        filename = item.name,
+                                    )
+                                }
+                            }
+                            ne.sendMessage(
+                                chatId = targetNostrChat,
+                                text = toSend.takeIf { it.isNotBlank() },
+                                replyTo = replyEventId,
                                 localAttachments = localFiles,
                             )
                             staged.forEach { pending.remove(it) }
@@ -1823,7 +1947,7 @@ private fun MessageRowView(
                         // Time and bolt share a centred row so the bolt sits on the text's middle.
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(time, style = MaterialTheme.typography.labelSmall, color = Theme.colors.secondaryText)
-                            if (row.fromMe && row.status == "DELIVERED" && row.transport != com.sphinx.peel.engine.MessageTransport.SIGNAL.raw) {
+                            if (row.fromMe && row.status == "DELIVERED" && row.transport == com.sphinx.peel.engine.MessageTransport.SPHINX.raw) {
                                 Spacer(Modifier.width(2.dp))
                                 Icon(
                                     Icons.Filled.Bolt,
@@ -1835,12 +1959,16 @@ private fun MessageRowView(
                             if (row.transport == com.sphinx.peel.engine.MessageTransport.SIGNAL.raw) {
                                 Spacer(Modifier.width(6.dp))
                                 com.sphinx.peel.ui.components.SignalMessageBadge()
+                            } else if (row.transport == com.sphinx.peel.engine.MessageTransport.NOSTR.raw) {
+                                Spacer(Modifier.width(6.dp))
+                                com.sphinx.peel.ui.components.NostrMessageBadge()
                             }
                         }
                     }
                 }
             }
             val isSignalMessage = row.transport == com.sphinx.peel.engine.MessageTransport.SIGNAL.raw
+            val isNostrMessage = row.transport == com.sphinx.peel.engine.MessageTransport.NOSTR.raw
             val signalQuote = remember(row.body, isSignalMessage) {
                 if (!isSignalMessage || row.body.isNullOrBlank()) null
                 else runCatching { org.json.JSONObject(row.body).optJSONObject("signalQuote")?.let(com.sphinx.peel.engine.SignalQuote::fromJson) }.getOrNull()
@@ -1848,11 +1976,14 @@ private fun MessageRowView(
             val signalSticker = remember(row.stickerJson, isSignalMessage) {
                 if (!isSignalMessage) null else com.sphinx.peel.engine.SignalSticker.decode(row.stickerJson)
             }
-            val signalAttachments = remember(row.signalAttachmentsJson, isSignalMessage) {
-                if (!isSignalMessage) emptyList() else com.sphinx.peel.engine.SignalAttachmentRef.decodeList(row.signalAttachmentsJson)
+            val nostrCustomEmojis = remember(row.stickerJson, isNostrMessage) {
+                if (!isNostrMessage) emptyList() else com.sphinx.peel.engine.NostrCustomEmoji.decodeList(row.stickerJson)
             }
-            val signalReactions = remember(row.reactionsJson, isSignalMessage) {
-                if (!isSignalMessage) emptyList() else com.sphinx.peel.engine.SignalReaction.decodeList(row.reactionsJson)
+            val transportAttachments = remember(row.signalAttachmentsJson, isSignalMessage, isNostrMessage) {
+                if (!isSignalMessage && !isNostrMessage) emptyList() else com.sphinx.peel.engine.SignalAttachmentRef.decodeList(row.signalAttachmentsJson)
+            }
+            val transportReactions = remember(row.reactionsJson, isSignalMessage, isNostrMessage) {
+                if (!isSignalMessage && !isNostrMessage) emptyList() else com.sphinx.peel.engine.SignalReaction.decodeList(row.reactionsJson)
             }
             if (signalQuote != null) {
                 Spacer(Modifier.height(2.dp))
@@ -1869,17 +2000,22 @@ private fun MessageRowView(
                     style = MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
                     color = Theme.colors.secondaryText,
                 )
-            } else if (isSignalMessage) {
+            } else if (isSignalMessage || isNostrMessage) {
                 if (signalSticker != null) {
                     com.sphinx.peel.ui.components.SignalStickerCard(signalSticker)
                     if (content.isNotEmpty()) Spacer(Modifier.height(4.dp))
                 }
-                for (att in signalAttachments) {
+                for (att in transportAttachments) {
                     com.sphinx.peel.ui.components.SignalAttachmentCard(
                         attachment = att,
+                        accentColor = if (isNostrMessage) com.sphinx.peel.ui.components.NostrBrandPurple else com.sphinx.peel.ui.components.SignalBrandBlue,
                         onDownload = onSignalDownloadAttachment?.let { dl -> { dl(att) } },
                     )
                     Spacer(Modifier.height(4.dp))
+                }
+                if (nostrCustomEmojis.isNotEmpty()) {
+                    com.sphinx.peel.ui.components.NostrCustomEmojiBar(nostrCustomEmojis)
+                    if (content.isNotEmpty()) Spacer(Modifier.height(4.dp))
                 }
             } else if (row.type == ATTACHMENT_MESSAGE_TYPE) {
                 AttachmentView(row, engine, audioPlayer)
@@ -1936,10 +2072,10 @@ private fun MessageRowView(
                     color = Theme.colors.secondaryText,
                 )
             }
-            if (!row.deleted && signalReactions.isNotEmpty()) {
+            if (!row.deleted && transportReactions.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 com.sphinx.peel.ui.components.SignalReactionsBar(
-                    reactions = signalReactions,
+                    reactions = transportReactions,
                     onToggle = onSignalReact,
                 )
             }

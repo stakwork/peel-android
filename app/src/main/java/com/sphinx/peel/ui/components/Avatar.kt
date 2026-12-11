@@ -128,7 +128,7 @@ fun Avatar(
 /// ported.
 @Composable
 fun ConversationAvatar(conversation: ConversationRow, size: Dp, modifier: Modifier = Modifier) {
-    if (conversation.isSignalOnly) {
+    if (conversation.isSignalOnly || conversation.isNostrOnly) {
         val badgeSize = (size.value * 0.40f).coerceIn(14f, 24f).dp
         Box(modifier = modifier.size(size)) {
             Avatar(
@@ -138,10 +138,17 @@ fun ConversationAvatar(conversation: ConversationRow, size: Dp, modifier: Modifi
                 hue = PersonHue.of(conversation.chat),
                 shape = if (conversation.isTribe) AvatarShape.ROUNDED_SQUARE else AvatarShape.CIRCLE,
             )
-            SignalLogoBadge(
-                size = badgeSize,
-                modifier = Modifier.align(Alignment.BottomEnd),
-            )
+            if (conversation.isSignalOnly) {
+                SignalLogoBadge(
+                    size = badgeSize,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                )
+            } else {
+                NostrLogoBadge(
+                    size = badgeSize,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                )
+            }
         }
     } else {
         Avatar(

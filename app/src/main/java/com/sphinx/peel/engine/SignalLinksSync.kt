@@ -64,7 +64,8 @@ object SignalLinksSync {
             val localSec: Long?
             val localValue: SyncedSignalLink?
             when {
-                localLink != null && (localTombstoneMs == null || localLink.updatedAt >= localTombstoneMs) -> {
+                localLink != null && localLink.sphinxPubkey != null && localLink.signalChatId != null &&
+                    (localTombstoneMs == null || localLink.updatedAt >= localTombstoneMs) -> {
                     localSec = localLink.updatedAt / 1000L
                     localValue = SyncedSignalLink.Linked(
                         sphinxPubkey = localLink.sphinxPubkey,

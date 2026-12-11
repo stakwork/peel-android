@@ -124,7 +124,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class YouRoute { WORDS, CHANGE_PIN, DIAGNOSTICS, CONNECTED_APPS, SITE_LOCATION, SIGNAL }
+private enum class YouRoute { WORDS, CHANGE_PIN, DIAGNOSTICS, CONNECTED_APPS, SITE_LOCATION, SIGNAL, NOSTR }
 
 /// "You" (docs/design/iphone.md, screen 6; iOS `YouTab`): a centred "You" title, then you in one
 /// card (photo, whose tap offers add/change/remove; name, whose tap edits it; balance; the
@@ -151,6 +151,7 @@ fun YouScreen(engine: Engine, storage: Storage, secretStore: SecretStore, onForg
         YouRoute.CONNECTED_APPS -> ConnectedAppsScreen(storage, onBack = { route = null })
         YouRoute.SITE_LOCATION -> SiteLocationScreen(storage, onBack = { route = null })
         YouRoute.SIGNAL -> SignalSettingsScreen(storage, onBack = { route = null })
+        YouRoute.NOSTR -> NostrSettingsScreen(storage, onBack = { route = null })
         null -> YouMain(
             engine, storage, secretStore, onForgotten,
             checkedNote = justChecked, onCheckedNoteGone = { justChecked = false },
@@ -160,6 +161,7 @@ fun YouScreen(engine: Engine, storage: Storage, secretStore: SecretStore, onForg
             onOpenConnectedApps = { route = YouRoute.CONNECTED_APPS },
             onOpenSiteLocation = { route = YouRoute.SITE_LOCATION },
             onOpenSignal = { route = YouRoute.SIGNAL },
+            onOpenNostr = { route = YouRoute.NOSTR },
         )
     }
 }
@@ -260,6 +262,7 @@ private fun YouMain(
     onOpenConnectedApps: () -> Unit,
     onOpenSiteLocation: () -> Unit,
     onOpenSignal: () -> Unit,
+    onOpenNostr: () -> Unit,
 ) {
     val connection by engine.connectionState.collectAsState()
     val scope = rememberCoroutineScope()
@@ -494,11 +497,21 @@ private fun YouMain(
             val linkedSignalAccount = remember(storage.value(Setting.SIGNAL_LINKED_ACCOUNT)) {
                 storage.value(Setting.SIGNAL_LINKED_ACCOUNT)?.takeIf { it.isNotBlank() }
             }
+            val connectedNostrNpub = remember(storage.value(Setting.NOSTR_NPUB), storage.value(Setting.NOSTR_PUBKEY)) {
+                (storage.value(Setting.NOSTR_NPUB) ?: storage.value(Setting.NOSTR_PUBKEY))?.takeIf { it.isNotBlank() }
+            }
             Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) {
                 AccountRow(
                     label = "Signal",
                     value = linkedSignalAccount ?: "Not linked",
                     onClick = onOpenSignal,
+                    chevron = true,
+                )
+                HorizontalDivider(color = Theme.colors.divider)
+                AccountRow(
+                    label = "Nostr",
+                    value = connectedNostrNpub?.let { if (it.length > 16) "${it.take(14)}…" else it } ?: "Not connected",
+                    onClick = onOpenNostr,
                     chevron = true,
                 )
             }

@@ -278,11 +278,12 @@ fun SignalStickerCard(
     }
 }
 
-/// Renders a Signal attachment (photo, video, voice note, or document/file).
+/// Renders a Signal or Nostr attachment (photo, video, voice note, or document/file).
 @Composable
 fun SignalAttachmentCard(
     attachment: SignalAttachmentRef,
     modifier: Modifier = Modifier,
+    accentColor: Color = SignalBrandBlue,
     onDownload: (() -> Unit)? = null,
     onOpen: ((File) -> Unit)? = null,
 ) {
@@ -328,7 +329,7 @@ fun SignalAttachmentCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(icon, contentDescription = label, tint = SignalBrandBlue, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = label, tint = accentColor, modifier = Modifier.size(22.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = label,
@@ -354,9 +355,9 @@ fun SignalAttachmentCard(
                     }
                 }
                 if (localFile == null && attachment.id != null) {
-                    Icon(Icons.Filled.Download, contentDescription = "Download", tint = SignalBrandBlue, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.Download, contentDescription = "Download", tint = accentColor, modifier = Modifier.size(18.dp))
                 } else if (attachment.isAudio || attachment.isVideo) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = SignalBrandBlue, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = accentColor, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -371,8 +372,8 @@ fun SignalAttachmentCard(
     }
 }
 
-/// Composer transport pill for merged contacts: shows the active send app (*Peel* or *Signal*)
-/// and toggles a one-tap per-message override when tapped.
+/// Composer transport pill for merged contacts: shows the active send app (*Peel*, *Signal*, or *Nostr*)
+/// and cycles through linked transports as a one-tap per-message override when tapped.
 @Composable
 fun ComposerTransportPill(
     active: MessageTransport,
@@ -380,10 +381,18 @@ fun ComposerTransportPill(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isSignal = active == MessageTransport.SIGNAL
-    val bg = if (isSignal) SignalBrandBlue.copy(alpha = 0.14f) else Theme.colors.fieldFill
-    val border = if (isOverride) SignalBrandBlue else Theme.colors.inputBorder
-    val label = if (isSignal) "Signal" else "Peel"
+    val accent = when (active) {
+        MessageTransport.SIGNAL -> SignalBrandBlue
+        MessageTransport.NOSTR -> NostrBrandPurple
+        MessageTransport.SPHINX -> Theme.colors.accent
+    }
+    val bg = when (active) {
+        MessageTransport.SIGNAL -> SignalBrandBlue.copy(alpha = 0.14f)
+        MessageTransport.NOSTR -> NostrBrandPurple.copy(alpha = 0.15f)
+        MessageTransport.SPHINX -> Theme.colors.fieldFill
+    }
+    val border = if (isOverride) accent else Theme.colors.inputBorder
+    val label = active.displayLabel()
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(999.dp))
@@ -396,24 +405,36 @@ fun ComposerTransportPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        if (isSignal) {
-            SignalLogoBadge(size = 14.dp)
-        } else {
-            PeelLogo(size = 14.dp)
+        when (active) {
+            MessageTransport.SIGNAL -> SignalLogoBadge(size = 14.dp)
+            MessageTransport.NOSTR -> NostrLogoBadge(size = 14.dp)
+            MessageTransport.SPHINX -> PeelLogo(size = 14.dp)
         }
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
-            color = if (isSignal) SignalBrandBlue else Theme.colors.text,
+            color = when (active) {
+                MessageTransport.SIGNAL -> SignalBrandBlue
+                MessageTransport.NOSTR -> NostrBrandPurple
+                MessageTransport.SPHINX -> Theme.colors.text
+            },
         )
     }
+}
+
+/// Human-readable label for a concrete `MessageTransport`.
+fun MessageTransport.displayLabel(): String = when (this) {
+    MessageTransport.SPHINX -> "Peel"
+    MessageTransport.SIGNAL -> "Signal"
+    MessageTransport.NOSTR -> "Nostr"
 }
 
 /// Human-readable label for a merged contact's `DefaultTransport`.
 fun DefaultTransport.displayLabel(): String = when (this) {
     DefaultTransport.SPHINX -> "Peel"
     DefaultTransport.SIGNAL -> "Signal"
+    DefaultTransport.NOSTR -> "Nostr"
     DefaultTransport.LAST_USED -> "Reply via last app"
 }
 

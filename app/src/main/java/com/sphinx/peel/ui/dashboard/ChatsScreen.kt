@@ -229,6 +229,8 @@ private fun ChatListBody(
     val restoreProgress by engine.restoreProgress.collectAsState()
     val signalEngine by com.sphinx.peel.engine.SignalRuntime.engineFlow.collectAsState()
     val signalState by (signalEngine?.state?.collectAsState() ?: remember { mutableStateOf(com.sphinx.peel.engine.SignalState()) })
+    val nostrEngine by com.sphinx.peel.engine.NostrRuntime.engineFlow.collectAsState()
+    val nostrState by (nostrEngine?.state?.collectAsState() ?: remember { mutableStateOf(com.sphinx.peel.engine.NostrState()) })
     val liveCalls = rememberLiveCallCounts(engine, storage)
     val layout = layoutState.layout
 
@@ -257,7 +259,7 @@ private fun ChatListBody(
         }
     }
     // `refresh`: a row action (read, unread, mute) just changed something.
-    LaunchedEffect(restoreProgress, refresh, signalState.version) { reload() }
+    LaunchedEffect(restoreProgress, refresh, signalState.version, nostrState.version) { reload() }
     LaunchedEffect(Unit) {
         while (true) {
             delay(3_000)

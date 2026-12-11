@@ -47,9 +47,14 @@ class PreferencesFile private constructor(private val root: JSONObject, private 
         /// absent means this device's own choice stands.
         const val CHATS_RECENT_VIEW_KEY = "peel.chats_recent_view"
 
-        /// Peel-only key (iOS `Preference<SyncedSignalLink>.signalLinks`, plan.md Contracts §2):
+        /// Peel-only key (iOS `Preference<SyncedSignalLink>.signalLinks`, legacy v46):
         /// merged Sphinx + Signal contacts (one item per `unifiedId`, with `{"unlinked":true}` tombstones).
         const val SIGNAL_LINKS_KEY = "peel.signal_links"
+
+        /// Peel-only key (iOS `Preference<SyncedContactLink>.contactLinks`, plan.md Contracts §2):
+        /// generalized multi-transport merged contacts (Sphinx + Signal + Nostr, one item per `unifiedId`,
+        /// with `{"unlinked":true}` tombstones). Readers also accept legacy `peel.signal_links` items.
+        const val CONTACT_LINKS_KEY = "peel.contact_links"
 
         fun parse(text: String): PreferencesFile {
             val root = JSONObject(text)
@@ -206,6 +211,43 @@ class PreferencesFile private constructor(private val root: JSONObject, private 
         items.add(
             JSONObject().apply {
                 put("key", SIGNAL_LINKS_KEY)
+                put("identifier", unifiedId)
+                put("date", dateSeconds.toString())
+                put("value", link.encode())
+            },
+        )
+    }
+
+    /// Every generalized `peel.contact_links` entry in this preferences file (plus legacy
+    /// `peel.signal_links` entries when not superseded by a newer `peel.contact_links` entry),
+    /// keyed by `unifiedId` (`identifier`), returning the decoded `SyncedContactLink` and date in seconds.
+    fun contactLinks(): Map<String, Pair<SyncedContactLink, Long>> {
+        val result = linkedMapOf<String, Pair<SyncedContactLink, Long>>()
+        // First read legacy `peel.signal_links` so existing Signal merges upgrade seamlessly.
+        for ((id, pair) in signalLinks()) {
+            result[id] = SyncedContactLink.fromLegacy(pair.first) to pair.second
+        }
+        // Then overlay `peel.contact_links` (last-write-wins by date when both exist for the same ID).
+        for (item in items) {
+            if (item.optString("key") != CONTACT_LINKS_KEY) continue
+            val id = item.optString("identifier").takeIf { it.isNotEmpty() && it != ACCOUNT_WIDE } ?: continue
+            val raw = item.opt("value") as? String ?: continue
+            val decoded = SyncedContactLink.decode(raw) ?: continue
+            val date = readDate(item) ?: 0L
+            val prev = result[id]
+            if (prev == null || date >= prev.second) {
+                result[id] = decoded to date
+            }
+        }
+        return result
+    }
+
+    /// Replaces every copy of `peel.contact_links` for `unifiedId` with one item.
+    fun setContactLink(unifiedId: String, link: SyncedContactLink, dateSeconds: Long) {
+        items.removeAll { it.optString("key") == CONTACT_LINKS_KEY && it.optString("identifier") == unifiedId }
+        items.add(
+            JSONObject().apply {
+                put("key", CONTACT_LINKS_KEY)
                 put("identifier", unifiedId)
                 put("date", dateSeconds.toString())
                 put("value", link.encode())

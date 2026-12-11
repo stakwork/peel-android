@@ -11,6 +11,10 @@ class TransportRouterTest {
     private val sphinxKey = "02" + "aa".repeat(32)
     private val signalDm = SignalChatId.dm("11111111-2222-3333-4444-555555555555")
     private val signalGroup = SignalChatId.group("YWJjZGVmZ2g=")
+    private val nostrPubA = "a".repeat(64)
+    private val nostrPubB = "b".repeat(64)
+    private val nostrDm = NostrChatId.dm(nostrPubA)
+    private val nostrNip29 = NostrChatId.nip29("wss://groups.0xchat.com", "peel-dev")
 
     private fun msg(
         id: Long,
@@ -126,5 +130,80 @@ class TransportRouterTest {
         assertEquals(sphinxKey, TransportRouter.targetChatId(sphinxKey, link, MessageTransport.SPHINX))
         assertEquals(signalDm, TransportRouter.targetChatId(sphinxKey, link, MessageTransport.SIGNAL))
         assertEquals(signalGroup, TransportRouter.targetChatId(signalGroup, null, MessageTransport.SIGNAL))
+    }
+
+    @Test
+    fun `nostr chat id helpers validate dms, private groups, and nip29 groups`() {
+        assertTrue(NostrChatId.isDm(nostrDm))
+        assertTrue(NostrChatId.isNostr(nostrDm))
+        assertFalse(NostrChatId.isGroup(nostrDm))
+        assertEquals(nostrPubA, NostrChatId.pubkey(nostrDm))
+
+        val privateGroupA = NostrChatId.privateGroup(listOf(nostrPubB, nostrPubA, nostrPubA))
+        val privateGroupB = NostrChatId.privateGroup(listOf(nostrPubA.uppercase(), nostrPubB))
+        assertEquals(privateGroupA, privateGroupB)
+        assertTrue(privateGroupA != null && NostrChatId.isPrivateGroup(privateGroupA))
+        assertTrue(privateGroupA != null && NostrChatId.isGroup(privateGroupA))
+        assertNull(NostrChatId.privateGroup(listOf(nostrPubA)))
+
+        assertEquals("nostr:nip29:groups.0xchat.com/peel-dev", nostrNip29)
+        assertTrue(NostrChatId.isNip29(nostrNip29))
+        assertTrue(NostrChatId.isGroup(nostrNip29))
+        assertEquals("groups.0xchat.com" to "peel-dev", NostrChatId.nip29Parts(nostrNip29))
+
+        assertFalse(NostrChatId.isNostr(sphinxKey))
+        assertFalse(NostrChatId.isNostr(signalDm))
+    }
+
+    @Test
+    fun `unmerged nostr chats route to nostr`() {
+        val privateGroup = NostrChatId.privateGroup(listOf(nostrPubA, nostrPubB))!!
+        assertEquals(MessageTransport.NOSTR, TransportRouter.resolve(nostrDm, null, latestMessageTransport = null))
+        assertEquals(MessageTransport.NOSTR, TransportRouter.resolve(privateGroup, null, latestMessageTransport = null))
+        assertEquals(MessageTransport.NOSTR, TransportRouter.resolve(nostrNip29, null, latestMessageTransport = null))
+    }
+
+    @Test
+    fun `three-transport merged contact routes across sphinx, signal, and nostr`() {
+        val threeWay = ContactLink(
+            unifiedId = sphinxKey,
+            sphinxPubkey = sphinxKey,
+            signalChatId = signalDm,
+            nostrChatId = nostrDm,
+            defaultTransport = DefaultTransport.LAST_USED,
+        )
+        assertEquals(listOf(MessageTransport.SPHINX, MessageTransport.SIGNAL, MessageTransport.NOSTR), threeWay.linkedTransports)
+
+        val timeline = listOf(
+            msg(1, sphinxKey, MessageTransport.SPHINX, timestamp = 1_000L),
+            msg(2, signalDm, MessageTransport.SIGNAL, timestamp = 2_000L),
+            msg(3, nostrDm, MessageTransport.NOSTR, timestamp = 3_000L),
+        )
+        assertEquals(MessageTransport.NOSTR, TransportRouter.resolve(sphinxKey, threeWay, timeline))
+        assertEquals(
+            MessageTransport.SIGNAL,
+            TransportRouter.resolve(sphinxKey, threeWay, timeline, composerOverride = MessageTransport.SIGNAL),
+        )
+        assertEquals(nostrDm, TransportRouter.targetChatId(sphinxKey, threeWay, MessageTransport.NOSTR))
+    }
+
+    @Test
+    fun `two-way signal and nostr link ignores unlinked sphinx default and falls back cleanly`() {
+        val signalNostr = ContactLink(
+            unifiedId = signalDm,
+            sphinxPubkey = null,
+            signalChatId = signalDm,
+            nostrChatId = nostrDm,
+            defaultTransport = DefaultTransport.SPHINX, // unlinked on this contact
+        )
+        // Unlinked composerOverride (SPHINX) and unlinked default (SPHINX) fall back to latest or first linked.
+        assertEquals(
+            MessageTransport.NOSTR,
+            TransportRouter.resolve(signalDm, signalNostr, latestMessageTransport = MessageTransport.NOSTR, composerOverride = MessageTransport.SPHINX),
+        )
+        assertEquals(
+            MessageTransport.SIGNAL,
+            TransportRouter.resolve(signalDm, signalNostr, latestMessageTransport = null),
+        )
     }
 }

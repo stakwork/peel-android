@@ -1379,20 +1379,38 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             }
         }
         if (syncTimeZones(file, target)) upload = true
-        if (syncSignalLinks(file, target)) upload = true
+        if (syncContactLinks(file, target)) upload = true
         if (upload) {
             uploadPreferencesFile(memes, secret, target)
             if (file == null) markPreferencesFileSeen()
         }
     }
 
-    /// Merges `contact_link` rows and unlink tombstones with `peel.signal_links` in the account's
-    /// encrypted preferences file so merges, unmerges, and default-app choices sync across Mac,
-    /// iPhone, and Android.
-    private fun syncSignalLinks(file: PreferencesFile?, target: PreferencesFile): Boolean {
+    private fun readContactLinkTombstones(): Map<String, Long> {
+        val current = ContactLinksSync.decodeTombstones(storage.value(Setting.CONTACT_LINK_TOMBSTONES))
+        val legacy = ContactLinksSync.decodeTombstones(storage.value(Setting.SIGNAL_LINK_TOMBSTONES))
+        return ContactLinksSync.mergeTombstones(legacy, current)
+    }
+
+    private fun writeContactLinkTombstones(tombstones: Map<String, Long>) {
+        val encoded = ContactLinksSync.encodeTombstones(tombstones)
+        storage.apply(
+            Storage.Commit(
+                settings = mapOf(
+                    Setting.CONTACT_LINK_TOMBSTONES to encoded,
+                    Setting.SIGNAL_LINK_TOMBSTONES to encoded,
+                ),
+            ),
+        )
+    }
+
+    /// Merges `contact_link` rows and unlink tombstones with `peel.contact_links` (and legacy
+    /// `peel.signal_links`) in the account's encrypted preferences file so 2-way and 3-way merges,
+    /// unmerges, and default-app choices sync across Mac, iPhone, and Android.
+    private fun syncContactLinks(file: PreferencesFile?, target: PreferencesFile): Boolean {
         val localLinks = storage.contactLinks()
-        val tombstones = SignalLinksSync.decodeTombstones(storage.value(Setting.SIGNAL_LINK_TOMBSTONES))
-        val result = SignalLinksSync.merge(localLinks, tombstones, file)
+        val tombstones = readContactLinkTombstones()
+        val result = ContactLinksSync.merge(localLinks, tombstones, file)
         for (link in result.upsertLocal) {
             storage.upsertContactLink(link)
         }
@@ -1400,66 +1418,143 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             storage.deleteContactLink(id)
         }
         if (result.updatedTombstones != tombstones) {
-            storage.apply(
-                Storage.Commit(
-                    settings = mapOf(
-                        Setting.SIGNAL_LINK_TOMBSTONES to SignalLinksSync.encodeTombstones(result.updatedTombstones),
-                    ),
-                ),
-            )
+            writeContactLinkTombstones(result.updatedTombstones)
         }
         for ((id, value, dateSec) in result.uploadItems) {
-            target.setSignalLink(id, value, dateSec)
+            target.setContactLink(id, value, dateSec)
         }
         return result.uploadItems.isNotEmpty()
     }
 
-    /// Merges a Sphinx contact and a Signal DM contact into one unified chat and syncs `peel.signal_links`.
-    fun mergeWithSignal(
-        sphinxPubkey: String,
-        signalChatId: String,
-        defaultTransport: DefaultTransport = DefaultTransport.LAST_USED,
+    /// Merges any two contacts (across Sphinx, Signal, and/or Nostr) into a single unified
+    /// contact — or adds a 3rd transport to an already-merged 2-way contact — and syncs
+    /// `peel.contact_links`.
+    fun mergeContacts(
+        chatA: String,
+        chatB: String,
+        defaultTransport: DefaultTransport? = null,
         nowMs: Long = System.currentTimeMillis(),
     ): ContactLink {
-        val existing = storage.contactLink(sphinxPubkey)
-        val tombstones = SignalLinksSync.decodeTombstones(storage.value(Setting.SIGNAL_LINK_TOMBSTONES)).toMutableMap()
-        val minMs = maxOf(existing?.updatedAt ?: 0L, tombstones[sphinxPubkey] ?: 0L)
+        val existingA = storage.contactLink(chatA)
+        val existingB = storage.contactLink(chatB)
+
+        var sphinx: String? = existingA?.sphinxPubkey ?: existingB?.sphinxPubkey
+        var signal: String? = existingA?.signalChatId ?: existingB?.signalChatId
+        var nostr: String? = existingA?.nostrChatId ?: existingB?.nostrChatId
+
+        for (chat in listOf(chatA, chatB)) {
+            when (TransportRouter.unmergedTransport(chat)) {
+                MessageTransport.SPHINX -> if (sphinx == null) sphinx = chat
+                MessageTransport.SIGNAL -> if (signal == null) signal = chat
+                MessageTransport.NOSTR -> if (nostr == null) nostr = chat
+            }
+        }
+
+        val unifiedId = ContactLink.canonicalUnifiedId(sphinx, signal, nostr)
+            ?: throw IllegalArgumentException("Cannot merge contacts without a valid chat ID")
+        val resolvedDefault = defaultTransport
+            ?: existingA?.defaultTransport
+            ?: existingB?.defaultTransport
+            ?: DefaultTransport.LAST_USED
+
+        val tombstones = readContactLinkTombstones().toMutableMap()
+        val minMs = maxOf(
+            existingA?.updatedAt ?: 0L,
+            existingB?.updatedAt ?: 0L,
+            tombstones[unifiedId] ?: 0L,
+        )
         val stampedMs = maxOf(nowMs, minMs + 1000L)
+
+        // If an earlier link had a different unifiedId (e.g. Signal+Nostr promoted to Sphinx+Signal+Nostr),
+        // tombstone the old unifiedId so remote devices don't keep both.
+        val oldIds = listOfNotNull(existingA?.unifiedId, existingB?.unifiedId).filter { it != unifiedId }
+        for (oldId in oldIds) {
+            storage.deleteContactLink(oldId)
+            tombstones[oldId] = stampedMs
+        }
+
         val link = ContactLink(
-            unifiedId = sphinxPubkey,
-            sphinxPubkey = sphinxPubkey,
-            signalChatId = signalChatId,
-            defaultTransport = defaultTransport,
+            unifiedId = unifiedId,
+            sphinxPubkey = sphinx,
+            signalChatId = signal,
+            nostrChatId = nostr,
+            defaultTransport = resolvedDefault,
             updatedAt = stampedMs,
         )
         storage.upsertContactLink(link)
-        if (tombstones.remove(sphinxPubkey) != null) {
-            storage.apply(
-                Storage.Commit(
-                    settings = mapOf(Setting.SIGNAL_LINK_TOMBSTONES to SignalLinksSync.encodeTombstones(tombstones)),
-                ),
-            )
+        val removedCurrent = tombstones.remove(unifiedId) != null
+        if (removedCurrent || oldIds.isNotEmpty()) {
+            writeContactLinkTombstones(tombstones)
         }
         syncPreferencesInBackground()
         return link
     }
 
-    /// Unmerges a merged Sphinx + Signal contact, recording an unlink tombstone so the unmerge syncs.
-    fun unmergeSignal(unifiedId: String, nowMs: Long = System.currentTimeMillis()): Boolean {
-        val removed = storage.deleteContactLink(unifiedId) ?: return false
-        val tombstones = SignalLinksSync.decodeTombstones(storage.value(Setting.SIGNAL_LINK_TOMBSTONES)).toMutableMap()
-        val stampedMs = maxOf(nowMs, removed.updatedAt + 1000L)
-        tombstones[removed.unifiedId] = stampedMs
-        storage.apply(
-            Storage.Commit(
-                settings = mapOf(Setting.SIGNAL_LINK_TOMBSTONES to SignalLinksSync.encodeTombstones(tombstones)),
-            ),
+    /// Merges a Sphinx contact and a Signal DM contact into one unified chat and syncs `peel.contact_links`.
+    fun mergeWithSignal(
+        sphinxPubkey: String,
+        signalChatId: String,
+        defaultTransport: DefaultTransport = DefaultTransport.LAST_USED,
+        nowMs: Long = System.currentTimeMillis(),
+    ): ContactLink = mergeContacts(sphinxPubkey, signalChatId, defaultTransport, nowMs)
+
+    /// Unmerges a merged contact completely, or detaches a single [transport] from a 3-way merged contact
+    /// (keeping the remaining 2-way link intact). Records an unlink tombstone when a `unifiedId` is removed.
+    fun unmergeContact(
+        unifiedOrChatId: String,
+        transport: MessageTransport? = null,
+        nowMs: Long = System.currentTimeMillis(),
+    ): ContactLink? {
+        val existing = storage.contactLink(unifiedOrChatId) ?: return null
+        val tombstones = readContactLinkTombstones().toMutableMap()
+        val stampedMs = maxOf(nowMs, existing.updatedAt + 1000L)
+
+        if (transport == null || existing.endpointCount <= 2) {
+            storage.deleteContactLink(existing.unifiedId)
+            tombstones[existing.unifiedId] = stampedMs
+            writeContactLinkTombstones(tombstones)
+            syncPreferencesInBackground()
+            return null
+        }
+
+        // Detach one transport from a 3-way link -> leaves a 2-way link.
+        val sphinx = if (transport == MessageTransport.SPHINX) null else existing.sphinxPubkey
+        val signal = if (transport == MessageTransport.SIGNAL) null else existing.signalChatId
+        val nostr = if (transport == MessageTransport.NOSTR) null else existing.nostrChatId
+        val nextUnifiedId = ContactLink.canonicalUnifiedId(sphinx, signal, nostr)
+            ?: return null
+        val nextDefault = if (existing.defaultTransport.concreteTransport == transport) {
+            DefaultTransport.LAST_USED
+        } else {
+            existing.defaultTransport
+        }
+        if (nextUnifiedId != existing.unifiedId) {
+            storage.deleteContactLink(existing.unifiedId)
+            tombstones[existing.unifiedId] = stampedMs
+            tombstones.remove(nextUnifiedId)
+            writeContactLinkTombstones(tombstones)
+        }
+        val updated = ContactLink(
+            unifiedId = nextUnifiedId,
+            sphinxPubkey = sphinx,
+            signalChatId = signal,
+            nostrChatId = nostr,
+            defaultTransport = nextDefault,
+            updatedAt = stampedMs,
         )
+        storage.upsertContactLink(updated)
         syncPreferencesInBackground()
+        return updated
+    }
+
+    /// Unmerges a merged contact completely, recording an unlink tombstone so the unmerge syncs.
+    fun unmergeSignal(unifiedId: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (storage.contactLink(unifiedId) == null) return false
+        unmergeContact(unifiedId, transport = null, nowMs = nowMs)
         return true
     }
 
-    /// Updates the default send transport for a merged contact and syncs `peel.signal_links`.
+    /// Updates the default send transport for a merged contact and syncs `peel.contact_links`.
     fun setDefaultTransport(
         unifiedId: String,
         defaultTransport: DefaultTransport,
