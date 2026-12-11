@@ -30,11 +30,7 @@ class SignalStorageTest {
     private fun newStorage() = Storage(ApplicationProvider.getApplicationContext(), account = "signal-test-${System.nanoTime()}")
 
     private fun seedSphinxContact(storage: Storage, pubkey: String = sphinxKey, alias: String = "Alice") {
-        storage.apply(
-            Storage.Commit(
-                contacts = listOf(ContactRow(pubkey = pubkey, alias = alias, photoUrl = null, isTribe = false, ready = true, addedAt = 1_000L)),
-            ),
-        )
+        storage.upsertContact(pubkey = pubkey, alias = alias, photoUrl = null, isTribe = false, ready = true)
     }
 
     private fun seedSphinxMessage(
@@ -45,22 +41,20 @@ class SignalStorageTest {
         timestamp: Long,
         fromMe: Boolean = false,
     ) {
-        storage.apply(
-            Storage.Commit(
-                messages = listOf(
-                    MessageRow(
-                        uuid = uuid,
-                        serverIndex = serverIndex,
-                        type = 0,
-                        chat = sphinxKey,
-                        fromMe = fromMe,
-                        sender = null,
-                        body = """{"content":"$content"}""",
-                        msat = null,
-                        timestamp = timestamp,
-                        tag = null,
-                        paymentHash = null,
-                    ),
+        storage.insertMessages(
+            listOf(
+                MessageRow(
+                    uuid = uuid,
+                    serverIndex = serverIndex,
+                    type = 0,
+                    chat = sphinxKey,
+                    fromMe = fromMe,
+                    sender = null,
+                    body = """{"content":"$content"}""",
+                    msat = null,
+                    timestamp = timestamp,
+                    tag = null,
+                    paymentHash = null,
                 ),
             ),
         )
