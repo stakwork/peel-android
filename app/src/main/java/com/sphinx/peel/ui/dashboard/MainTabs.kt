@@ -152,6 +152,19 @@ fun MainTabs(
         route != null
     }
 
+    // Connect SignalEngine and NostrEngine automatically when a Peel Home box is linked.
+    val primaryBox = Boxes.model.links.firstOrNull()
+    LaunchedEffect(storage, primaryBox?.url, primaryBox?.token) {
+        val signalEngine = com.sphinx.peel.engine.SignalRuntime.connectIfAvailable(storage, primaryBox)
+        if (signalEngine != null) {
+            runCatching { signalEngine.refreshStatus() }
+        }
+        val nostrEngine = com.sphinx.peel.engine.NostrRuntime.connectIfAvailable(storage, primaryBox)
+        if (nostrEngine != null) {
+            runCatching { nostrEngine.refreshStatus() }
+        }
+    }
+
     // A tapped notification: open its chat (or Payments), once.
     LaunchedEffect(deepLink) {
         val link = deepLink ?: return@LaunchedEffect
