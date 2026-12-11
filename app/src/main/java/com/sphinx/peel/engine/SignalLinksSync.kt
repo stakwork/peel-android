@@ -63,13 +63,15 @@ object SignalLinksSync {
             // Local state is whichever is newer between an active link and a tombstone.
             val localSec: Long?
             val localValue: SyncedSignalLink?
+            val localSphinx = localLink?.sphinxPubkey
+            val localSignal = localLink?.signalChatId
             when {
-                localLink != null && localLink.sphinxPubkey != null && localLink.signalChatId != null &&
+                localLink != null && localSphinx != null && localSignal != null &&
                     (localTombstoneMs == null || localLink.updatedAt >= localTombstoneMs) -> {
                     localSec = localLink.updatedAt / 1000L
                     localValue = SyncedSignalLink.Linked(
-                        sphinxPubkey = localLink.sphinxPubkey,
-                        signalChatId = localLink.signalChatId,
+                        sphinxPubkey = localSphinx,
+                        signalChatId = localSignal,
                         defaultTransport = localLink.defaultTransport,
                     )
                     if (localTombstoneMs != null) updatedTombstones.remove(id)
