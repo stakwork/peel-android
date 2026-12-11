@@ -55,7 +55,6 @@ import com.sphinx.peel.engine.SignalAttachmentRef
 import com.sphinx.peel.engine.SignalQuote
 import com.sphinx.peel.engine.SignalReaction
 import com.sphinx.peel.engine.SignalSticker
-import com.sphinx.peel.ui.theme.Theme
 import java.io.File
 
 /// Signal's recognizable brand blue.
@@ -83,7 +82,6 @@ fun SignalLogoBadge(
             val cx = w / 2f
             val cy = h / 2f
             val r = minOf(w, h) * 0.44f
-            // Outer dashed ring characteristic of the Signal mark.
             drawCircle(
                 color = Color.White.copy(alpha = 0.85f),
                 radius = r,
@@ -94,7 +92,6 @@ fun SignalLogoBadge(
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(w * 0.14f, w * 0.11f), 0f),
                 ),
             )
-            // Inner speech bubble + tail.
             val innerR = r * 0.66f
             drawCircle(
                 color = Color.White,
@@ -143,6 +140,7 @@ fun SignalReactionsBar(
     onToggle: ((String) -> Unit)? = null,
 ) {
     if (reactions.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
     val grouped = reactions.groupBy { it.emoji }
     FlowRow(
         modifier = modifier.testTag("signal_reactions_bar"),
@@ -153,8 +151,8 @@ fun SignalReactionsBar(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Theme.colors.fieldFill)
-                    .border(1.dp, Theme.colors.inputBorder, RoundedCornerShape(999.dp))
+                    .background(colors.surfaceVariant)
+                    .border(1.dp, colors.outlineVariant, RoundedCornerShape(999.dp))
                     .let { m -> if (onToggle != null) m.clickable { onToggle(emoji) } else m }
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -165,7 +163,7 @@ fun SignalReactionsBar(
                     Text(
                         text = list.size.toString(),
                         style = MaterialTheme.typography.labelSmall,
-                        color = Theme.colors.secondaryText,
+                        color = colors.onSurfaceVariant,
                     )
                 }
             }
@@ -207,6 +205,7 @@ fun SignalQuotePreview(
     modifier: Modifier = Modifier,
 ) {
     val quoteText = quote.text?.takeIf { it.isNotBlank() } ?: return
+    val colors = MaterialTheme.colorScheme
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -237,7 +236,7 @@ fun SignalQuotePreview(
             Text(
                 text = quoteText,
                 style = MaterialTheme.typography.bodySmall,
-                color = Theme.colors.secondaryText,
+                color = colors.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -251,11 +250,12 @@ fun SignalStickerCard(
     sticker: SignalSticker,
     modifier: Modifier = Modifier,
 ) {
+    val colors = MaterialTheme.colorScheme
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(Theme.colors.fieldFill)
-            .border(1.dp, Theme.colors.inputBorder, RoundedCornerShape(12.dp))
+            .background(colors.surfaceVariant)
+            .border(1.dp, colors.outlineVariant, RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("signal_sticker_card"),
         verticalAlignment = Alignment.CenterVertically,
@@ -267,12 +267,12 @@ fun SignalStickerCard(
                 text = "Sticker #${sticker.stickerId}",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
-                color = Theme.colors.text,
+                color = colors.onSurface,
             )
             Text(
                 text = sticker.packId.take(12),
                 style = MaterialTheme.typography.labelSmall,
-                color = Theme.colors.secondaryText,
+                color = colors.onSurfaceVariant,
             )
         }
     }
@@ -287,12 +287,13 @@ fun SignalAttachmentCard(
     onDownload: (() -> Unit)? = null,
     onOpen: ((File) -> Unit)? = null,
 ) {
+    val colors = MaterialTheme.colorScheme
     val localFile = attachment.localPath?.let(::File)?.takeIf { it.exists() }
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(Theme.colors.fieldFill)
-            .border(1.dp, Theme.colors.inputBorder, RoundedCornerShape(12.dp))
+            .background(colors.surfaceVariant)
+            .border(1.dp, colors.outlineVariant, RoundedCornerShape(12.dp))
             .testTag("signal_attachment_card"),
     ) {
         if (attachment.isImage && localFile != null) {
@@ -335,7 +336,7 @@ fun SignalAttachmentCard(
                         text = label,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
-                        color = Theme.colors.text,
+                        color = colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -350,7 +351,7 @@ fun SignalAttachmentCard(
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Theme.colors.secondaryText,
+                            color = colors.onSurfaceVariant,
                         )
                     }
                 }
@@ -365,61 +366,10 @@ fun SignalAttachmentCard(
             Text(
                 text = caption,
                 style = MaterialTheme.typography.bodySmall,
-                color = Theme.colors.text,
+                color = colors.onSurface,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
-    }
-}
-
-/// Composer transport pill for merged contacts: shows the active send app (*Peel*, *Signal*, or *Nostr*)
-/// and cycles through linked transports as a one-tap per-message override when tapped.
-@Composable
-fun ComposerTransportPill(
-    active: MessageTransport,
-    isOverride: Boolean,
-    onToggle: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val accent = when (active) {
-        MessageTransport.SIGNAL -> SignalBrandBlue
-        MessageTransport.NOSTR -> NostrBrandPurple
-        MessageTransport.SPHINX -> Theme.colors.accent
-    }
-    val bg = when (active) {
-        MessageTransport.SIGNAL -> SignalBrandBlue.copy(alpha = 0.14f)
-        MessageTransport.NOSTR -> NostrBrandPurple.copy(alpha = 0.15f)
-        MessageTransport.SPHINX -> Theme.colors.fieldFill
-    }
-    val border = if (isOverride) accent else Theme.colors.inputBorder
-    val label = active.displayLabel()
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(bg)
-            .border(1.dp, border, RoundedCornerShape(999.dp))
-            .clickable(onClick = onToggle)
-            .padding(horizontal = 10.dp, vertical = 5.dp)
-            .testTag("composer_transport_pill")
-            .semantics { contentDescription = "Send via $label" },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        when (active) {
-            MessageTransport.SIGNAL -> SignalLogoBadge(size = 14.dp)
-            MessageTransport.NOSTR -> NostrLogoBadge(size = 14.dp)
-            MessageTransport.SPHINX -> PeelLogo(size = 14.dp)
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = when (active) {
-                MessageTransport.SIGNAL -> SignalBrandBlue
-                MessageTransport.NOSTR -> NostrBrandPurple
-                MessageTransport.SPHINX -> Theme.colors.text
-            },
-        )
     }
 }
 

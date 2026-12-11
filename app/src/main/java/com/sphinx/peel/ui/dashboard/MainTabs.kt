@@ -152,17 +152,17 @@ fun MainTabs(
         route != null
     }
 
-    // Connect SignalEngine and NostrEngine automatically when a Peel Home box is linked.
+    // Lazy opt-in protocol plugin lifecycle (plan.md Contracts §1–§2):
+    // Zero instantiation or network connections when a protocol is disabled;
+    // one-time upgrade seeding preserves pre-existing linked Signal/Nostr accounts.
     val primaryBox = Boxes.model.links.firstOrNull()
-    LaunchedEffect(storage, primaryBox?.url, primaryBox?.token) {
-        val signalEngine = com.sphinx.peel.engine.SignalRuntime.connectIfAvailable(storage, primaryBox)
-        if (signalEngine != null) {
-            runCatching { signalEngine.refreshStatus() }
-        }
-        val nostrEngine = com.sphinx.peel.engine.NostrRuntime.connectIfAvailable(storage, primaryBox)
-        if (nostrEngine != null) {
-            runCatching { nostrEngine.refreshStatus() }
-        }
+    val enabledProtocolsVersion by storage.enabledProtocolsVersion.collectAsState()
+    LaunchedEffect(storage) {
+        engine.migrateExistingProtocolsIfNeeded()
+    }
+    LaunchedEffect(storage, enabledProtocolsVersion, primaryBox?.url, primaryBox?.token) {
+        val enabled = storage.enabledProtocols()
+        com.sphinx.peel.engine.ProtocolPlugins.syncWithEnabled(storage, enabled, primaryBox)
     }
 
     // A tapped notification: open its chat (or Payments), once.

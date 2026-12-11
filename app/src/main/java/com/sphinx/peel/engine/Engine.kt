@@ -1380,10 +1380,81 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         }
         if (syncTimeZones(file, target)) upload = true
         if (syncContactLinks(file, target)) upload = true
+        if (syncEnabledProtocols(file, target)) upload = true
         if (upload) {
             uploadPreferencesFile(memes, secret, target)
             if (file == null) markPreferencesFileSeen()
         }
+    }
+
+    /// Reads the account's opt-in messaging protocols (`peel.enabled_protocols`, default `[]`).
+    fun enabledProtocols(): com.sphinx.peel.transport.core.EnabledProtocols = storage.enabledProtocols()
+
+    /// Saves `peel.enabled_protocols` locally and schedules a background preferences sync.
+    fun setEnabledProtocols(value: com.sphinx.peel.transport.core.EnabledProtocols) {
+        storage.saveEnabledProtocols(value)
+        scope.launch { runCatching { syncPreferences() } }
+    }
+
+    /// Enables an opt-in messaging protocol (`"signal"` or `"nostr"`) and syncs `peel.enabled_protocols`.
+    fun enableProtocol(
+        id: com.sphinx.peel.transport.core.MessagingProtocolID,
+        nowMs: Long = System.currentTimeMillis(),
+    ): com.sphinx.peel.transport.core.EnabledProtocols {
+        val next = storage.enabledProtocols().withEnabled(id, nowMs)
+        setEnabledProtocols(next)
+        return next
+    }
+
+    /// Disables an opt-in messaging protocol (`"signal"` or `"nostr"`) and syncs `peel.enabled_protocols`.
+    fun disableProtocol(
+        id: com.sphinx.peel.transport.core.MessagingProtocolID,
+        nowMs: Long = System.currentTimeMillis(),
+    ): com.sphinx.peel.transport.core.EnabledProtocols {
+        val next = storage.enabledProtocols().withDisabled(id, nowMs)
+        setEnabledProtocols(next)
+        return next
+    }
+
+    /// One-time upgrade seeding (plan.md Contracts §1): if this device already had a linked
+    /// Signal account or connected Nostr pubkey before opt-in protocol plugins existed,
+    /// seeds `peel.enabled_protocols` once so the user is never silently disconnected.
+    fun migrateExistingProtocolsIfNeeded(nowMs: Long = System.currentTimeMillis()): com.sphinx.peel.transport.core.EnabledProtocols? {
+        val alreadyMigrated = storage.value(Setting.ENABLED_PROTOCOLS_MIGRATED) == "1"
+        val hasLinkedSignal = !storage.value(Setting.SIGNAL_LINKED_ACCOUNT).isNullOrBlank()
+        val hasConnectedNostr = !storage.value(Setting.NOSTR_PUBKEY).isNullOrBlank()
+        val migrated = com.sphinx.peel.transport.core.EnabledProtocolsSync.migrateExistingProtocolsIfNeeded(
+            current = storage.rawEnabledProtocols(),
+            alreadyMigrated = alreadyMigrated,
+            hasLinkedSignal = hasLinkedSignal,
+            hasConnectedNostr = hasConnectedNostr,
+            nowMs = nowMs,
+        )
+        if (!alreadyMigrated) {
+            storage.apply(Storage.Commit(settings = mapOf(Setting.ENABLED_PROTOCOLS_MIGRATED to "1")))
+        }
+        if (migrated != null) {
+            storage.saveEnabledProtocols(migrated)
+            scope.launch { runCatching { syncPreferences() } }
+        }
+        return migrated
+    }
+
+    private fun syncEnabledProtocols(file: PreferencesFile?, target: PreferencesFile): Boolean {
+        val local = storage.rawEnabledProtocols()
+        val remoteEntry = file?.entry(PreferencesFile.ENABLED_PROTOCOLS_KEY)
+        val result = com.sphinx.peel.transport.core.EnabledProtocolsSync.merge(
+            local = local,
+            remoteRaw = remoteEntry?.first,
+            remoteDateSeconds = remoteEntry?.second,
+        )
+        if (result.changedLocal) {
+            storage.saveEnabledProtocols(result.local)
+        }
+        if (result.shouldUpload) {
+            target.setEnabledProtocols(result.local, result.dateSeconds)
+        }
+        return result.shouldUpload
     }
 
     private fun readContactLinkTombstones(): Map<String, Long> {

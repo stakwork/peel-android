@@ -218,6 +218,9 @@ fun ConversationScreen(
     var moneyAction by remember(chat) { mutableStateOf<ChatMoneyAction?>(null) }
     val scope = rememberCoroutineScope()
     val restoreProgress by engine.restoreProgress.collectAsState()
+    val enabledProtocolsVersion by storage.enabledProtocolsVersion.collectAsState()
+    val enabledProtocols = remember(enabledProtocolsVersion) { storage.enabledProtocols() }
+    val enabledTransports = remember(enabledProtocolsVersion) { storage.enabledTransports() }
     val signalEngine by com.sphinx.peel.engine.SignalRuntime.engineFlow.collectAsState()
     val signalState by (signalEngine?.state?.collectAsState() ?: remember { mutableStateOf(com.sphinx.peel.engine.SignalState()) })
     val nostrEngine by com.sphinx.peel.engine.NostrRuntime.engineFlow.collectAsState()
@@ -253,9 +256,10 @@ fun ConversationScreen(
     var newAfterIndex by remember(chat) { mutableStateOf<Long?>(null) }
 
     suspend fun reload() {
+        val activeTransports = storage.enabledTransports()
         contactLink = withContext(Dispatchers.Default) { storage.contactLink(chat) }
-        conversation = withContext(Dispatchers.Default) { storage.conversations().firstOrNull { it.chat == chat } }
-        messages = withContext(Dispatchers.Default) { storage.messages(chat) }
+        conversation = withContext(Dispatchers.Default) { storage.conversations(enabledTransports = activeTransports).firstOrNull { it.chat == chat } }
+        messages = withContext(Dispatchers.Default) { storage.messages(chat, enabledTransports = activeTransports) }
         if (!newAfterCaptured) {
             newAfterCaptured = true
             newAfterIndex = if ((conversation?.unread ?: 0L) > 0L) {
@@ -408,7 +412,7 @@ fun ConversationScreen(
                         text = caption.takeIf { it.isNotBlank() },
                         quote = quote,
                         localAttachments = listOf(
-                            com.sphinx.peel.engine.SignalEngine.LocalAttachment(
+                            com.sphinx.peel.transport.core.LocalAttachment(
                                 bytes = bytes,
                                 mimeType = mediaType ?: "application/octet-stream",
                                 filename = pickedName,
@@ -424,7 +428,7 @@ fun ConversationScreen(
                         text = caption.takeIf { it.isNotBlank() },
                         replyTo = replyEventId,
                         localAttachments = listOf(
-                            com.sphinx.peel.engine.SignalEngine.LocalAttachment(
+                            com.sphinx.peel.transport.core.LocalAttachment(
                                 bytes = bytes,
                                 mimeType = mediaType ?: "application/octet-stream",
                                 filename = pickedName,
@@ -465,7 +469,7 @@ fun ConversationScreen(
                     se.sendMessage(
                         chatId = targetSignalChat,
                         localAttachments = listOf(
-                            com.sphinx.peel.engine.SignalEngine.LocalAttachment(
+                            com.sphinx.peel.transport.core.LocalAttachment(
                                 bytes = wav,
                                 mimeType = "audio/wav",
                                 filename = "voice-note.wav",
@@ -480,7 +484,7 @@ fun ConversationScreen(
                         chatId = targetNostrChat,
                         replyTo = replyEventId,
                         localAttachments = listOf(
-                            com.sphinx.peel.engine.SignalEngine.LocalAttachment(
+                            com.sphinx.peel.transport.core.LocalAttachment(
                                 bytes = wav,
                                 mimeType = "audio/wav",
                                 filename = "voice-note.wav",
@@ -1031,8 +1035,8 @@ fun ConversationScreen(
             sendingLabel = sendingLabel,
             onSendSats = { moneyAction = ChatMoneyAction.SEND }.takeIf { !isTribe && !isAgent && !isSendingNonSphinx },
             onRequestSats = { moneyAction = ChatMoneyAction.REQUEST }.takeIf { !isTribe && !isAgent && !isSendingNonSphinx },
-            transportPill = if (contactLink != null) ({
-                val linked = contactLink?.linkedTransports.orEmpty()
+            transportPill = if (com.sphinx.peel.engine.ProtocolPlugins.showsComposerTransportPill(enabledProtocols, contactLink)) ({
+                val linked = contactLink?.linkedTransports.orEmpty().filter { it in enabledTransports }
                 com.sphinx.peel.ui.components.ComposerTransportPill(
                     active = activeTransport,
                     isOverride = composerOverride != null,
@@ -1113,7 +1117,7 @@ fun ConversationScreen(
                                 staged.mapNotNull { item ->
                                     if (!item.file.exists()) return@mapNotNull null
                                     val bytes = item.file.readBytes()
-                                    com.sphinx.peel.engine.SignalEngine.LocalAttachment(
+                                    com.sphinx.peel.transport.core.LocalAttachment(
                                         bytes = bytes,
                                         mimeType = item.mediaType,
                                         filename = item.name,
@@ -1155,7 +1159,7 @@ fun ConversationScreen(
                                 staged.mapNotNull { item ->
                                     if (!item.file.exists()) return@mapNotNull null
                                     val bytes = item.file.readBytes()
-                                    com.sphinx.peel.engine.SignalEngine.LocalAttachment(
+                                    com.sphinx.peel.transport.core.LocalAttachment(
                                         bytes = bytes,
                                         mimeType = item.mediaType,
                                         filename = item.name,

@@ -51,12 +51,20 @@ class NostrRelayEndpoint private constructor(
         fun of(baseUrl: String, token: String): NostrRelayEndpoint? {
             val trimmedUrl = baseUrl.trim().trimEnd('/')
             val trimmedToken = token.trim()
-            if (trimmedToken.isEmpty() || !SignalRelayEndpoint.isAllowedUrl(trimmedUrl)) return null
+            if (trimmedToken.isEmpty() || !isAllowedUrl(trimmedUrl)) return null
             return NostrRelayEndpoint(trimmedUrl, trimmedToken)
         }
 
-        /// Builds a Nostr relay endpoint directly from a linked Peel Home [BoxLink].
-        fun fromBox(box: BoxLink): NostrRelayEndpoint? = of(box.url, box.token)
+        fun isAllowedUrl(url: String): Boolean {
+            val uri = runCatching { URI(url) }.getOrNull() ?: return false
+            val scheme = uri.scheme?.lowercase() ?: return false
+            val host = uri.host?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
+            if (scheme == "https") return true
+            if (scheme == "http" && (host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]")) {
+                return true
+            }
+            return false
+        }
     }
 }
 
@@ -788,7 +796,7 @@ class NostrClient(
             NostrDownloadedAttachment(
                 bytes = bytes,
                 mimeType = resp.header("Content-Type"),
-                filename = SignalClient.parseFilename(resp.header("Content-Disposition")),
+                filename = parseContentDispositionFilename(resp.header("Content-Disposition")),
             )
         }
     }
@@ -828,5 +836,11 @@ class NostrClient(
             },
         )
         awaitClose { ws.close(1000, "closed") }
+    }
+
+    private fun parseContentDispositionFilename(contentDisposition: String?): String? {
+        if (contentDisposition.isNullOrBlank()) return null
+        val match = Regex("""filename="?([^";\r\n]+)"?""", RegexOption.IGNORE_CASE).find(contentDisposition)
+        return match?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
     }
 }

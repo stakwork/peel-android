@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.sphinx.peel.engine.NostrCustomEmoji
-import com.sphinx.peel.ui.theme.Theme
 
 /// Nostr's recognizable purple brand accent (matching `PeelUI`'s `NostrBrand`).
 val NostrBrandPurple = Color(0xFF8B5CF6)
@@ -70,7 +69,6 @@ fun NostrLogoBadge(
                 color = Color.White,
                 style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
             )
-            // Small crest dot at top-right evoking Nostr's ostrich/relay spark.
             drawCircle(
                 color = Color.White,
                 radius = maxOf(1.1f, w * 0.09f),
@@ -110,6 +108,7 @@ fun NostrCustomEmojiBar(
     modifier: Modifier = Modifier,
 ) {
     if (emojis.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
     FlowRow(
         modifier = modifier.testTag("nostr_custom_emoji_bar"),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -119,8 +118,8 @@ fun NostrCustomEmojiBar(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Theme.colors.fieldFill)
-                    .border(1.dp, Theme.colors.inputBorder, RoundedCornerShape(8.dp))
+                    .background(colors.surfaceVariant)
+                    .border(1.dp, colors.outlineVariant, RoundedCornerShape(8.dp))
                     .padding(horizontal = 6.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -134,7 +133,7 @@ fun NostrCustomEmojiBar(
                 Text(
                     text = ":${emoji.shortcode}:",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Theme.colors.secondaryText,
+                    color = colors.onSurfaceVariant,
                 )
             }
         }

@@ -337,11 +337,16 @@ private fun ContactDetails(engine: Engine, storage: Storage, conversation: Conve
             OutlinedButton(onClick = { shareQr(context, conversation.chat) }) { Text(stringResource(R.string.ppl_qr)) }
         }
         Spacer(Modifier.height(24.dp))
-        if (!conversation.isTribe) {
+        val enabledProtocolsVersion by storage.enabledProtocolsVersion.collectAsState()
+        val enabledProtocols = remember(enabledProtocolsVersion) { storage.enabledProtocols() }
+        if (!conversation.isTribe && com.sphinx.peel.engine.ProtocolPlugins.showsContactTransportControls(enabledProtocols)) {
             MultiTransportMergeSection(engine, storage, conversation.chat)
             Spacer(Modifier.height(24.dp))
         }
-        if (com.sphinx.peel.engine.NostrChatId.isNip29(conversation.chat)) {
+        if (
+            enabledProtocols.isEnabled(com.sphinx.peel.transport.core.MessagingProtocolID.NOSTR) &&
+            com.sphinx.peel.engine.NostrChatId.isNip29(conversation.chat)
+        ) {
             val nostrEngine = com.sphinx.peel.engine.NostrRuntime.engine
             val scope = rememberCoroutineScope()
             OutlinedButton(
@@ -614,15 +619,16 @@ private fun MultiTransportMergeSection(engine: Engine, storage: Storage, chatId:
     val linkedTransports = remember(link, ownTransport) {
         link?.linkedTransports ?: listOf(ownTransport)
     }
-    val candidates = remember(chatId, link) {
+    val enabledTransports = remember(storage.enabledProtocols()) { storage.enabledTransports() }
+    val candidates = remember(chatId, link, enabledTransports) {
         buildList {
-            if (com.sphinx.peel.engine.MessageTransport.SPHINX !in linkedTransports) {
+            if (com.sphinx.peel.engine.MessageTransport.SPHINX in enabledTransports && com.sphinx.peel.engine.MessageTransport.SPHINX !in linkedTransports) {
                 addAll(storage.sphinxContacts(unlinkedOnly = true))
             }
-            if (com.sphinx.peel.engine.MessageTransport.SIGNAL !in linkedTransports) {
+            if (com.sphinx.peel.engine.MessageTransport.SIGNAL in enabledTransports && com.sphinx.peel.engine.MessageTransport.SIGNAL !in linkedTransports) {
                 addAll(storage.signalContacts(unlinkedOnly = true))
             }
-            if (com.sphinx.peel.engine.MessageTransport.NOSTR !in linkedTransports) {
+            if (com.sphinx.peel.engine.MessageTransport.NOSTR in enabledTransports && com.sphinx.peel.engine.MessageTransport.NOSTR !in linkedTransports) {
                 addAll(storage.nostrContacts(unlinkedOnly = true))
             }
         }

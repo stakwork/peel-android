@@ -56,6 +56,10 @@ class PreferencesFile private constructor(private val root: JSONObject, private 
         /// with `{"unlinked":true}` tombstones). Readers also accept legacy `peel.signal_links` items.
         const val CONTACT_LINKS_KEY = "peel.contact_links"
 
+        /// Peel-only key (iOS `Preference<EnabledProtocols>.enabledProtocols`, plan.md Contracts §1):
+        /// opt-in messaging protocol plugins (`{"protocols":["signal","nostr"],"updatedAt":<ms>}`).
+        const val ENABLED_PROTOCOLS_KEY = com.sphinx.peel.transport.core.EnabledProtocols.PREFERENCE_KEY
+
         fun parse(text: String): PreferencesFile {
             val root = JSONObject(text)
             // PeelCore's `PreferencesFile.init(text:)`: a file the official
@@ -254,4 +258,18 @@ class PreferencesFile private constructor(private val root: JSONObject, private 
             },
         )
     }
+
+    /// Reads the account-wide `peel.enabled_protocols` item (decoded value + date in seconds),
+    /// or null if absent / unreadable.
+    fun enabledProtocols(): Pair<com.sphinx.peel.transport.core.EnabledProtocols, Long>? {
+        val (raw, date) = entry(ENABLED_PROTOCOLS_KEY) ?: return null
+        val decoded = com.sphinx.peel.transport.core.EnabledProtocols.decode(raw) ?: return null
+        return decoded to (date ?: (decoded.updatedAt / 1000L))
+    }
+
+    /// Replaces every copy of `peel.enabled_protocols` with one account-wide item.
+    fun setEnabledProtocols(
+        value: com.sphinx.peel.transport.core.EnabledProtocols,
+        dateSeconds: Long = value.updatedAt / 1000L,
+    ) = setEntry(ENABLED_PROTOCOLS_KEY, value.encode(), dateSeconds)
 }

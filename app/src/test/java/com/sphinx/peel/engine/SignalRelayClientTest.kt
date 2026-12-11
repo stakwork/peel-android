@@ -243,7 +243,7 @@ class SignalRelayClientTest {
         val result = engine.sendMessage(
             chatId = signalDm,
             text = "see photo",
-            localAttachments = listOf(SignalEngine.LocalAttachment(byteArrayOf(1, 2, 3, 4), "image/jpeg", "pic.jpg")),
+            localAttachments = listOf(com.sphinx.peel.transport.core.LocalAttachment(byteArrayOf(1, 2, 3, 4), "image/jpeg", "pic.jpg")),
         )
         assertEquals(1, fake.uploadedCount)
         assertEquals(listOf("att-1"), fake.lastSendAttachments)

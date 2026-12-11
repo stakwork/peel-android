@@ -183,4 +183,12 @@ enum class Setting(val key: String) {
 
     /// Connected Nostr auth mode ("local" or "nip46").
     NOSTR_MODE("nostrMode"),
+
+    /// Account-synced opt-in messaging protocols (`peel.enabled_protocols`, JSON
+    /// `{"protocols":[...],"updatedAt":<ms>}`; default `[]`).
+    ENABLED_PROTOCOLS("enabledProtocols"),
+
+    /// "1" once one-time upgrade seeding of `ENABLED_PROTOCOLS` from pre-existing linked
+    /// Signal/Nostr accounts has run on this device.
+    ENABLED_PROTOCOLS_MIGRATED("enabledProtocolsMigrated"),
 }

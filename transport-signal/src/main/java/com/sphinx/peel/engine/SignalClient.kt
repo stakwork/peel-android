@@ -55,9 +55,6 @@ class SignalRelayEndpoint private constructor(
             return SignalRelayEndpoint(trimmedUrl, trimmedToken)
         }
 
-        /// Builds a Signal relay endpoint directly from a linked Peel Home [BoxLink].
-        fun fromBox(box: BoxLink): SignalRelayEndpoint? = of(box.url, box.token)
-
         fun isAllowedUrl(url: String): Boolean {
             val uri = runCatching { URI(url) }.getOrNull() ?: return false
             val scheme = uri.scheme?.lowercase() ?: return false

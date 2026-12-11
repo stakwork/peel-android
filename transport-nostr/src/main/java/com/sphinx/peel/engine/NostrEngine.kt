@@ -1,8 +1,10 @@
 package com.sphinx.peel.engine
 
-import com.sphinx.peel.storage.MessageRow
-import com.sphinx.peel.storage.Setting
-import com.sphinx.peel.storage.Storage
+import com.sphinx.peel.transport.core.LocalAttachment
+import com.sphinx.peel.transport.core.MessagingPlugin
+import com.sphinx.peel.transport.core.MessagingPluginContext
+import com.sphinx.peel.transport.core.MessagingPluginDescriptor
+import com.sphinx.peel.transport.core.TransportMessageRecord
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -39,9 +41,9 @@ data class NostrState(
 /// Manages Nostr authentication (`nsec`/seed/generate + NIP-46 `bunker://`/QR),
 /// chat/contact/group sync, cursor catch-up, live WebSocket streaming, NIP-29 relay
 /// groups, and all-format encrypted messaging against Peel Home's `/nostr/*` relay,
-/// writing directly into [Storage].
+/// writing through [NostrStoragePort].
 class NostrEngine(
-    private val storage: Storage,
+    private val storage: NostrStoragePort,
     private val transport: NostrRelayTransport,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val sleep: suspend (Long) -> Unit = { delay(it) },
@@ -49,11 +51,11 @@ class NostrEngine(
     private val _state = MutableStateFlow(
         NostrState(
             configured = true,
-            connected = storage.value(Setting.NOSTR_PUBKEY)?.isNotBlank() == true,
-            pubkey = storage.value(Setting.NOSTR_PUBKEY)?.takeIf { it.isNotBlank() },
-            npub = storage.value(Setting.NOSTR_NPUB)?.takeIf { it.isNotBlank() },
-            mode = storage.value(Setting.NOSTR_MODE)?.takeIf { it.isNotBlank() },
-            lastSeq = storage.value(Setting.NOSTR_CURSOR)?.toLongOrNull() ?: 0L,
+            connected = storage.nostrPubkey()?.isNotBlank() == true,
+            pubkey = storage.nostrPubkey()?.takeIf { it.isNotBlank() },
+            npub = storage.nostrNpub()?.takeIf { it.isNotBlank() },
+            mode = storage.nostrMode()?.takeIf { it.isNotBlank() },
+            lastSeq = storage.nostrCursor(),
         ),
     )
     val state: StateFlow<NostrState> = _state.asStateFlow()
@@ -191,15 +193,7 @@ class NostrEngine(
         bunkerPollJob?.cancel()
         stopStream()
         transport.logout()
-        storage.apply(
-            Storage.Commit(
-                settings = mapOf(
-                    Setting.NOSTR_PUBKEY to "",
-                    Setting.NOSTR_NPUB to "",
-                    Setting.NOSTR_MODE to "",
-                ),
-            ),
-        )
+        storage.clearNostrIdentity()
         _state.update {
             it.copy(
                 connected = false,
@@ -216,7 +210,7 @@ class NostrEngine(
     }
 
     /// Fetches all Nostr contacts, NIP-17 private group DMs, and joined NIP-29 groups from `/nostr/chats`
-    /// and upserts them into [Storage].
+    /// and upserts them into storage.
     suspend fun syncChats(): List<NostrChatSummary> {
         val chats = transport.listChats()
         for (chat in chats) {
@@ -225,7 +219,6 @@ class NostrEngine(
                 alias = chat.resolvedName,
                 photoUrl = chat.picture,
                 isGroup = chat.isGroup,
-                addedAt = chat.joinedAt ?: chat.updatedAt,
             )
         }
         bumpVersion()
@@ -233,26 +226,24 @@ class NostrEngine(
     }
 
     /// Discovers NIP-29 relay-hosted groups on [relay].
-    suspend fun listNip29Groups(relay: String): NostrNip29GroupList =
-        transport.listNip29Groups(relay)
+    suspend fun listNip29Groups(relay: String): NostrNip29GroupList = transport.listNip29Groups(relay)
 
-    /// Joins a NIP-29 relay-hosted group and upserts it into [Storage] immediately.
+    /// Joins a NIP-29 relay-hosted group and upserts it into storage immediately.
     suspend fun joinNip29Group(
         relay: String,
         groupId: String,
         inviteCode: String? = null,
         name: String? = null,
     ): NostrNip29JoinResult {
-        val result = transport.joinNip29Group(relay = relay, groupId = groupId, inviteCode = inviteCode, name = name)
+        val joined = transport.joinNip29Group(relay = relay, groupId = groupId, inviteCode = inviteCode, name = name)
         storage.upsertNostrContact(
-            chatId = result.chatId,
-            alias = result.group.name,
-            photoUrl = result.group.picture,
+            chatId = joined.chatId,
+            alias = joined.group?.name ?: name ?: groupId,
+            photoUrl = joined.group?.picture,
             isGroup = true,
-            addedAt = result.group.joinedAt,
         )
         bumpVersion()
-        return result
+        return joined
     }
 
     /// Leaves a joined NIP-29 relay-hosted group.
@@ -262,19 +253,20 @@ class NostrEngine(
         return result
     }
 
-    /// Catches up all missed events since `Setting.NOSTR_CURSOR`, advancing the cursor after each page.
+    /// Catches up all missed events since the saved cursor, advancing after each page.
     suspend fun catchUp(pageSize: Int = 200): Int {
-        var cursor = currentCursor()
         var applied = 0
+        var cursor = currentCursor()
         while (true) {
             val page = transport.fetchEvents(after = cursor, limit = pageSize)
             for (event in page.events) {
                 applyEvent(event)
                 applied++
-                if (event.seq > cursor) cursor = event.seq
             }
-            if (page.nextSeq > cursor) cursor = page.nextSeq
-            saveCursor(cursor)
+            if (page.nextSeq > cursor) {
+                cursor = page.nextSeq
+                saveCursor(cursor)
+            }
             if (!page.hasMore || page.events.isEmpty()) break
         }
         if (applied > 0) bumpVersion()
@@ -287,32 +279,32 @@ class NostrEngine(
         streamJob = scope.launch {
             var backoffMs = 1_000L
             while (isActive) {
+                val after = currentCursor()
                 try {
-                    val after = currentCursor()
                     transport.openStream(after).collect { frame ->
                         backoffMs = 1_000L
                         when (frame) {
                             is NostrStreamFrame.Status -> {
-                                applyAuthStatus(frame.status)
                                 _state.update { it.copy(streamConnected = true, error = null) }
+                                applyAuthStatus(frame.status)
                             }
                             is NostrStreamFrame.Event -> {
+                                _state.update { it.copy(streamConnected = true, error = null) }
                                 applyEvent(frame.event)
                                 if (frame.event.seq > currentCursor()) {
                                     saveCursor(frame.event.seq)
                                 }
-                                _state.update { it.copy(streamConnected = true, error = null) }
                                 bumpVersion()
                             }
                         }
                     }
-                } catch (e: CancellationException) {
-                    throw e
+                } catch (c: CancellationException) {
+                    throw c
                 } catch (e: Exception) {
                     _state.update { it.copy(streamConnected = false, error = e.message) }
                 }
-                if (!isActive) break
                 _state.update { it.copy(streamConnected = false) }
+                if (!isActive) break
                 sleep(backoffMs)
                 backoffMs = (backoffMs * 2L).coerceAtMost(30_000L)
             }
@@ -320,20 +312,20 @@ class NostrEngine(
     }
 
     fun stopStream() {
-        streamJob?.cancel()
-        streamJob = null
         bunkerPollJob?.cancel()
         bunkerPollJob = null
+        streamJob?.cancel()
+        streamJob = null
         _state.update { it.copy(streamConnected = false) }
     }
 
     /// Sends a Nostr message (text, reply, encrypted local attachment files, or NIP-30 custom emojis)
-    /// and stores the sent message immediately in [Storage].
+    /// and stores the sent message immediately in storage.
     suspend fun sendMessage(
         chatId: String,
         text: String? = null,
         replyTo: String? = null,
-        localAttachments: List<SignalEngine.LocalAttachment> = emptyList(),
+        localAttachments: List<LocalAttachment> = emptyList(),
         customEmojis: List<NostrCustomEmoji> = emptyList(),
         legacyNip04Fallback: Boolean = false,
     ): NostrSendResult {
@@ -440,7 +432,7 @@ class NostrEngine(
         target
     }
 
-    /// Applies one canonical [NostrEvent] to [Storage]. Public for direct unit testing.
+    /// Applies one canonical [NostrEvent] to storage. Public for direct unit testing.
     fun applyEvent(event: NostrEvent) {
         when (event.type) {
             "message" -> {
@@ -461,7 +453,7 @@ class NostrEngine(
                 }.toString()
                 val uuid = event.nostrEventId?.takeIf { it.isNotBlank() }?.let { "nostr:$it" }
                     ?: "nostr:${event.chatId}:${event.timestamp}:${event.seq}"
-                val row = MessageRow(
+                val record = TransportMessageRecord(
                     uuid = uuid,
                     serverIndex = event.seq,
                     type = msgType,
@@ -469,25 +461,19 @@ class NostrEngine(
                     fromMe = event.fromMe,
                     sender = event.senderPubkey,
                     body = bodyJson,
-                    msat = null,
+                    content = event.text,
                     timestamp = event.timestamp,
-                    tag = null,
-                    paymentHash = null,
                     status = if (event.fromMe) "DELIVERED" else null,
                     replyUuid = replyUuid,
-                    threadUuid = null,
                     deleted = false,
                     transport = MessageTransport.NOSTR.raw,
-                    isControl = false,
                     reactionsJson = null,
-                    editedAt = null,
                     stickerJson = event.customEmojis?.let(NostrCustomEmoji::encodeList),
                     signalAttachmentsJson = event.attachments?.let(SignalAttachmentRef::encodeList),
-                    signalLocalPath = null,
                     signalTimestamp = event.timestamp,
                     nostrEventId = event.nostrEventId,
                 )
-                storage.upsertNostrMessage(row)
+                storage.upsertNostrMessageRecord(record)
             }
             "reaction" -> {
                 val targetId = event.targetEventId ?: return
@@ -527,22 +513,15 @@ class NostrEngine(
     }
 
     private fun persistIdentity(pubkey: String?, npub: String?, mode: String?) {
-        val updates = buildMap<Setting, String> {
-            if (!pubkey.isNullOrBlank()) put(Setting.NOSTR_PUBKEY, pubkey)
-            if (!npub.isNullOrBlank()) put(Setting.NOSTR_NPUB, npub)
-            if (!mode.isNullOrBlank()) put(Setting.NOSTR_MODE, mode)
-        }
-        if (updates.isNotEmpty()) {
-            storage.apply(Storage.Commit(settings = updates))
-        }
+        storage.saveNostrIdentity(pubkey, npub, mode)
     }
 
     private fun currentCursor(): Long =
-        storage.value(Setting.NOSTR_CURSOR)?.toLongOrNull() ?: _state.value.lastSeq
+        storage.nostrCursor().takeIf { it > 0L } ?: _state.value.lastSeq
 
     private fun saveCursor(seq: Long) {
         if (seq <= 0L) return
-        storage.apply(Storage.Commit(settings = mapOf(Setting.NOSTR_CURSOR to seq.toString())))
+        storage.saveNostrCursor(seq)
         _state.update { it.copy(lastSeq = maxOf(it.lastSeq, seq)) }
     }
 
@@ -552,7 +531,7 @@ class NostrEngine(
 }
 
 /// Process-scoped holder for the active account's [NostrEngine], mirroring [SignalRuntime].
-/// Connected automatically when a Peel Home [BoxLink] is available.
+/// Activated lazily only when `"nostr"` is in `peel.enabled_protocols`.
 object NostrRuntime {
     private val _engine = MutableStateFlow<NostrEngine?>(null)
     val engineFlow: StateFlow<NostrEngine?> = _engine.asStateFlow()
@@ -561,8 +540,16 @@ object NostrRuntime {
 
     private var boundEndpoint: NostrRelayEndpoint? = null
 
-    fun connectIfAvailable(storage: Storage, box: BoxLink?): NostrEngine? {
-        val endpoint = box?.let(NostrRelayEndpoint::fromBox)
+    fun connectIfAvailable(
+        storage: NostrStoragePort,
+        baseUrl: String?,
+        token: String?,
+    ): NostrEngine? {
+        val endpoint = if (!baseUrl.isNullOrBlank() && !token.isNullOrBlank()) {
+            NostrRelayEndpoint.of(baseUrl, token)
+        } else {
+            null
+        }
         if (endpoint == null) {
             disconnect()
             return null
@@ -580,5 +567,65 @@ object NostrRuntime {
         _engine.value?.stopStream()
         _engine.value = null
         boundEndpoint = null
+    }
+}
+
+/// [MessagingPlugin] implementation for Nostr (`:transport-nostr`).
+class NostrMessagingPlugin(
+    private val storage: NostrStoragePort,
+    private val transportFactory: ((NostrRelayEndpoint) -> NostrRelayTransport)? = null,
+) : MessagingPlugin {
+    override val descriptor: MessagingPluginDescriptor = MessagingPluginDescriptor.NOSTR
+
+    @Volatile
+    private var activeFlag: Boolean = false
+    override val isActive: Boolean get() = activeFlag
+
+    override suspend fun activate(context: MessagingPluginContext) {
+        activeFlag = true
+        val engine = if (transportFactory != null && !context.relayBaseUrl.isNullOrBlank() && !context.relayToken.isNullOrBlank()) {
+            val ep = NostrRelayEndpoint.of(context.relayBaseUrl!!, context.relayToken!!)
+            ep?.let { NostrEngine(storage = storage, transport = transportFactory.invoke(it)) }
+        } else {
+            NostrRuntime.connectIfAvailable(storage, context.relayBaseUrl, context.relayToken)
+        }
+        if (engine != null) {
+            runCatching { engine.refreshStatus() }
+        }
+    }
+
+    override suspend fun deactivate() {
+        activeFlag = false
+        NostrRuntime.disconnect()
+    }
+
+    override suspend fun deactivateAndWipe() {
+        activeFlag = false
+        val current = NostrRuntime.engine
+        if (current != null) {
+            runCatching { current.logout() }
+        }
+        NostrRuntime.disconnect()
+        storage.wipeNostrData()
+    }
+
+    override suspend fun sendText(chatId: String, text: String, replyTo: String?) {
+        val engine = NostrRuntime.engine ?: throw IllegalStateException("Nostr is not connected")
+        engine.sendMessage(chatId = chatId, text = text, replyTo = replyTo)
+    }
+
+    override suspend fun react(chatId: String, targetId: String, emoji: String) {
+        val engine = NostrRuntime.engine ?: throw IllegalStateException("Nostr is not connected")
+        engine.sendReaction(chatId = chatId, targetEventId = targetId, emoji = emoji)
+    }
+
+    override suspend fun deleteMessage(chatId: String, targetId: String) {
+        val engine = NostrRuntime.engine ?: throw IllegalStateException("Nostr is not connected")
+        engine.deleteMessage(chatId = chatId, targetEventId = targetId)
+    }
+
+    override suspend fun downloadMedia(messageId: Long, attachmentId: String, suggestedFilename: String?): File {
+        val engine = NostrRuntime.engine ?: throw IllegalStateException("Nostr is not connected")
+        return engine.downloadAttachment(messageId, attachmentId, suggestedFilename)
     }
 }

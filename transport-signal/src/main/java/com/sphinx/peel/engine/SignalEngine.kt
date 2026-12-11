@@ -1,8 +1,10 @@
 package com.sphinx.peel.engine
 
-import com.sphinx.peel.storage.MessageRow
-import com.sphinx.peel.storage.Setting
-import com.sphinx.peel.storage.Storage
+import com.sphinx.peel.transport.core.LocalAttachment
+import com.sphinx.peel.transport.core.MessagingPlugin
+import com.sphinx.peel.transport.core.MessagingPluginContext
+import com.sphinx.peel.transport.core.MessagingPluginDescriptor
+import com.sphinx.peel.transport.core.TransportMessageRecord
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -35,9 +37,9 @@ data class SignalState(
 )
 
 /// Manages Signal linked-device sync, live WebSocket streaming, and all-format
-/// messaging against Peel Home's `/signal/*` relay, writing directly into [Storage].
+/// messaging against Peel Home's `/signal/*` relay, writing through [SignalStoragePort].
 class SignalEngine(
-    private val storage: Storage,
+    private val storage: SignalStoragePort,
     private val transport: SignalRelayTransport,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val sleep: suspend (Long) -> Unit = { delay(it) },
@@ -45,10 +47,10 @@ class SignalEngine(
     private val _state = MutableStateFlow(
         SignalState(
             configured = true,
-            linked = storage.value(Setting.SIGNAL_LINKED_ACCOUNT) != null,
-            account = storage.value(Setting.SIGNAL_LINKED_ACCOUNT),
-            aci = storage.value(Setting.SIGNAL_LINKED_ACI),
-            lastSeq = storage.value(Setting.SIGNAL_CURSOR)?.toLongOrNull() ?: 0L,
+            linked = storage.signalLinkedAccount() != null,
+            account = storage.signalLinkedAccount(),
+            aci = storage.signalLinkedAci(),
+            lastSeq = storage.signalCursor(),
         ),
     )
     val state: StateFlow<SignalState> = _state.asStateFlow()
@@ -107,14 +109,7 @@ class SignalEngine(
         linkPollJob?.cancel()
         stopStream()
         transport.unlink()
-        storage.apply(
-            Storage.Commit(
-                settings = mapOf(
-                    Setting.SIGNAL_LINKED_ACCOUNT to "",
-                    Setting.SIGNAL_LINKED_ACI to "",
-                ),
-            ),
-        )
+        storage.clearSignalIdentity()
         _state.update {
             it.copy(
                 linked = false,
@@ -129,7 +124,7 @@ class SignalEngine(
         }
     }
 
-    /// Fetches all Signal contacts and groups from `/signal/chats` and upserts them into `Storage`.
+    /// Fetches all Signal contacts and groups from `/signal/chats` and upserts them into storage.
     suspend fun syncChats(): List<SignalChatSummary> {
         val chats = transport.listChats()
         for (chat in chats) {
@@ -143,19 +138,20 @@ class SignalEngine(
         return chats
     }
 
-    /// Catches up all missed events since `Setting.SIGNAL_CURSOR`, advancing the cursor after each page.
+    /// Catches up all missed events since the saved cursor, advancing after each page.
     suspend fun catchUp(pageSize: Int = 200): Int {
-        var cursor = currentCursor()
         var applied = 0
+        var cursor = currentCursor()
         while (true) {
             val page = transport.fetchEvents(after = cursor, limit = pageSize)
             for (event in page.events) {
                 applyEvent(event)
                 applied++
-                if (event.seq > cursor) cursor = event.seq
             }
-            if (page.nextSeq > cursor) cursor = page.nextSeq
-            saveCursor(cursor)
+            if (page.nextSeq > cursor) {
+                cursor = page.nextSeq
+                saveCursor(cursor)
+            }
             if (!page.hasMore || page.events.isEmpty()) break
         }
         if (applied > 0) bumpVersion()
@@ -168,19 +164,13 @@ class SignalEngine(
         streamJob = scope.launch {
             var backoffMs = 1_000L
             while (isActive) {
+                val after = currentCursor()
                 try {
-                    val after = currentCursor()
                     transport.openStream(after).collect { frame ->
                         backoffMs = 1_000L
                         when (frame) {
                             is SignalStreamFrame.Ready -> {
-                                _state.update {
-                                    it.copy(
-                                        connected = true,
-                                        linked = frame.linked || it.linked,
-                                        error = null,
-                                    )
-                                }
+                                _state.update { it.copy(connected = true, linked = frame.linked, error = null) }
                                 if (frame.lastSeq > currentCursor()) {
                                     runCatching { catchUp() }
                                 }
@@ -197,13 +187,13 @@ class SignalEngine(
                             }
                         }
                     }
-                } catch (e: CancellationException) {
-                    throw e
+                } catch (c: CancellationException) {
+                    throw c
                 } catch (e: Exception) {
                     _state.update { it.copy(connected = false, error = e.message) }
                 }
-                if (!isActive) break
                 _state.update { it.copy(connected = false) }
+                if (!isActive) break
                 sleep(backoffMs)
                 backoffMs = (backoffMs * 2L).coerceAtMost(30_000L)
             }
@@ -211,10 +201,10 @@ class SignalEngine(
     }
 
     fun stopStream() {
-        streamJob?.cancel()
-        streamJob = null
         linkPollJob?.cancel()
         linkPollJob = null
+        streamJob?.cancel()
+        streamJob = null
         _state.update { it.copy(connected = false) }
     }
 
@@ -227,8 +217,8 @@ class SignalEngine(
         sticker: SignalSticker? = null,
     ): SignalActionResult {
         val uploadedIds = mutableListOf<String>()
-        for (item in localAttachments) {
-            val uploaded = transport.uploadAttachment(item.bytes, item.mimeType, item.filename)
+        for (att in localAttachments) {
+            val uploaded = transport.uploadAttachment(att.bytes, att.mimeType, att.filename)
             uploadedIds.add(uploaded.id)
         }
         val result = transport.sendMessage(
@@ -293,10 +283,7 @@ class SignalEngine(
         if (highest != null) {
             storage.markSignalRead(chatId, highest)
         }
-        val recentIncoming = storage.messages(chatId)
-            .filter { it.transport == MessageTransport.SIGNAL.raw && !it.fromMe && !it.deleted && it.signalTimestamp != null }
-            .takeLast(20)
-            .mapNotNull { it.signalTimestamp }
+        val recentIncoming = storage.recentIncomingSignalTimestamps(chatId, limit = 20)
         if (recentIncoming.isNotEmpty()) {
             runCatching { transport.sendReceipt(chatId, type = "read", targetTimestamps = recentIncoming) }
         }
@@ -323,7 +310,7 @@ class SignalEngine(
         target
     }
 
-    /// Applies one canonical [SignalEvent] to [Storage]. Public for direct unit testing.
+    /// Applies one canonical [SignalEvent] to storage. Public for direct unit testing.
     fun applyEvent(event: SignalEvent) {
         when (event.kind) {
             "message" -> {
@@ -345,7 +332,7 @@ class SignalEngine(
                     if (!event.sender.isNullOrEmpty()) put("sender", event.sender)
                 }.toString()
                 val replyUuid = event.quote?.id?.let { "signal:${event.chatId}:$it" }
-                val row = MessageRow(
+                val record = TransportMessageRecord(
                     uuid = "signal:${event.chatId}:${event.timestamp}",
                     serverIndex = event.seq,
                     type = msgType,
@@ -353,24 +340,19 @@ class SignalEngine(
                     fromMe = event.fromMe,
                     sender = event.sender,
                     body = bodyJson,
-                    msat = null,
+                    content = event.text,
                     timestamp = event.timestamp,
-                    tag = null,
-                    paymentHash = null,
                     status = if (event.fromMe) "DELIVERED" else null,
                     replyUuid = replyUuid,
-                    threadUuid = null,
                     deleted = false,
                     transport = MessageTransport.SIGNAL.raw,
-                    isControl = false,
                     reactionsJson = null,
-                    editedAt = null,
                     stickerJson = event.sticker?.encode(),
                     signalAttachmentsJson = event.attachments?.let(SignalAttachmentRef::encodeList),
-                    signalLocalPath = null,
                     signalTimestamp = event.timestamp,
+                    expiresInSeconds = event.expiresInSeconds,
                 )
-                storage.upsertSignalMessage(row)
+                storage.upsertSignalMessageRecord(record)
             }
             "reaction" -> {
                 val targetTs = event.targetTimestamp ?: return
@@ -415,22 +397,9 @@ class SignalEngine(
         }
     }
 
-    data class LocalAttachment(
-        val bytes: ByteArray,
-        val mimeType: String,
-        val filename: String? = null,
-    )
-
     private fun applyLinkStatus(status: SignalLinkStatus) {
         if (status.linked) {
-            storage.apply(
-                Storage.Commit(
-                    settings = buildMap {
-                        status.account?.let { put(Setting.SIGNAL_LINKED_ACCOUNT, it) }
-                        status.aci?.let { put(Setting.SIGNAL_LINKED_ACI, it) }
-                    },
-                ),
-            )
+            storage.saveSignalIdentity(status.account, status.aci)
         }
         _state.update {
             it.copy(
@@ -444,11 +413,11 @@ class SignalEngine(
     }
 
     private fun currentCursor(): Long =
-        storage.value(Setting.SIGNAL_CURSOR)?.toLongOrNull() ?: _state.value.lastSeq
+        storage.signalCursor().takeIf { it > 0L } ?: _state.value.lastSeq
 
     private fun saveCursor(seq: Long) {
         if (seq <= 0L) return
-        storage.apply(Storage.Commit(settings = mapOf(Setting.SIGNAL_CURSOR to seq.toString())))
+        storage.saveSignalCursor(seq)
         _state.update { it.copy(lastSeq = maxOf(it.lastSeq, seq)) }
     }
 
@@ -457,8 +426,8 @@ class SignalEngine(
     }
 }
 
-/// Process-scoped holder for the active account's [SignalEngine], following the same
-/// pattern as [Boxes.model]. Connected automatically when a Peel Home [BoxLink] is available.
+/// Process-scoped holder for the active account's [SignalEngine].
+/// Activated lazily only when `"signal"` is in `peel.enabled_protocols`.
 object SignalRuntime {
     private val _engine = MutableStateFlow<SignalEngine?>(null)
     val engineFlow: StateFlow<SignalEngine?> = _engine.asStateFlow()
@@ -467,8 +436,16 @@ object SignalRuntime {
 
     private var boundEndpoint: SignalRelayEndpoint? = null
 
-    fun connectIfAvailable(storage: Storage, box: BoxLink?): SignalEngine? {
-        val endpoint = box?.let(SignalRelayEndpoint::fromBox)
+    fun connectIfAvailable(
+        storage: SignalStoragePort,
+        baseUrl: String?,
+        token: String?,
+    ): SignalEngine? {
+        val endpoint = if (!baseUrl.isNullOrBlank() && !token.isNullOrBlank()) {
+            SignalRelayEndpoint.of(baseUrl, token)
+        } else {
+            null
+        }
         if (endpoint == null) {
             disconnect()
             return null
@@ -486,5 +463,61 @@ object SignalRuntime {
         _engine.value?.stopStream()
         _engine.value = null
         boundEndpoint = null
+    }
+}
+
+/// [MessagingPlugin] implementation for Signal (`:transport-signal`).
+class SignalMessagingPlugin(
+    private val storage: SignalStoragePort,
+    private val transportFactory: ((SignalRelayEndpoint) -> SignalRelayTransport)? = null,
+) : MessagingPlugin {
+    override val descriptor: MessagingPluginDescriptor = MessagingPluginDescriptor.SIGNAL
+
+    @Volatile
+    private var activeFlag: Boolean = false
+    override val isActive: Boolean get() = activeFlag
+
+    override suspend fun activate(context: MessagingPluginContext) {
+        activeFlag = true
+        val engine = if (transportFactory != null && !context.relayBaseUrl.isNullOrBlank() && !context.relayToken.isNullOrBlank()) {
+            val ep = SignalRelayEndpoint.of(context.relayBaseUrl!!, context.relayToken!!)
+            ep?.let { SignalEngine(storage = storage, transport = transportFactory.invoke(it)) }
+        } else {
+            SignalRuntime.connectIfAvailable(storage, context.relayBaseUrl, context.relayToken)
+        }
+        if (engine != null) {
+            runCatching { engine.refreshStatus() }
+        }
+    }
+
+    override suspend fun deactivate() {
+        activeFlag = false
+        SignalRuntime.disconnect()
+    }
+
+    override suspend fun deactivateAndWipe() {
+        activeFlag = false
+        val current = SignalRuntime.engine
+        if (current != null) {
+            runCatching { current.unlink() }
+        }
+        SignalRuntime.disconnect()
+        storage.wipeSignalData()
+    }
+
+    override suspend fun sendText(chatId: String, text: String, replyTo: String?) {
+        val engine = SignalRuntime.engine ?: throw IllegalStateException("Signal is not connected")
+        engine.sendMessage(chatId = chatId, text = text)
+    }
+
+    override suspend fun deleteMessage(chatId: String, targetId: String) {
+        val engine = SignalRuntime.engine ?: throw IllegalStateException("Signal is not connected")
+        val ts = targetId.toLongOrNull() ?: throw IllegalArgumentException("Invalid Signal message timestamp")
+        engine.deleteMessage(chatId = chatId, targetTimestamp = ts)
+    }
+
+    override suspend fun downloadMedia(messageId: Long, attachmentId: String, suggestedFilename: String?): File {
+        val engine = SignalRuntime.engine ?: throw IllegalStateException("Signal is not connected")
+        return engine.downloadAttachment(messageId, attachmentId, suggestedFilename)
     }
 }
