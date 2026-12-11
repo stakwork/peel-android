@@ -268,9 +268,9 @@ fun NostrSettingsContent(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
                             )
-                            QrCodeImage(
+                            qrCode(
                                 state.nostrConnectUri,
-                                size = 220.dp,
+                                220.dp,
                             )
                             if (state.connectingBunker) {
                                 Row(
