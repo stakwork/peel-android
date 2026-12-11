@@ -122,10 +122,10 @@ class SignalStorageTest {
         storage.upsertSignalContact(signalDm, "Alice on Signal", isGroup = false, addedAt = 1_000L)
         storage.upsertSignalContact(signalGroup, "Family Group", isGroup = true, addedAt = 1_000L)
 
-        seedSphinxMessage(storage, uuid = "sp-1", serverIndex = 1L, content = "first on sphinx", timestamp = 1_000L)
-        seedSignalMessage(storage, seq = 1L, timestamp = 2_000L, text = "second on signal")
-        seedSphinxMessage(storage, uuid = "sp-2", serverIndex = 2L, content = "third on sphinx", timestamp = 3_000L)
-        seedSignalMessage(storage, seq = 2L, timestamp = 4_000L, text = "fourth on signal")
+        seedSphinxMessage(storage, uuid = "sp-1", serverIndex = 1L, content = "first meeting on sphinx", timestamp = 1_000L)
+        seedSignalMessage(storage, seq = 1L, timestamp = 2_000L, text = "second meeting on signal")
+        seedSphinxMessage(storage, uuid = "sp-2", serverIndex = 2L, content = "third meeting on sphinx", timestamp = 3_000L)
+        seedSignalMessage(storage, seq = 2L, timestamp = 4_000L, text = "fourth meeting on signal")
 
         // Before merge: 3 separate conversations (Sphinx Alice, Signal Alice, Signal Group).
         val unmerged = storage.conversations()
@@ -156,8 +156,9 @@ class SignalStorageTest {
         assertEquals(listOf("sphinx", "signal", "sphinx", "signal"), timeline.map { it.transport })
         assertEquals(listOf(1_000L, 2_000L, 3_000L, 4_000L), timeline.map { it.timestamp })
 
-        // Cross-transport search finds both Sphinx and Signal messages in the merged chat.
-        val hits = storage.searchMessages(MessageQuery.parse("on"), sphinxKey)
+        // Cross-transport search finds both Sphinx and Signal messages in the merged chat
+        // (using a >=3-char term so FTS5 trigram tokenizer matches).
+        val hits = storage.searchMessages(MessageQuery.parse("meeting"), sphinxKey)
         assertEquals(4, hits.size)
         val signalOnlyHits = storage.searchMessages(MessageQuery.parse("fourth"), sphinxKey)
         assertEquals(1, signalOnlyHits.size)

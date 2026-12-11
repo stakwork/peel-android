@@ -6,6 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -177,7 +180,7 @@ class SignalUiTest {
         // Default app starts as "Reply via last app", switch to "Signal"
         rule.onNodeWithText("Reply via last app").assertIsDisplayed()
         rule.onNodeWithText("Default app").performClick()
-        rule.onNodeWithText("Signal").performClick()
+        rule.onNode(hasAnyAncestor(isDialog()) and hasText("Signal")).performClick()
         assertEquals(DefaultTransport.SIGNAL, selectedDefault)
 
         // Unmerge

@@ -2826,25 +2826,35 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         // - `contact_link` table storing merged Sphinx + Signal contacts.
         // - Signal all-format fields on `message`: reactionsJson, editedAt, stickerJson,
         //   signalAttachmentsJson, signalLocalPath, signalTimestamp.
+        private fun addColumnIfMissing(db: SQLiteDatabase, table: String, column: String, spec: String) {
+            val hasColumn = db.rawQuery("PRAGMA table_info($table)", null).use { c ->
+                generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow("name")) else null }
+                    .any { it == column }
+            }
+            if (!hasColumn) {
+                db.execSQL("ALTER TABLE $table ADD COLUMN $column $spec")
+            }
+        }
+
         private fun v23(db: SQLiteDatabase) {
-            db.execSQL("ALTER TABLE contact ADD COLUMN transport TEXT NOT NULL DEFAULT 'sphinx'")
-            db.execSQL("ALTER TABLE message ADD COLUMN transport TEXT NOT NULL DEFAULT 'sphinx'")
-            db.execSQL("ALTER TABLE message ADD COLUMN reactionsJson TEXT")
-            db.execSQL("ALTER TABLE message ADD COLUMN editedAt INTEGER")
-            db.execSQL("ALTER TABLE message ADD COLUMN stickerJson TEXT")
-            db.execSQL("ALTER TABLE message ADD COLUMN signalAttachmentsJson TEXT")
-            db.execSQL("ALTER TABLE message ADD COLUMN signalLocalPath TEXT")
-            db.execSQL("ALTER TABLE message ADD COLUMN signalTimestamp INTEGER")
+            addColumnIfMissing(db, "contact", "transport", "TEXT NOT NULL DEFAULT 'sphinx'")
+            addColumnIfMissing(db, "message", "transport", "TEXT NOT NULL DEFAULT 'sphinx'")
+            addColumnIfMissing(db, "message", "reactionsJson", "TEXT")
+            addColumnIfMissing(db, "message", "editedAt", "INTEGER")
+            addColumnIfMissing(db, "message", "stickerJson", "TEXT")
+            addColumnIfMissing(db, "message", "signalAttachmentsJson", "TEXT")
+            addColumnIfMissing(db, "message", "signalLocalPath", "TEXT")
+            addColumnIfMissing(db, "message", "signalTimestamp", "INTEGER")
             val hasChatState = db.rawQuery(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'chatState'",
                 null,
             ).use { it.moveToFirst() }
             if (hasChatState) {
-                db.execSQL("ALTER TABLE chatState ADD COLUMN transport TEXT NOT NULL DEFAULT 'sphinx'")
+                addColumnIfMissing(db, "chatState", "transport", "TEXT NOT NULL DEFAULT 'sphinx'")
             }
             db.execSQL(
                 """
-                CREATE TABLE contact_link (
+                CREATE TABLE IF NOT EXISTS contact_link (
                     unifiedId TEXT PRIMARY KEY NOT NULL,
                     sphinxPubkey TEXT NOT NULL UNIQUE,
                     signalChatId TEXT NOT NULL UNIQUE,
@@ -2853,9 +2863,9 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                 )
                 """.trimIndent(),
             )
-            db.execSQL("CREATE INDEX message_chat_signalTimestamp ON message (chat, signalTimestamp)")
-            db.execSQL("CREATE INDEX message_transport ON message (transport)")
-            db.execSQL("CREATE INDEX contact_transport ON contact (transport)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS message_chat_signalTimestamp ON message (chat, signalTimestamp)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS message_transport ON message (transport)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS contact_transport ON contact (transport)")
         }
 
         private fun v2(db: SQLiteDatabase) {
