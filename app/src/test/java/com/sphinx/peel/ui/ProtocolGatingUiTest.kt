@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.sphinx.peel.engine.ContactLink
 import com.sphinx.peel.engine.DefaultTransport
@@ -135,21 +136,21 @@ class ProtocolGatingUiTest {
         }
 
         // Initially neither Signal nor Nostr is added.
-        rule.onNodeWithTag("protocol_add_signal").assertIsDisplayed()
-        rule.onNodeWithTag("protocol_add_nostr").assertIsDisplayed()
+        rule.onNodeWithTag("protocol_add_signal").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("protocol_add_nostr").performScrollTo().assertIsDisplayed()
 
         // Tap Add Signal -> enables Signal and shows Configure + Remove.
-        rule.onNodeWithTag("protocol_add_signal").performClick()
+        rule.onNodeWithTag("protocol_add_signal").performScrollTo().performClick()
         assertEquals(MessagingProtocolID.SIGNAL, added)
-        rule.onNodeWithTag("protocol_configure_signal").assertIsDisplayed()
-        rule.onNodeWithTag("protocol_remove_signal").assertIsDisplayed()
+        rule.onNodeWithTag("protocol_configure_signal").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("protocol_remove_signal").performScrollTo().assertIsDisplayed()
 
         // Tap Remove -> shows wipe confirmation dialog, confirm triggers removal.
-        rule.onNodeWithTag("protocol_remove_signal").performClick()
+        rule.onNodeWithTag("protocol_remove_signal").performScrollTo().performClick()
         rule.onNodeWithTag("protocol_remove_dialog").assertIsDisplayed()
         rule.onNodeWithTag("protocol_remove_confirm").performClick()
         assertEquals(MessagingProtocolID.SIGNAL, removedConfirmed)
-        rule.onNodeWithTag("protocol_add_signal").assertIsDisplayed()
+        rule.onNodeWithTag("protocol_add_signal").performScrollTo().assertIsDisplayed()
     }
 
     @Test
