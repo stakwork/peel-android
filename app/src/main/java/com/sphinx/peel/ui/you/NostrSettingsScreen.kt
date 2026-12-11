@@ -473,8 +473,8 @@ fun NostrSettingsContent(
                                 textAlign = TextAlign.Center,
                             )
                             QrCodeImage(
-                                text = state.nostrConnectUri,
-                                modifier = Modifier.size(220.dp),
+                                state.nostrConnectUri,
+                                size = 220.dp,
                             )
                             if (state.connectingBunker) {
                                 Row(
