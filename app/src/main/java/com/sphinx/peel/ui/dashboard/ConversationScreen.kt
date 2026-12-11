@@ -1029,8 +1029,8 @@ fun ConversationScreen(
                             }
                             val localFiles = withContext(Dispatchers.IO) {
                                 staged.mapNotNull { item ->
-                                    val bytes = context.contentResolver.openInputStream(item.uri)?.use { it.readBytes() }
-                                        ?: return@mapNotNull null
+                                    if (!item.file.exists()) return@mapNotNull null
+                                    val bytes = item.file.readBytes()
                                     com.sphinx.peel.engine.SignalEngine.LocalAttachment(
                                         bytes = bytes,
                                         mimeType = item.mediaType,
@@ -1044,7 +1044,7 @@ fun ConversationScreen(
                                 quote = quote,
                                 localAttachments = localFiles,
                             )
-                            staged.forEach { pending.remove(it.id) }
+                            staged.forEach { pending.remove(it) }
                             composerOverride = null
                             reload()
                         } catch (e: Exception) {

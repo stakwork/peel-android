@@ -44,10 +44,10 @@ object TransportRouter {
     }
 
     /// The newest message that counts for `last_used` routing: not deleted and
-    /// not a control message (`!isControl && ControlEnvelope.parse(body) == null`).
+    /// not a control message (`!isControl && ControlMessage.read(body) == null`).
     fun newestRoutableMessage(messages: List<MessageRow>): MessageRow? =
         messages
-            .filter { !it.deleted && !it.isControl && ControlEnvelope.parse(it.body) == null }
+            .filter { !it.deleted && !it.isControl && ControlMessage.read(it.body) == null }
             .maxWithOrNull(compareBy<MessageRow> { it.timestamp ?: 0L }.thenBy { it.id })
 
     /// Maps a unified chat ID and resolved transport to the concrete chat ID
