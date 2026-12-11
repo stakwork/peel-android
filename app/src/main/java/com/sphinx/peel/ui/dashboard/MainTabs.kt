@@ -152,6 +152,19 @@ fun MainTabs(
         route != null
     }
 
+    // Lazy opt-in protocol plugin lifecycle (plan.md Contracts §1–§2):
+    // Zero instantiation or network connections when a protocol is disabled;
+    // one-time upgrade seeding preserves pre-existing linked Signal/Nostr accounts.
+    val primaryBox = Boxes.model.links.firstOrNull()
+    val enabledProtocolsVersion by storage.enabledProtocolsVersion.collectAsState()
+    LaunchedEffect(storage) {
+        engine.migrateExistingProtocolsIfNeeded()
+    }
+    LaunchedEffect(storage, enabledProtocolsVersion, primaryBox?.url, primaryBox?.token) {
+        val enabled = storage.enabledProtocols()
+        com.sphinx.peel.engine.ProtocolPlugins.syncWithEnabled(storage, enabled, primaryBox)
+    }
+
     // A tapped notification: open its chat (or Payments), once.
     LaunchedEffect(deepLink) {
         val link = deepLink ?: return@LaunchedEffect

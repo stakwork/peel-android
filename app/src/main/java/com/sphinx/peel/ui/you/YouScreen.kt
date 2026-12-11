@@ -30,6 +30,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import com.sphinx.peel.ui.payments.QrCodeImage
 import com.sphinx.peel.ui.toast.LocalToast
@@ -124,7 +125,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class YouRoute { WORDS, CHANGE_PIN, DIAGNOSTICS, CONNECTED_APPS, SITE_LOCATION }
+private enum class YouRoute { WORDS, CHANGE_PIN, DIAGNOSTICS, CONNECTED_APPS, SITE_LOCATION, MESSAGING_PROTOCOLS, SIGNAL, NOSTR }
 
 /// "You" (docs/design/iphone.md, screen 6; iOS `YouTab`): a centred "You" title, then you in one
 /// card (photo, whose tap offers add/change/remove; name, whose tap edits it; balance; the
@@ -150,6 +151,15 @@ fun YouScreen(engine: Engine, storage: Storage, secretStore: SecretStore, onForg
         YouRoute.DIAGNOSTICS -> com.sphinx.peel.ui.diagnostics.DiagnosticsScreen(onBack = { route = null })
         YouRoute.CONNECTED_APPS -> ConnectedAppsScreen(storage, onBack = { route = null })
         YouRoute.SITE_LOCATION -> SiteLocationScreen(storage, onBack = { route = null })
+        YouRoute.MESSAGING_PROTOCOLS -> MessagingProtocolsScreen(
+            engine = engine,
+            storage = storage,
+            onBack = { route = null },
+            onOpenSignal = { route = YouRoute.SIGNAL },
+            onOpenNostr = { route = YouRoute.NOSTR },
+        )
+        YouRoute.SIGNAL -> SignalSettingsScreen(storage, onBack = { route = null })
+        YouRoute.NOSTR -> NostrSettingsScreen(storage, onBack = { route = null })
         null -> YouMain(
             engine, storage, secretStore, onForgotten,
             checkedNote = justChecked, onCheckedNoteGone = { justChecked = false },
@@ -158,6 +168,9 @@ fun YouScreen(engine: Engine, storage: Storage, secretStore: SecretStore, onForg
             onOpenDiagnostics = { route = YouRoute.DIAGNOSTICS },
             onOpenConnectedApps = { route = YouRoute.CONNECTED_APPS },
             onOpenSiteLocation = { route = YouRoute.SITE_LOCATION },
+            onOpenMessagingProtocols = { route = YouRoute.MESSAGING_PROTOCOLS },
+            onOpenSignal = { route = YouRoute.SIGNAL },
+            onOpenNostr = { route = YouRoute.NOSTR },
         )
     }
 }
@@ -257,6 +270,9 @@ private fun YouMain(
     onOpenDiagnostics: () -> Unit,
     onOpenConnectedApps: () -> Unit,
     onOpenSiteLocation: () -> Unit,
+    onOpenMessagingProtocols: () -> Unit,
+    onOpenSignal: () -> Unit,
+    onOpenNostr: () -> Unit,
 ) {
     val connection by engine.connectionState.collectAsState()
     val scope = rememberCoroutineScope()
@@ -486,6 +502,24 @@ private fun YouMain(
         }
 
         item { BoxesSection(Boxes.model) }
+        item {
+            val enabledVersion by storage.enabledProtocolsVersion.collectAsState()
+            val enabledProtocols = remember(enabledVersion) { storage.enabledProtocols() }
+            val linkedSignalAccount = remember(enabledVersion, storage.value(Setting.SIGNAL_LINKED_ACCOUNT)) {
+                storage.value(Setting.SIGNAL_LINKED_ACCOUNT)?.takeIf { it.isNotBlank() }
+            }
+            val connectedNostrNpub = remember(enabledVersion, storage.value(Setting.NOSTR_NPUB), storage.value(Setting.NOSTR_PUBKEY)) {
+                (storage.value(Setting.NOSTR_NPUB) ?: storage.value(Setting.NOSTR_PUBKEY))?.takeIf { it.isNotBlank() }
+            }
+            YouProtocolsAndConnectionsSection(
+                enabled = enabledProtocols,
+                linkedSignalAccount = linkedSignalAccount,
+                connectedNostrNpub = connectedNostrNpub,
+                onOpenMessagingProtocols = onOpenMessagingProtocols,
+                onOpenSignal = onOpenSignal,
+                onOpenNostr = onOpenNostr,
+            )
+        }
         item { SectionHeader(stringResource(R.string.misc_you_apps)) }
         item {
             Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) {
@@ -1662,6 +1696,71 @@ private fun BackupSteps(steps: List<Int>) {
                 )
                 Text(stringResource(step), style = MaterialTheme.typography.bodyLarge, color = Theme.colors.text)
             }
+        }
+    }
+}
+
+/// Profile › Messaging Protocols entry + zero-clutter Connections section (plan.md Work item 4).
+/// When no opt-in protocols are added (`enabled.isEmpty`), Connections hides Signal and Nostr completely.
+@Composable
+fun YouProtocolsAndConnectionsSection(
+    enabled: com.sphinx.peel.transport.core.EnabledProtocols,
+    linkedSignalAccount: String? = null,
+    connectedNostrNpub: String? = null,
+    onOpenMessagingProtocols: () -> Unit,
+    onOpenSignal: () -> Unit,
+    onOpenNostr: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        SectionHeader("Messaging Protocols")
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(CardShape)
+                .background(Theme.colors.fieldFill)
+                .testTag("you_messaging_protocols_card"),
+        ) {
+            AccountRow(
+                label = "Messaging Protocols",
+                value = com.sphinx.peel.engine.ProtocolPlugins.summary(enabled),
+                onClick = onOpenMessagingProtocols,
+                chevron = true,
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+
+        val showSignal = enabled.isEnabled(com.sphinx.peel.transport.core.MessagingProtocolID.SIGNAL)
+        val showNostr = enabled.isEnabled(com.sphinx.peel.transport.core.MessagingProtocolID.NOSTR)
+        if (showSignal || showNostr) {
+            SectionHeader("Connections")
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(CardShape)
+                    .background(Theme.colors.fieldFill)
+                    .testTag("you_connections_card"),
+            ) {
+                if (showSignal) {
+                    AccountRow(
+                        label = "Signal",
+                        value = linkedSignalAccount ?: "Not linked",
+                        onClick = onOpenSignal,
+                        chevron = true,
+                    )
+                }
+                if (showSignal && showNostr) {
+                    HorizontalDivider(color = Theme.colors.divider)
+                }
+                if (showNostr) {
+                    AccountRow(
+                        label = "Nostr",
+                        value = connectedNostrNpub?.let { if (it.length > 16) "${it.take(14)}…" else it } ?: "Not connected",
+                        onClick = onOpenNostr,
+                        chevron = true,
+                    )
+                }
+            }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }

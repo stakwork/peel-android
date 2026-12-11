@@ -150,6 +150,9 @@ tasks.withType<Test>().configureEach {
 
 dependencies {
     implementation(project(":sphinxrs"))
+    implementation(project(":transport-core"))
+    implementation(project(":transport-signal"))
+    implementation(project(":transport-nostr"))
     implementation(libs.hivemq.mqtt.client)
     implementation(libs.okhttp)
     implementation(libs.livekit.android)
