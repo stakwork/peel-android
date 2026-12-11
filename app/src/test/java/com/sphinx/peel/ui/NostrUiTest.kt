@@ -13,7 +13,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import com.sphinx.peel.engine.ContactLink
 import com.sphinx.peel.engine.DefaultTransport
@@ -160,18 +161,18 @@ class NostrUiTest {
                 )
             }
         }
-        rule.onNodeWithTag("nostr_key_input").performTextInput("nsec1examplekey")
-        rule.onNodeWithTag("nostr_sign_in_key").performClick()
+        rule.onNodeWithTag("nostr_key_input").performScrollTo().performTextReplacement("nsec1examplekey")
+        rule.onNodeWithTag("nostr_sign_in_key").performScrollTo().performClick()
         assertEquals("nsec1examplekey", signedInKey)
 
-        rule.onNodeWithTag("nostr_generate_key").performClick()
+        rule.onNodeWithTag("nostr_generate_key").performScrollTo().performClick()
         assertTrue(generated)
 
-        rule.onNodeWithTag("nostr_bunker_input").performTextInput("bunker://signer?relay=wss://relay.nsec.app")
-        rule.onNodeWithTag("nostr_connect_bunker").performClick()
+        rule.onNodeWithTag("nostr_bunker_input").performScrollTo().performTextReplacement("bunker://signer?relay=wss://relay.nsec.app")
+        rule.onNodeWithTag("nostr_connect_bunker").performScrollTo().performClick()
         assertEquals("bunker://signer?relay=wss://relay.nsec.app", bunkerUri)
 
-        rule.onNodeWithTag("nostr_start_qr").performClick()
+        rule.onNodeWithTag("nostr_start_qr").performScrollTo().performClick()
         assertTrue(startedQr)
     }
 
@@ -216,14 +217,14 @@ class NostrUiTest {
                 )
             }
         }
-        rule.onNodeWithText("npub1peelnostrtest").assertIsDisplayed()
-        rule.onNodeWithText("Peel Devs").assertIsDisplayed()
-        rule.onNodeWithText("Join").performClick()
-        assertEquals("devs", joinedGroupId)
-        rule.onNodeWithTag("nostr_sync_now").performClick()
+        rule.onNodeWithText("npub1peelnostrtest").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("nostr_sync_now").performScrollTo().performClick()
         assertTrue(synced)
-        rule.onNodeWithTag("nostr_sign_out").performClick()
+        rule.onNodeWithTag("nostr_sign_out").performScrollTo().performClick()
         assertTrue(signedOut)
+        rule.onNodeWithText("Peel Devs").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Join").performScrollTo().performClick()
+        assertEquals("devs", joinedGroupId)
     }
 
     @Test
