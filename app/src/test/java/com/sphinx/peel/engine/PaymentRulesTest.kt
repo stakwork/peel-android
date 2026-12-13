@@ -15,6 +15,20 @@ class PaymentRulesTest {
     }
 
     @Test
+    fun `the largest invoice the balance pays keeps its reserve beside it, in whole sats`() {
+        val max = PaymentRules.maxInvoiceMsat(69_651_000)
+        assertEquals(68_961_000L, max)
+        assertTrue(PaymentRules.fits(max, PaymentRules.feeReserveMsat(max), 69_651_000))
+        assertFalse(PaymentRules.fits(max + 1_000, PaymentRules.feeReserveMsat(max + 1_000), 69_651_000))
+        // Under the 10-sat reserve nothing is payable; just over it, a sat.
+        assertEquals(0L, PaymentRules.maxInvoiceMsat(10_000))
+        assertEquals(1_000L, PaymentRules.maxInvoiceMsat(11_000))
+        assertEquals(0L, PaymentRules.maxInvoiceMsat(0))
+        // The largest balance never wraps.
+        assertTrue(PaymentRules.maxInvoiceMsat(Long.MAX_VALUE) > 0)
+    }
+
+    @Test
     fun `confirmation is needed over the threshold unless confirmed for that amount`() {
         assertFalse(PaymentRules.needsConfirmation(100_000, null, 100_000))
         assertTrue(PaymentRules.needsConfirmation(100_001, null, 100_000))

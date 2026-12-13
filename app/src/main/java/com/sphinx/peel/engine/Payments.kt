@@ -52,6 +52,21 @@ object PaymentRules {
     /// Paying an invoice keeps back 1% for routing fees, at least 10 sats.
     fun feeReserveMsat(amountMsat: Long): Long = maxOf(amountMsat / 100, 10_000L)
 
+    /// The largest invoice `spendableMsat` pays with its fee reserve beside
+    /// it, in whole sats (an invoice is made for whole sats): the "up to"
+    /// Send shows before someone makes an invoice elsewhere, such as at an
+    /// exchange. 0 when it pays none (PeelCore's `maxInvoiceMsat`).
+    fun maxInvoiceMsat(spendableMsat: Long): Long {
+        var low = 0L
+        var high = maxOf(spendableMsat, 0L)
+        while (low < high) {
+            val gap = high - low
+            val mid = low + gap / 2 + gap % 2
+            if (fits(mid, feeReserveMsat(mid), spendableMsat)) low = mid else high = mid - 1
+        }
+        return low / 1000 * 1000
+    }
+
     /// Whether `amountMsat` must be confirmed first: over the threshold
     /// (0 asks for everything) and not confirmed for exactly this amount.
     fun needsConfirmation(amountMsat: Long, confirmedMsat: Long?, thresholdMsat: Long): Boolean =

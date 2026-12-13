@@ -112,4 +112,6 @@
     <string name="pay_problem_already_paid">此账单已经支付过了。</string>
     <string name="pay_problem_balance_unknown">暂时无法获取你的余额。</string>
     <string name="pay_problem_insufficient_balance">这超出了你的余额（需预留路由手续费）。</string>
+    <string name="pay_up_to">最多 %1$s</string>
+    <string name="pay_can_pay_up_to">你最多可以支付 %1$s。</string>
 </resources>
