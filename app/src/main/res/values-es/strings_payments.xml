@@ -112,4 +112,6 @@
     <string name="pay_problem_already_paid">Esta factura ya se ha pagado.</string>
     <string name="pay_problem_balance_unknown">Tu saldo aún no se conoce.</string>
     <string name="pay_problem_insufficient_balance">Supera tu saldo (con margen para las comisiones de envío).</string>
+    <string name="pay_up_to">Hasta %1$s</string>
+    <string name="pay_can_pay_up_to">Puedes pagar hasta %1$s.</string>
 </resources>

@@ -112,4 +112,6 @@
     <string name="pay_problem_already_paid">Diese Rechnung wurde bereits bezahlt.</string>
     <string name="pay_problem_balance_unknown">Dein Guthaben ist noch nicht bekannt.</string>
     <string name="pay_problem_insufficient_balance">Das übersteigt dein Guthaben (inkl. Spielraum für Routing-Gebühren).</string>
+    <string name="pay_up_to">Bis zu %1$s</string>
+    <string name="pay_can_pay_up_to">Du kannst bis zu %1$s zahlen.</string>
 </resources>

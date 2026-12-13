@@ -197,10 +197,14 @@ fun SendScreen(engine: Engine, storage: Storage, prefill: String = "", onBack: (
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
             minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth(),
         )
+        val spendable = remember { storage.spendableMsat() }
         when (input) {
             is PaymentInput.Unsupported -> Text(stringResource(R.string.pay_unsupported, input.kind), color = Theme.colors.attention, style = MaterialTheme.typography.bodySmall)
             PaymentInput.Unknown -> Text(stringResource(R.string.pay_not_invoice), color = Theme.colors.destructive, style = MaterialTheme.typography.bodySmall)
-            else -> {}
+            // How big an invoice to make, before making one elsewhere.
+            else -> spendable?.let {
+                Text(stringResource(R.string.pay_up_to, Sats.format(PaymentRules.maxInvoiceMsat(it))), color = Theme.colors.secondaryText, style = MaterialTheme.typography.bodySmall)
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 8.dp)) {
             OutlinedButton(onClick = { clipboard.getText()?.text?.let { text = it.trim() } }) { Text(stringResource(R.string.pay_paste)) }
@@ -294,7 +298,12 @@ private fun PayInvoiceForm(engine: Engine, storage: Storage, bolt11: String, cle
                 Text(stringResource(R.string.pay_paying_pending), color = Theme.colors.secondaryText)
             blocker != null -> {
                 Text(stringResource(blocker!!.stringRes()), color = Theme.colors.attention)
-                if (blocker == InvoiceProblem.INSUFFICIENT_BALANCE) TextButton(onClick = onReceive) { Text(stringResource(R.string.pay_receive_sats), color = Theme.colors.accent) }
+                if (blocker == InvoiceProblem.INSUFFICIENT_BALANCE) {
+                    storage.spendableMsat()?.let {
+                        Text(stringResource(R.string.pay_can_pay_up_to, Sats.format(PaymentRules.maxInvoiceMsat(it))), color = Theme.colors.secondaryText)
+                    }
+                    TextButton(onClick = onReceive) { Text(stringResource(R.string.pay_receive_sats), color = Theme.colors.accent) }
+                }
             }
             else -> {
                 if (rec?.status == InvoiceRecord.Status.FAILED) Text(stringResource(R.string.pay_last_try_failed, rec.error ?: stringResource(R.string.pay_failed_word)), color = Theme.colors.attention)
