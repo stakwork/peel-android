@@ -166,8 +166,8 @@ sections for code that isn't written yet.
     Return waiting for matches); the bar and the results sheet; the chat's 3-dots menu starts it. Not compiled or run when written.
   - `update/` — in-app updates (`docs/phases/53-in-app-updates.md`): pure `UpdateRelease.kt` (`ReleaseVersion` tag→code as release.yml, `ReleaseParser`,
     `UpdateFailure`, `ReleaseNotes`), `UpdateChecker.kt` (`UpdateChecker`, `UpdateSchedule` throttle/Later, `UpdateHttp`/`UpdateStore` seams), `ApkDownload.kt`
-    (`ApkDownloader`, `UpdateFiles`, `ArchiveCheck`), `UpdateController.kt` (state machine over `ApkInstaller`), `UpdateText.kt`; Android parts only in
-    `AndroidUpdate.kt` (OkHttp, prefs, PackageManager, FileProvider install intent, `Updates` singleton). UI: `ui/update/UpdateUi.kt` (`UpdateHost`, in
+    (`ApkDownloader`, `UpdateFiles`, `UpdateDownload` = APK + optional v4 `.idsig`, `ArchiveCheck`), `UpdateController.kt` (state machine over `ApkInstaller`), `UpdateText.kt`; Android parts only in
+    `AndroidUpdate.kt` (OkHttp, prefs, PackageManager, FileProvider install intent, or a PackageInstaller session with the `.idsig` for a system-app Peel + `InstallResultReceiver`, `Updates` singleton). UI: `ui/update/UpdateUi.kt` (`UpdateHost`, in
     `MainActivity`) and You › Check for updates. `BuildConfig.UPDATES_ENABLED` is true only for a release build with a supplied `VERSION_CODE`.
   - `engine/VoiceMode.kt` (`VoiceModePrefs` key `voiceMode`, with `onEnabledChanged` bridging it live into Compose across screens; `VoiceModeRoute`,
     `Linen.flecks`, `VoiceModeText`, `VoiceModeReply.latest`/`text` — the agent's replies since the person's own newest message, read fresh from

@@ -24,7 +24,7 @@ sealed class UpdateState {
     data class Available(val release: ReleaseInfo) : UpdateState()
     data class Downloading(val release: ReleaseInfo, val bytes: Long, val total: Long) : UpdateState()
     /// Downloaded and checked; the person must allow "install unknown apps" for Peel, then [UpdateController.resume] installs.
-    data class NeedsPermission(val release: ReleaseInfo, val file: File) : UpdateState()
+    data class NeedsPermission(val release: ReleaseInfo, val download: UpdateDownload) : UpdateState()
     /// The system installer was started; Android replaces the app if the person confirms.
     data class Installing(val release: ReleaseInfo) : UpdateState()
     /// [fromUpdate]: failed while downloading/installing (a dialog says so); false for a tapped check (the You row says so).
@@ -38,8 +38,9 @@ interface ApkInstaller {
     fun openPermissionSettings()
     fun installedFacts(): PackageFacts?
     fun archiveFacts(file: File): PackageFacts?
-    /// Starts the system installer; false if it could not be started (no installer activity, a security refusal).
-    fun install(file: File): Boolean
+    /// Starts the system installer for the APK, with its v4 signature when there is one; false if it could not be started
+    /// (no installer activity, a security refusal).
+    fun install(download: UpdateDownload): Boolean
 }
 
 /// Process-wide owner of the check/download/install flow, so a download survives the screen that started it.
@@ -63,6 +64,9 @@ class UpdateController(
     val prompt: StateFlow<Boolean> = _prompt.asStateFlow()
 
     private var job: Job? = null
+
+    /// The release last handed to the installer, so a late failure from it is shown for that release alone.
+    private var installing: ReleaseInfo? = null
 
     init { if (enabled) runCatching { UpdateFiles.clean(dir, installedCode) } }
 
@@ -138,10 +142,11 @@ class UpdateController(
             when (outcome) {
                 is ApkDownloader.Outcome.Failed -> fail(outcome.failure)
                 is ApkDownloader.Outcome.Done -> {
+                    val download = outcome.download
                     val installed = installer.installedFacts()
                     val bad = if (installed == null) UpdateFailure.UnreadableApk
-                    else ArchiveCheck.verdict(installed, installer.archiveFacts(outcome.file))
-                    if (bad != null) { outcome.file.delete(); fail(bad) } else proceed(release, outcome.file)
+                    else ArchiveCheck.verdict(installed, installer.archiveFacts(download.apk))
+                    if (bad != null) { download.delete(); fail(bad) } else proceed(release, download)
                 }
             }
         }
@@ -153,7 +158,7 @@ class UpdateController(
     /// The person came back (from the unknown-sources screen or the installer): continue, or offer again.
     fun resume() {
         when (val s = _state.value) {
-            is UpdateState.NeedsPermission -> if (installer.canInstall()) proceed(s.release, s.file)
+            is UpdateState.NeedsPermission -> if (installer.canInstall()) proceed(s.release, s.download)
             // Back from the system installer with Peel still running: it was declined or failed, so offer the update again.
             is UpdateState.Installing -> _state.value = UpdateState.Available(s.release)
             else -> Unit
@@ -163,18 +168,38 @@ class UpdateController(
     /// The person gave up at the permission step: the file goes, the offer stays.
     fun abandonPermission() {
         val s = _state.value as? UpdateState.NeedsPermission ?: return
-        s.file.delete()
+        s.download.delete()
         _state.value = UpdateState.Available(s.release)
+    }
+
+    /// The installer refused the update after it was handed over (its result arrives on its own, after the person
+    /// confirmed). Shown only for the release being installed; a person who declined is offered it again by [resume].
+    fun installFailed(detail: String?) {
+        val release = installing ?: return
+        val s = _state.value
+        if ((s is UpdateState.Installing && s.release == release) || (s is UpdateState.Available && s.release == release)) {
+            fail(UpdateFailure.InstallFailed(detail))
+        }
     }
 
     fun openPermissionSettings() { installer.openPermissionSettings() }
 
-    private fun proceed(release: ReleaseInfo, file: File) {
-        if (!installer.canInstall()) { _state.value = UpdateState.NeedsPermission(release, file); return }
-        if (installer.install(file)) {
-            _state.value = UpdateState.Installing(release)
-            Diagnostics.note(DiagnosticEvent.ErrorKind.other, "update: installer started ${release.version.name}")
-        } else { file.delete(); fail(UpdateFailure.InstallBlocked) }
+    private fun proceed(release: ReleaseInfo, download: UpdateDownload) {
+        if (!installer.canInstall()) { _state.value = UpdateState.NeedsPermission(release, download); return }
+        installing = release
+        job = scope.launch {
+            // Off the main thread: an install session copies the whole APK.
+            val started = try {
+                withContext(io) { installer.install(download) }
+            } catch (e: CancellationException) {
+                download.delete(); _state.value = UpdateState.Available(release); throw e
+            } catch (_: Exception) { false }
+            if (started) {
+                _state.value = UpdateState.Installing(release)
+                val signed = if (download.signature != null) " with v4 signature" else ""
+                Diagnostics.note(DiagnosticEvent.ErrorKind.other, "update: installer started ${release.version.name}$signed")
+            } else { download.delete(); fail(UpdateFailure.InstallBlocked) }
+        }
     }
 
     private fun fail(failure: UpdateFailure) {

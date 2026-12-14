@@ -66,6 +66,10 @@ android {
                 storePassword = releaseKeystorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
+                // Also write the APK's v4 signature, <apk>.idsig, beside it (v1/v2/v3 and the APK itself are unchanged):
+                // the in-app updater installs it with the APK so Android sets up fs-verity, which GrapheneOS requires of
+                // an update to a system app (Peel preinstalled on Stadeum OS). release.yml uploads it next to the APK.
+                enableV4Signing = true
             }
         }
     }

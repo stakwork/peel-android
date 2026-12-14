@@ -21,16 +21,20 @@ class UpdateControllerTest {
     private class Store(override var lastCheckMillis: Long = 0, override var dismissedCode: Int = 0) : UpdateStore
     private class Installer(var allowed: Boolean, var archive: PackageFacts? = PackageFacts("p", 118, setOf("k")), var starts: Boolean = true) : ApkInstaller {
         var started = 0
+        var last: UpdateDownload? = null
         override fun canInstall() = allowed
         override fun openPermissionSettings() {}
         override fun installedFacts() = PackageFacts("p", 117, setOf("k"))
         override fun archiveFacts(file: File) = archive
-        override fun install(file: File): Boolean { started++; return starts }
+        override fun install(download: UpdateDownload): Boolean { started++; last = download; return starts }
     }
 
     private val body = """{"tag_name":"v0.1.18","assets":[{"name":"peel-0.1.18.apk","browser_download_url":"https://x/y.apk","size":4}]}"""
 
-    private fun controller(installer: Installer, store: Store = Store(), enabled: Boolean = true): UpdateController {
+    private val signedBody = """{"tag_name":"v0.1.18","assets":[{"name":"peel-0.1.18.apk","browser_download_url":"https://x/y.apk","size":4},""" +
+        """{"name":"peel-0.1.18.apk.idsig","browser_download_url":"https://x/y.apk.idsig","size":4}]}"""
+
+    private fun controller(installer: Installer, store: Store = Store(), enabled: Boolean = true, body: String = this.body): UpdateController {
         val checker = UpdateChecker({ _, _ -> HttpReply(200, emptyMap(), body) }, store, 117, "0.1.17", clock = { 1L shl 40 })
         val fetch = ApkFetch { object : ApkStream {
             override val length = 4L
@@ -108,5 +112,40 @@ class UpdateControllerTest {
         assertTrue(c.state.value is UpdateState.Idle)
         c.checkNow()
         assertEquals(UpdateFailure.Disabled, (c.state.value as UpdateState.Failed).failure)
+    }
+
+    @Test fun aReleaseWithoutASignatureInstallsTheApkAlone() {
+        val installer = Installer(allowed = true)
+        val c = controller(installer)
+        c.checkNow(); c.update()
+        assertEquals("peel-0.1.18.apk", installer.last!!.apk.name)
+        assertNull(installer.last!!.signature)
+    }
+
+    @Test fun aSignedReleaseHandsTheApkAndItsSignatureToTheInstaller() {
+        val installer = Installer(allowed = true)
+        val c = controller(installer, body = signedBody)
+        c.checkNow(); c.update()
+        assertTrue(c.state.value is UpdateState.Installing)
+        assertEquals("peel-0.1.18.apk", installer.last!!.apk.name)
+        assertEquals("peel-0.1.18.apk.idsig", installer.last!!.signature!!.name)
+    }
+
+    @Test fun abandoningPermissionRemovesTheSignatureToo() {
+        val c = controller(Installer(allowed = false), body = signedBody)
+        c.checkNow(); c.update()
+        assertEquals(2, files())
+        c.abandonPermission()
+        assertEquals(0, files())
+    }
+
+    @Test fun anInstallerRefusalAfterHandOverIsShown() {
+        val c = controller(Installer(allowed = true), body = signedBody)
+        c.installFailed("too early") // nothing handed over yet: ignored
+        c.checkNow()
+        assertTrue(c.state.value is UpdateState.Available)
+        c.update()
+        c.installFailed("fs-verity not set up")
+        assertEquals(UpdateFailure.InstallFailed("fs-verity not set up"), (c.state.value as UpdateState.Failed).failure)
     }
 }

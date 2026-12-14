@@ -20,6 +20,18 @@ People sideloaded `peel-<version>.apk` from GitHub Releases by hand on every rel
 - **Before installing**: `getPackageArchiveInfo` (`GET_SIGNING_CERTIFICATES` on 28+, `GET_SIGNATURES` below) — same package, same signing-cert SHA-256 set, higher versionCode, else the file is deleted with a message.
 - **Install**: `Intent.ACTION_VIEW` with the FileProvider URI. Chosen over `PackageInstaller` sessions because the system confirmation screen is needed anyway, there is no receiver/status plumbing to keep alive across the app being replaced, and a session adds nothing for a single file. If `canRequestPackageInstalls()` is false the person is sent to `ACTION_MANAGE_UNKNOWN_APP_SOURCES` for Peel and the install continues on return; if they return still refused, the offer stays with a retry. `ActivityNotFoundException` is a message, not a crash.
 
+- **v4 signature, for Peel preinstalled as a system app** (Stadeum OS): GrapheneOS accepts an update to a system app only if the
+  installed APK gets fs-verity, which Android sets up only when the APK's v4 signature (`<apk>.idsig`) is in the install session
+  with it (`PackageVerityExt`, "fs-verity not set up for system package update"; checked at install and every boot). `release.yml`
+  uploads `peel-X.Y.Z.apk.idsig` (Gradle's `enableV4Signing`); `ReleaseParser.pickSignature` reads it, `ApkDownloader` fetches it
+  beside the APK (`UpdateDownload`), and `AndroidApkInstaller` installs both in one `PackageInstaller` session, the signature under
+  the APK's name + `.idsig`, as GrapheneOS's App Store does. The result comes to `InstallResultReceiver` (confirmation screen; a
+  refusal becomes `UpdateFailure.InstallFailed`). Only when Peel is a system app (`FLAG_SYSTEM`) and the release has a signature:
+  otherwise the `ACTION_VIEW` hand-off above, unchanged, so a user-installed Peel and older releases update as before.
+  Limits: a GitHub APK installed by hand (tapping it) still fails on Stadeum OS ("App not installed"): only the updater passes the
+  signature. "Uninstall updates" returns to the OS-bundled build, so data must survive a downgrade: `Storage.Helper` has no
+  `onDowngrade` (SQLiteOpenHelper then throws), and `secret.<a>.v1` → `.v2` is one-way.
+
 - **Test override**: `-Ppeel.update.force=true` enables the launch check in a debug build (UI testing; it cannot install over a release build, and says so), `-Ppeel.update.repo=owner/name` (`BuildConfig.UPDATE_REPO`) follows another repo.
 
 ## Not ported / limits
@@ -31,3 +43,4 @@ People sideloaded `peel-<version>.apk` from GitHub Releases by hand on every rel
 ## Journal
 
 - 2026-11-20 Built the above; `testDebugUnitTest`, `lintDebug`, `assembleDebug` green.
+- 2026-12-14 v4 signature: release.yml publishes `peel-X.Y.Z.apk.idsig`; the updater installs APK + `.idsig` in one session when Peel is a system app. JVM-tested; not run on a device.

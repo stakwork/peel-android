@@ -1,6 +1,6 @@
 # Releasing Peel
 
-Publishing a GitHub release triggers `.github/workflows/release.yml`, which builds a signed APK and attaches `peel-<version>.apk` to that release.
+Publishing a GitHub release triggers `.github/workflows/release.yml`, which builds a signed APK and attaches `peel-<version>.apk` to that release, with its APK Signature Scheme v4 file `peel-<version>.apk.idsig` beside it.
 
 ## One-time setup
 
@@ -34,7 +34,7 @@ Add these under **Settings > Secrets and variables > Actions**:
 
 1. Tag format must be `vMAJOR.MINOR.PATCH` (e.g. `v1.2.3`). Minor and patch must be <= 99.
 2. `versionName` = `MAJOR.MINOR.PATCH`; `versionCode` = `major*10000 + minor*100 + patch` (v1.2.3 -> 10203).
-3. Create and **publish** a GitHub release for the tag. The workflow builds from that tag and uploads `peel-<version>.apk` to the release.
+3. Create and **publish** a GitHub release for the tag. The workflow builds from that tag and uploads `peel-<version>.apk.idsig`, then `peel-<version>.apk`, to the release.
 
 The release APK is arm64-v8a only (debug builds keep x86_64 for emulators). CI verifies the prebuilt `libsphinxrs.so` checksums (`bash scripts/verify-sphinxrs-checksums.sh`); provenance is recorded in `sphinxrs/SPHINXRS_PROVENANCE.md`.
 
@@ -49,4 +49,5 @@ Peel updates itself from GitHub Releases (`docs/phases/53-in-app-updates.md`); t
 - The app asks `GET /repos/stakwork/peel-android/releases/latest` and offers a release whose tag code (`major*10000 + minor*100 + patch`) is above its own `versionCode` **and** that has the asset `peel-<version>.apk`. The workflow uploads that asset a few minutes after the release is published; until then the app quietly offers nothing.
 - An update installs over the old app only if it is signed with the **same key**. Every release must be signed from the same `ANDROID_KEYSTORE_*` secrets; a release signed with another key is refused by the app (and by Android) and strands everyone on the old version.
 - Only builds made by this workflow check for updates (`BuildConfig.UPDATES_ENABLED`: release build with `-PVERSION_CODE`). The first release that contains this feature must still be installed by hand; local, debug and `.dev` builds can't update in place.
-- Don't delete or rename the APK asset of the latest release, and don't mark a release as pre-release if people should get it (`/latest` skips drafts and pre-releases).
+- The `.idsig` is written by Gradle's release signing config (`enableV4Signing`), from the final APK in the same packaging step; the workflow checks it with `apksigner verify`. The in-app updater installs it with the APK so Android sets up fs-verity: GrapheneOS (Stadeum OS) refuses an update to a preinstalled system app without it. A release without one still updates a Peel installed as a normal app.
+- Don't delete or rename the APK asset (or its `.idsig`) of the latest release, and don't mark a release as pre-release if people should get it (`/latest` skips drafts and pre-releases).

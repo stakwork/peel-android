@@ -26,7 +26,8 @@ class ApkDownloadTest {
         val dir = File(tmp.root, "updates")
         val seen = mutableListOf<Pair<Long, Long>>()
         val out = ApkDownloader(fetch(ByteArray(200_000) { 1 })).download(release(200_000), dir, { b, t -> seen += b to t })
-        assertEquals(200_000L, (out as ApkDownloader.Outcome.Done).file.length())
+        assertEquals(200_000L, (out as ApkDownloader.Outcome.Done).download.apk.length())
+        assertNull(out.download.signature)
         assertEquals(listOf("peel-0.1.18.apk"), dir.list()!!.toList())
         assertEquals(200_000L to 200_000L, seen.last())
         assertEquals(0L to 200_000L, seen.first())
@@ -71,9 +72,30 @@ class ApkDownloadTest {
         assertEquals(listOf("peel-0.1.18.apk"), dir.list()!!.toList())
     }
 
+    private fun signed(size: Long, signatureSize: Long) = release(size).copy(signature = ReleaseAsset("peel-0.1.18.apk.idsig", "https://x/peel.apk.idsig", signatureSize))
+
+    @Test fun downloadsTheSignatureBesideTheApk() {
+        val dir = File(tmp.root, "updates")
+        val out = ApkDownloader(fetch(ByteArray(3))).download(signed(3, 3), dir) as ApkDownloader.Outcome.Done
+        assertEquals(File(dir, "peel-0.1.18.apk"), out.download.apk)
+        assertEquals(File(dir, "peel-0.1.18.apk.idsig"), out.download.signature)
+        assertEquals(setOf("peel-0.1.18.apk", "peel-0.1.18.apk.idsig"), dir.list()!!.toSet())
+    }
+
+    @Test fun aBrokenSignatureLeavesNothing() {
+        val dir = tmp.newFolder("u")
+        assertEquals(ApkDownloader.Outcome.Failed(UpdateFailure.SizeMismatch), ApkDownloader(fetch(ByteArray(3))).download(signed(3, 4), dir))
+        assertEquals(0, dir.list()!!.size)
+    }
+
+    @Test fun refusesASignatureOverPlainHttp() {
+        val r = release(1).copy(signature = ReleaseAsset("peel-0.1.18.apk.idsig", "http://x/s", 1))
+        assertEquals(ApkDownloader.Outcome.Failed(UpdateFailure.Insecure), ApkDownloader(fetch(ByteArray(1))).download(r, tmp.newFolder("u")))
+    }
+
     @Test fun staleRules() {
-        val names = listOf("peel-0.1.17.apk", "peel-0.1.18.apk", "peel-0.1.19.apk.part", "junk")
-        assertEquals(listOf("peel-0.1.17.apk", "peel-0.1.19.apk.part", "junk"), UpdateFiles.stale(names, 117))
+        val names = listOf("peel-0.1.17.apk", "peel-0.1.17.apk.idsig", "peel-0.1.18.apk", "peel-0.1.18.apk.idsig", "peel-0.1.19.apk.part", "junk")
+        assertEquals(listOf("peel-0.1.17.apk", "peel-0.1.17.apk.idsig", "peel-0.1.19.apk.part", "junk"), UpdateFiles.stale(names, 117))
         assertEquals(names, UpdateFiles.stale(names, 118))
     }
 
