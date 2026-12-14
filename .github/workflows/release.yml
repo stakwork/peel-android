@@ -123,11 +123,12 @@ jobs:
           cp "$apk" "peel-${VERSION_NAME}.apk"
           cp "$apk.idsig" "peel-${VERSION_NAME}.apk.idsig"
 
-      # apksigner verify reads <apk>.idsig beside the APK and checks it against the APK and its v2/v3 signer.
+      # apksigner verify checks a v4 signature only when it is given one (--v4-signature-file; a .idsig beside
+      # the APK is not picked up on its own), against the APK and its v2/v3 signer.
       - name: Verify APK signatures, v4 included
         run: |
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
-          out="$("$apksigner" verify --verbose "peel-${VERSION_NAME}.apk")"
+          out="$("$apksigner" verify --verbose --v4-signature-file "peel-${VERSION_NAME}.apk.idsig" "peel-${VERSION_NAME}.apk")"
           echo "$out"
           if ! grep -q "Verified using v4 scheme (APK Signature Scheme v4): true" <<< "$out"; then
             echo "::error::peel-${VERSION_NAME}.apk.idsig does not verify against the APK."
