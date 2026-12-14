@@ -24,13 +24,16 @@ data class ReleaseVersion(val major: Int, val minor: Int, val patch: Int) {
 
 data class ReleaseAsset(val name: String, val url: String, val size: Long)
 
-/// What the prompt needs from a GitHub release: the version, its notes, and the APK to fetch.
+/// What the prompt needs from a GitHub release: the version, its notes, the APK to fetch, and the APK's v4 signature
+/// (`<apk>.idsig`) when the release has one. The signature is what lets Android set up fs-verity for the installed APK,
+/// which GrapheneOS requires of an update to a system app; releases made before it was published have none.
 data class ReleaseInfo(
     val version: ReleaseVersion,
     val title: String,
     val notes: String,
     val pageUrl: String?,
     val apk: ReleaseAsset,
+    val signature: ReleaseAsset? = null,
 )
 
 /// Why a check or an update did not go through, each with the words shown to the person.
@@ -50,6 +53,8 @@ sealed class UpdateFailure(val message: String) {
     object UnreadableApk : UpdateFailure("The downloaded file isn't a valid Peel package.")
     data class Storage(val detail: String?) : UpdateFailure("Couldn't save the update on this device.")
     object InstallBlocked : UpdateFailure("Android didn't let Peel start the installer.")
+    /// The installer took the update and then refused it. [detail]: the installer's own words, for diagnostics.
+    data class InstallFailed(val detail: String?) : UpdateFailure("Android didn't install the update.")
 }
 
 /// Parses GitHub's `GET /repos/{owner}/{repo}/releases/latest`. Pure: takes the body, returns a release or why not.
@@ -63,10 +68,11 @@ object ReleaseParser {
         val json = try { JSONObject(body) } catch (_: Exception) { return Parsed.Failed(UpdateFailure.BadResponse) }
         val tag = json.optString("tag_name", "")
         val version = ReleaseVersion.parseTag(tag) ?: return Parsed.Failed(UpdateFailure.BadResponse)
-        val apk = pickApk(version, assetsOf(json.optJSONArray("assets"))) ?: return Parsed.Failed(UpdateFailure.NoAsset(tag))
+        val assets = assetsOf(json.optJSONArray("assets"))
+        val apk = pickApk(version, assets) ?: return Parsed.Failed(UpdateFailure.NoAsset(tag))
         val title = json.optString("name", "").ifBlank { tag }
         val page = json.optString("html_url", "").ifBlank { null }
-        return Parsed.Ok(ReleaseInfo(version, title, json.optString("body", ""), page, apk))
+        return Parsed.Ok(ReleaseInfo(version, title, json.optString("body", ""), page, apk, pickSignature(apk, assets)))
     }
 
     private fun assetsOf(array: JSONArray?): List<ReleaseAsset> {
@@ -82,6 +88,10 @@ object ReleaseParser {
     /// release.yml uploads exactly `peel-<version>.apk`; anything else is not ours to install.
     fun pickApk(version: ReleaseVersion, assets: List<ReleaseAsset>): ReleaseAsset? =
         assets.firstOrNull { it.name == "peel-${version.name}.apk" }
+
+    /// release.yml uploads the APK's v4 signature as `<apk name>.idsig`; none is fine (an older release).
+    fun pickSignature(apk: ReleaseAsset, assets: List<ReleaseAsset>): ReleaseAsset? =
+        assets.firstOrNull { it.name == UpdateFiles.signatureName(apk.name) }
 }
 
 /// "Release notes" as the dialog shows them: plain text, markdown left alone but trimmed and capped.

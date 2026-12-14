@@ -113,13 +113,37 @@ jobs:
             echo "::error::Release APK is unsigned ($(basename "$apk")); signing was not applied."
             exit 1
           fi
+          # Gradle's release signing config writes the APK's v4 signature beside it (enableV4Signing in
+          # app/build.gradle.kts). It is made from the final APK in the same packaging step, so it matches the
+          # APK byte for byte; renaming either file changes nothing in it.
+          if [ ! -f "$apk.idsig" ]; then
+            echo "::error::No v4 signature ($(basename "$apk").idsig) beside the release APK; is enableV4Signing set?"
+            exit 1
+          fi
           cp "$apk" "peel-${VERSION_NAME}.apk"
+          cp "$apk.idsig" "peel-${VERSION_NAME}.apk.idsig"
 
-      - name: Upload APK to release
+      # apksigner verify reads <apk>.idsig beside the APK and checks it against the APK and its v2/v3 signer.
+      - name: Verify APK signatures, v4 included
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          out="$("$apksigner" verify --verbose "peel-${VERSION_NAME}.apk")"
+          echo "$out"
+          if ! grep -q "Verified using v4 scheme (APK Signature Scheme v4): true" <<< "$out"; then
+            echo "::error::peel-${VERSION_NAME}.apk.idsig does not verify against the APK."
+            exit 1
+          fi
+
+      # The .idsig lets the in-app updater install Peel over the copy preinstalled on Stadeum OS (GrapheneOS
+      # requires fs-verity for a system app's update). Uploaded before the APK: the updater only offers a
+      # release once its APK is listed, so a release it offers already lists its signature.
+      - name: Upload APK and v4 signature to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" "peel-${VERSION_NAME}.apk" --clobber --repo ${{ github.repository }}
+        run: |
+          gh release upload "$TAG" "peel-${VERSION_NAME}.apk.idsig" --clobber --repo ${{ github.repository }}
+          gh release upload "$TAG" "peel-${VERSION_NAME}.apk" --clobber --repo ${{ github.repository }}
 
       - name: Cleanup keystore
         if: always()

@@ -132,7 +132,7 @@ private enum class YouRoute { WORDS, CHANGE_PIN, DIAGNOSTICS, CONNECTED_APPS, SI
 /// words are checked, then the sections Security (the words, Change PIN, Ask for the PIN,
 /// Biometric unlock), Agent (Peel, Voice), Stadeum servers, Apps (Connected apps, Site
 /// location), Payments (Boost amount, Confirm payments), Media (Auto download media, Compress
-/// large videos), Help (Diagnostics, Check for updates, Server), a Debug card and "Forget this
+/// large videos), Peel Updates (Check for updates), Help (Diagnostics, Server), a Debug card and "Forget this
 /// account" in its own card. The words, Change PIN, Diagnostics, Connected apps and Site location
 /// open their own full screens (round back button, big title); Ask for the PIN, Boost amount and
 /// Confirm payments are dialogs, since each is one choice from a short list rather than its own flow.
@@ -563,12 +563,16 @@ private fun YouMain(
             Spacer(Modifier.height(24.dp))
         }
 
+        item { SectionHeader(stringResource(R.string.misc_you_updates)) }
+        item {
+            Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) { UpdateRow() }
+            Spacer(Modifier.height(24.dp))
+        }
+
         item { SectionHeader(stringResource(R.string.misc_you_help)) }
         item {
             Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) {
                 AccountRow(label = stringResource(R.string.misc_you_diagnostics), onClick = onOpenDiagnostics, chevron = true)
-                AccountDivider()
-                UpdateRow()
                 AccountDivider()
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
@@ -861,16 +865,20 @@ private fun SectionHeader(title: String) {
     )
 }
 
-/// "Check for updates" (docs/phases/53-in-app-updates.md): the installed version, then the result of a tap. The update prompt
-/// itself is `UpdateHost`'s; an available version opens it again from here.
+/// Peel Updates › "Check for updates" (docs/phases/53-in-app-updates.md): the installed version, then where a tap got to. A tap
+/// checks now and, for a newer release, downloads and installs it on the automatic update's path (`checkAndUpdate`); its
+/// progress and the unknown-sources step are `UpdateHost`'s dialogs, as for the prompt's Update.
 @Composable
 private fun UpdateRow() {
     val controller = com.sphinx.peel.update.Updates.get(androidx.compose.ui.platform.LocalContext.current)
     val state by controller.state.collectAsState()
     AccountRow(
-        label = "Check for updates",
+        label = stringResource(R.string.misc_you_check_updates),
         value = com.sphinx.peel.update.UpdateText.rowValue(state, com.sphinx.peel.BuildConfig.VERSION_NAME),
-        onClick = { if (state is com.sphinx.peel.update.UpdateState.Available) controller.showPrompt() else controller.checkNow() },
+        onClick = {
+            if (state is com.sphinx.peel.update.UpdateState.NeedsPermission) controller.openPermissionSettings()
+            else controller.checkAndUpdate()
+        },
     )
     com.sphinx.peel.update.UpdateText.rowDetail(state)?.let {
         Text(it, style = MaterialTheme.typography.labelSmall, color = Theme.colors.secondaryText,

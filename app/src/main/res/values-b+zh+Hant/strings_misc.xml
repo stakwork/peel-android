@@ -224,6 +224,8 @@
     <string name="misc_you_payments">付款</string>
     <string name="misc_you_media">媒體</string>
     <string name="misc_you_help">說明</string>
+    <string name="misc_you_updates">Peel 更新</string>
+    <string name="misc_you_check_updates">檢查更新</string>
     <string name="misc_you_pin_opt_every_time">每次開啟 Peel 時</string>
     <string name="misc_you_pin_1h">1 小時後</string>
     <string name="misc_you_pin_4h">4 小時後</string>

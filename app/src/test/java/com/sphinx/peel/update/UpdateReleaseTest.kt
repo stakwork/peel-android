@@ -40,6 +40,14 @@ class UpdateReleaseTest {
         assertEquals("https://github.com/dl/peel-0.1.18.apk", ok.release.apk.url)
     }
 
+    @Test fun picksTheApksSignatureWhenListed() {
+        val signed = ReleaseParser.parse(release(assets = asset("peel-0.1.18.apk") + "," + asset("peel-0.1.18.apk.idsig", 7))) as ReleaseParser.Parsed.Ok
+        assertEquals("peel-0.1.18.apk.idsig", signed.release.signature!!.name)
+        assertEquals(7L, signed.release.signature!!.size)
+        assertNull((ReleaseParser.parse(release(assets = asset("peel-0.1.18.apk"))) as ReleaseParser.Parsed.Ok).release.signature)
+        assertNull((ReleaseParser.parse(release(assets = asset("peel-0.1.18.apk") + "," + asset("other.apk.idsig"))) as ReleaseParser.Parsed.Ok).release.signature)
+    }
+
     @Test fun onlyTheNamedApk() {
         val both = ReleaseParser.parse(release(assets = asset("other.apk") + "," + asset("peel-0.1.18.apk"))) as ReleaseParser.Parsed.Ok
         assertEquals("peel-0.1.18.apk", both.release.apk.name)

@@ -17,9 +17,9 @@ object UpdateText {
     fun rowValue(state: UpdateState, installedName: String): String = when (state) {
         UpdateState.Idle -> "Version $installedName"
         UpdateState.Checking -> "Checking…"
-        is UpdateState.UpToDate -> "You're on the latest version"
+        is UpdateState.UpToDate -> "Up to date (version ${state.installedName})"
         is UpdateState.Available -> "Version ${state.release.version.name} available"
-        is UpdateState.Downloading -> "Downloading…"
+        is UpdateState.Downloading -> fraction(state.bytes, state.total)?.let { "Downloading… ${(it * 100).toInt()}%" } ?: "Downloading…"
         is UpdateState.NeedsPermission -> "Needs permission"
         is UpdateState.Installing -> "Installing…"
         is UpdateState.Failed -> "Version $installedName"

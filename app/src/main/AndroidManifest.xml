@@ -137,6 +137,12 @@
             android:stopWithTask="false"
             android:foregroundServiceType="microphone|camera" />
 
+        <!-- Self-update's install session result (update/AndroidUpdate.kt, InstallResultReceiver): only the system's
+             PackageInstaller sends it, through Peel's own PendingIntent. -->
+        <receiver
+            android:name=".update.InstallResultReceiver"
+            android:exported="false" />
+
         <!-- Hands a downloaded attachment to whatever app the person
              picks to open it with (video/audio/PDF/file — an image
              shows inline instead), as a content:// URI rather than a
