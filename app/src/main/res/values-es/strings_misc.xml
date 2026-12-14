@@ -222,6 +222,8 @@
     <string name="misc_you_payments">Pagos</string>
     <string name="misc_you_media">Multimedia</string>
     <string name="misc_you_help">Ayuda</string>
+    <string name="misc_you_updates">Actualizaciones de Peel</string>
+    <string name="misc_you_check_updates">Buscar actualizaciones</string>
     <string name="misc_you_compress_videos">Comprimir vídeos grandes</string>
     <string name="misc_you_compress_videos_note">Comprime automáticamente los vídeos de más de 100 MB antes de subirlos.</string>
     <string name="misc_you_pin_opt_every_time">Cada vez que se abre Peel</string>

@@ -224,6 +224,8 @@
     <string name="misc_you_payments">Zahlungen</string>
     <string name="misc_you_media">Medien</string>
     <string name="misc_you_help">Hilfe</string>
+    <string name="misc_you_updates">Peel-Updates</string>
+    <string name="misc_you_check_updates">Nach Updates suchen</string>
     <string name="misc_you_pin_opt_every_time">Jedes Mal, wenn Peel geöffnet wird</string>
     <string name="misc_you_pin_1h">Nach 1 Stunde</string>
     <string name="misc_you_pin_4h">Nach 4 Stunden</string>

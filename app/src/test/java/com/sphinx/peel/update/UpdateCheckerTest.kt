@@ -87,6 +87,16 @@ class UpdateCheckerTest {
         assertTrue(checker(Store()).check(true) is CheckResult.UpToDate)
     }
 
+    @Test fun rowValueSaysWhereACheckGot() {
+        val release = ReleaseInfo(ReleaseVersion(0, 1, 18), "t", "n", null, ReleaseAsset("peel-0.1.18.apk", "https://x", 200))
+        assertEquals("Version 0.1.17", UpdateText.rowValue(UpdateState.Idle, "0.1.17"))
+        assertEquals("Checking…", UpdateText.rowValue(UpdateState.Checking, "0.1.17"))
+        assertEquals("Up to date (version 0.1.17)", UpdateText.rowValue(UpdateState.UpToDate("0.1.17"), "0.1.17"))
+        assertEquals("Version 0.1.18 available", UpdateText.rowValue(UpdateState.Available(release), "0.1.17"))
+        assertEquals("Downloading… 25%", UpdateText.rowValue(UpdateState.Downloading(release, 50, 200), "0.1.17"))
+        assertEquals("Downloading…", UpdateText.rowValue(UpdateState.Downloading(release, 50, -1), "0.1.17"))
+    }
+
     @Test fun rowDetailSaysWhenToRetry() {
         val s = UpdateState.Failed(UpdateFailure.RateLimited(now + 1000))
         assertTrue(UpdateText.rowDetail(s) { now }!!.contains("Try again after"))

@@ -73,13 +73,14 @@ class UpdateController(
     /// The check on launch: silent unless there is something to offer, and never on a build that can't update.
     fun checkOnLaunch() { if (enabled) check(manual = false) }
 
-    /// The You row's tap.
-    fun checkNow() {
+    /// You › Peel Updates: a check that ignores the throttle and "Later", then, for a newer release, the same download and
+    /// install as the prompt's Update (signature included), with no prompt in between. A release already found installs now.
+    fun checkAndUpdate() {
         if (!enabled) { _state.value = UpdateState.Failed(UpdateFailure.Disabled); return }
-        check(manual = true)
+        if (_state.value is UpdateState.Available) update() else check(manual = true, install = true)
     }
 
-    private fun check(manual: Boolean) {
+    private fun check(manual: Boolean, install: Boolean = false) {
         if (busy()) return
         job = scope.launch {
             if (manual) _state.value = UpdateState.Checking
@@ -93,7 +94,7 @@ class UpdateController(
                 is CheckResult.UpToDate -> if (manual) _state.value = UpdateState.UpToDate(result.installedName)
                 is CheckResult.Available -> {
                     _state.value = UpdateState.Available(result.release)
-                    _prompt.value = true
+                    if (install) update() else _prompt.value = true
                     Diagnostics.note(DiagnosticEvent.ErrorKind.other, "update: available ${result.release.version.name}")
                 }
                 is CheckResult.Failed -> {
@@ -104,9 +105,6 @@ class UpdateController(
             }
         }
     }
-
-    /// The row in You: show the dialog again for a known release.
-    fun showPrompt() { if (_state.value is UpdateState.Available) _prompt.value = true }
 
     /// "Later".
     fun later() {
