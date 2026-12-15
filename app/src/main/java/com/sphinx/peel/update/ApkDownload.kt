@@ -25,13 +25,21 @@ object UpdateFiles {
 
     fun apkName(version: ReleaseVersion) = "peel-${version.name}.apk"
 
+    /// The asset name on GitHub and the entry name in a PackageInstaller session (`<apk>.idsig`).
     fun signatureName(apkName: String) = apkName + SIGNATURE
+
+    /// The file name on disk in `cacheDir/updates/` (`peel-X.Y.Z.idsig`, not `<apk>.idsig`): Android's
+    /// `getPackageArchiveInfo` (`ApkSignatureSchemeV4Verifier.extractSignature`) probes `<apkPath>.idsig` on disk and
+    /// fails with `SecurityException("The APK does not have fs-verity")` when a sibling `.apk.idsig` exists next to an
+    /// un-installed APK. Keeping a different local name avoids that while `installSession` still writes the session
+    /// entry under [signatureName].
+    fun localSignatureName(version: ReleaseVersion) = "peel-${version.name}$SIGNATURE"
 
     /// Names to delete at launch: every partial file, and any APK (or its signature) not newer than the installed build
     /// (installed, or never will be). Only we write here, so an unknown name is ours to delete too.
     fun stale(names: List<String>, installedCode: Int): List<String> = names.filter { name ->
         if (name.endsWith(PART)) return@filter true
-        val v = Regex("""^peel-(.+)\.apk(\.idsig)?$""").matchEntire(name)?.groupValues?.get(1)?.let { ReleaseVersion.parseTag("v$it") }
+        val v = Regex("""^peel-(.+)\.(apk|idsig)$""").matchEntire(name)?.groupValues?.get(1)?.let { ReleaseVersion.parseTag("v$it") }
         v == null || v.code <= installedCode
     }
 
@@ -48,7 +56,7 @@ data class UpdateDownload(val apk: File, val signature: File? = null) {
     fun delete() { apk.delete(); signature?.delete() }
 }
 
-/// Fetches an APK into `<dir>/peel-X.Y.Z.apk`, and its signature into `<dir>/peel-X.Y.Z.apk.idsig` when the release
+/// Fetches an APK into `<dir>/peel-X.Y.Z.apk`, and its signature into `<dir>/peel-X.Y.Z.idsig` when the release
 /// lists one, each through a `.part` file, so a half-finished download never has an installable name. Whatever goes
 /// wrong (error, cancel, wrong size) leaves nothing behind.
 class ApkDownloader(private val fetch: ApkFetch) {
@@ -71,7 +79,7 @@ class ApkDownloader(private val fetch: ApkFetch) {
         val apk = File(dir, UpdateFiles.apkName(release.version))
         fetchTo(release.apk, apk, onProgress, checkCancelled)?.let { return Outcome.Failed(it) }
         val signature = release.signature?.let { asset ->
-            val target = File(dir, UpdateFiles.signatureName(apk.name))
+            val target = File(dir, UpdateFiles.localSignatureName(release.version))
             val failure = try { fetchTo(asset, target, { _, _ -> }, checkCancelled) } catch (e: CancellationException) { apk.delete(); throw e }
             if (failure != null) { apk.delete(); return Outcome.Failed(failure) }
             target
