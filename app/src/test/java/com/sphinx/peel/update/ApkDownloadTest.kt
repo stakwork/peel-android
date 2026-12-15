@@ -74,12 +74,13 @@ class ApkDownloadTest {
 
     private fun signed(size: Long, signatureSize: Long) = release(size).copy(signature = ReleaseAsset("peel-0.1.18.apk.idsig", "https://x/peel.apk.idsig", signatureSize))
 
-    @Test fun downloadsTheSignatureBesideTheApk() {
+    @Test fun downloadsTheSignatureWithoutTheSiblingApkIdsigPath() {
         val dir = File(tmp.root, "updates")
         val out = ApkDownloader(fetch(ByteArray(3))).download(signed(3, 3), dir) as ApkDownloader.Outcome.Done
         assertEquals(File(dir, "peel-0.1.18.apk"), out.download.apk)
-        assertEquals(File(dir, "peel-0.1.18.apk.idsig"), out.download.signature)
-        assertEquals(setOf("peel-0.1.18.apk", "peel-0.1.18.apk.idsig"), dir.list()!!.toSet())
+        assertEquals(File(dir, "peel-0.1.18.idsig"), out.download.signature)
+        assertFalse(File(out.download.apk.path + ".idsig").exists())
+        assertEquals(setOf("peel-0.1.18.apk", "peel-0.1.18.idsig"), dir.list()!!.toSet())
     }
 
     @Test fun aBrokenSignatureLeavesNothing() {
@@ -94,8 +95,8 @@ class ApkDownloadTest {
     }
 
     @Test fun staleRules() {
-        val names = listOf("peel-0.1.17.apk", "peel-0.1.17.apk.idsig", "peel-0.1.18.apk", "peel-0.1.18.apk.idsig", "peel-0.1.19.apk.part", "junk")
-        assertEquals(listOf("peel-0.1.17.apk", "peel-0.1.17.apk.idsig", "peel-0.1.19.apk.part", "junk"), UpdateFiles.stale(names, 117))
+        val names = listOf("peel-0.1.17.apk", "peel-0.1.17.idsig", "peel-0.1.18.apk", "peel-0.1.18.idsig", "peel-0.1.18.apk.idsig", "peel-0.1.19.apk.part", "junk")
+        assertEquals(listOf("peel-0.1.17.apk", "peel-0.1.17.idsig", "peel-0.1.18.apk.idsig", "peel-0.1.19.apk.part", "junk"), UpdateFiles.stale(names, 117))
         assertEquals(names, UpdateFiles.stale(names, 118))
     }
 

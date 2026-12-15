@@ -128,7 +128,7 @@ class UpdateControllerTest {
         c.checkAndUpdate()
         assertTrue(c.state.value is UpdateState.Installing)
         assertEquals("peel-0.1.18.apk", installer.last!!.apk.name)
-        assertEquals("peel-0.1.18.apk.idsig", installer.last!!.signature!!.name)
+        assertEquals("peel-0.1.18.idsig", installer.last!!.signature!!.name)
     }
 
     @Test fun abandoningPermissionRemovesTheSignatureToo() {

@@ -43,5 +43,6 @@ People sideloaded `peel-<version>.apk` from GitHub Releases by hand on every rel
 ## Journal
 
 - 2026-11-20 Built the above; `testDebugUnitTest`, `lintDebug`, `assembleDebug` green.
+- 2026-12-15 Save the downloaded v4 signature as `peel-X.Y.Z.idsig` instead of `peel-X.Y.Z.apk.idsig`: `getPackageArchiveInfo` probes `<apk>.idsig` on disk and rejects an un-installed APK without fs-verity (`ApkSignatureSchemeV4Verifier.extractSignature`), returning null (`UnreadableApk`). `installSession` still writes the session entry as `<apk>.idsig`.
 - 2026-12-14 You › Peel Updates: Check for updates checks and installs in one tap (`checkAndUpdate`, replacing `checkNow`/`showPrompt`).
 - 2026-12-14 v4 signature: release.yml publishes `peel-X.Y.Z.apk.idsig`; the updater installs APK + `.idsig` in one session when Peel is a system app. JVM-tested; not run on a device.
