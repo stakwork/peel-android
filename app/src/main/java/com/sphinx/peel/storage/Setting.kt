@@ -155,4 +155,32 @@ enum class Setting(val key: String) {
     /// Unset until chosen here or taken from another device; the layout's own `combinedView` stands until then.
     CHATS_RECENT_VIEW("chatsRecentView"),
     CHATS_RECENT_VIEW_UPDATED_AT("chatsRecentViewUpdatedAt"),
+
+    /// Last applied event sequence number from Peel Home's `/signal/events` relay.
+    SIGNAL_CURSOR("signalCursor"),
+
+    /// Linked Signal phone number / account identifier (for display in Settings › Signal).
+    SIGNAL_LINKED_ACCOUNT("signalLinkedAccount"),
+
+    /// Linked Signal ACI UUID (for matching our own reactions/sender).
+    SIGNAL_LINKED_ACI("signalLinkedAci"),
+
+    /// Unlink tombstones for `peel.signal_links` sync: JSON object `{unifiedId: updatedAtMs}`
+    /// so an unmerge on one device propagates to Mac, iPhone, and Android without reviving an older link.
+    SIGNAL_LINK_TOMBSTONES("signalLinkTombstones"),
+
+    /// Unlink tombstones for generalized `peel.contact_links` sync: JSON object `{unifiedId: updatedAtMs}`.
+    CONTACT_LINK_TOMBSTONES("contactLinkTombstones"),
+
+    /// Last applied event sequence number from Peel Home's `/nostr/events` relay.
+    NOSTR_CURSOR("nostrCursor"),
+
+    /// Connected Nostr hex pubkey (64-char lowercase hex).
+    NOSTR_PUBKEY("nostrPubkey"),
+
+    /// Connected Nostr Bech32 `npub` (for display in Connections › Nostr).
+    NOSTR_NPUB("nostrNpub"),
+
+    /// Connected Nostr auth mode ("local" or "nip46").
+    NOSTR_MODE("nostrMode"),
 }
