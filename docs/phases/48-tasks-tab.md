@@ -6,6 +6,14 @@
 > and the kept-alive page are gone; a Tasks link (a worker's invite after signup) opens the page itself over the tabs like any public page.
 > Chats no longer has an Apps route; its Apps row only folds the pinned apps. What follows is the history of the Tasks tab.
 >
+> **Apps stay loaded across section switches (2026-12-16).** Apps opened inside Apps (linked box apps and opened public apps)
+> are kept alive in `KeptAppPages` (`engine/KeptApps.kt` + `ui/dashboard/KeptPage.kt`, up to 3 LRU, matching Peel Mac/iOS's
+> `KeepAlive(limit: 3)`). Leaving an app via ← (or covering it with a chat notification, call, or another tab) keeps its
+> `OrgPageScreen` composed and unplaced (`KeptPage(shown = false)`, WebView paused, Back off) instead of destroying its WebView,
+> so switching to Chats and coming back to Apps restores the app right where it was without reloading. Unlinking a box, unlisting
+> an app, removing/disconnecting a public app, load failures, lock/relock, or Voice Mode evict cleanly. Tested in `KeptAppsTest`
+> and `KeptPageUiTest`; not built or run locally (covered by GitHub Actions `PR Checks`).
+>
 > **An app opens inside Apps (2026-11-23).** A tester tapped "Done" at the top of Tasks expecting to finish the task: it closed the
 > page with the photo unsent. Now every public page (a worker's Tasks from its row, an invite or a link) and an org page opened from
 > its Apps row show inside the Apps tab (`MainTabs` `appsPage`, `PublicPageRouter.orgInApps`; iOS `AppsRoute`), with the bottom bar
