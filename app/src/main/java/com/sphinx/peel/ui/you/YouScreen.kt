@@ -124,7 +124,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class YouRoute { WORDS, CHANGE_PIN, DIAGNOSTICS, CONNECTED_APPS, SITE_LOCATION }
+private enum class YouRoute { WORDS, CHANGE_PIN, DIAGNOSTICS, CONNECTED_APPS, SITE_LOCATION, SIGNAL }
 
 /// "You" (docs/design/iphone.md, screen 6; iOS `YouTab`): a centred "You" title, then you in one
 /// card (photo, whose tap offers add/change/remove; name, whose tap edits it; balance; the
@@ -150,6 +150,7 @@ fun YouScreen(engine: Engine, storage: Storage, secretStore: SecretStore, onForg
         YouRoute.DIAGNOSTICS -> com.sphinx.peel.ui.diagnostics.DiagnosticsScreen(onBack = { route = null })
         YouRoute.CONNECTED_APPS -> ConnectedAppsScreen(storage, onBack = { route = null })
         YouRoute.SITE_LOCATION -> SiteLocationScreen(storage, onBack = { route = null })
+        YouRoute.SIGNAL -> SignalSettingsScreen(storage, onBack = { route = null })
         null -> YouMain(
             engine, storage, secretStore, onForgotten,
             checkedNote = justChecked, onCheckedNoteGone = { justChecked = false },
@@ -158,6 +159,7 @@ fun YouScreen(engine: Engine, storage: Storage, secretStore: SecretStore, onForg
             onOpenDiagnostics = { route = YouRoute.DIAGNOSTICS },
             onOpenConnectedApps = { route = YouRoute.CONNECTED_APPS },
             onOpenSiteLocation = { route = YouRoute.SITE_LOCATION },
+            onOpenSignal = { route = YouRoute.SIGNAL },
         )
     }
 }
@@ -257,6 +259,7 @@ private fun YouMain(
     onOpenDiagnostics: () -> Unit,
     onOpenConnectedApps: () -> Unit,
     onOpenSiteLocation: () -> Unit,
+    onOpenSignal: () -> Unit,
 ) {
     val connection by engine.connectionState.collectAsState()
     val scope = rememberCoroutineScope()
@@ -486,6 +489,21 @@ private fun YouMain(
         }
 
         item { BoxesSection(Boxes.model) }
+        item { SectionHeader("Connections") }
+        item {
+            val linkedSignalAccount = remember(storage.value(Setting.SIGNAL_LINKED_ACCOUNT)) {
+                storage.value(Setting.SIGNAL_LINKED_ACCOUNT)?.takeIf { it.isNotBlank() }
+            }
+            Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) {
+                AccountRow(
+                    label = "Signal",
+                    value = linkedSignalAccount ?: "Not linked",
+                    onClick = onOpenSignal,
+                    chevron = true,
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+        }
         item { SectionHeader(stringResource(R.string.misc_you_apps)) }
         item {
             Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) {
