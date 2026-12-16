@@ -13,7 +13,8 @@ import org.robolectric.RobolectricTestRunner
 
 /// A box's Jamie's proposal post read and its card's rules (docs/phases/61-box-proposal-cards.md; iOS `ProposalTests`): the post's
 /// `box`, `conversation` and stubs; a forged or unlinked box; strut's record (`approver`, `by.conversation`); the conversation check;
-/// the decider by actor; an admin-only card; outcomes never moving a card back. Robolectric for `org.json`.
+/// the decider by actor; an admin-only card, and `viewer.admin` letting its decider accept it; outcomes never moving a card back.
+/// Robolectric for `org.json`.
 @RunWith(RobolectricTestRunner::class)
 class ProposalTest {
     private val address = "https://strut.peel.stakwork.ai"
@@ -27,9 +28,9 @@ class ProposalTest {
         put("proposals", JSONArray(entries))
     }
 
-    /// strut's record of `p_3f9a`, as `GET /proposals/:id` answers it.
+    /// strut's record of `p_3f9a`, as `GET /proposals/:id` answers it, with [viewer] as given (none: a strut from before strut#1362).
     private fun record(
-        actor: String = "ada-3f9a", conv: String = conversation, status: String = "pending", approver: String? = null,
+        actor: String = "ada-3f9a", conv: String = conversation, status: String = "pending", approver: String? = null, viewer: Any? = null,
     ): ProposalRecord = ProposalRecord.strut(
         JSONObject().put("id", "p_3f9a").put("step", "app/grant").put("title", "Let Board read your calendar").put("status", status)
             .put("by", JSONObject().put("workflow", "jamie").put("runId", "r_1").put("actor", actor).put("conversation", conv))
@@ -37,8 +38,12 @@ class ProposalTest {
                 .put("fields", JSONArray().put(JSONObject().put("label", "App").put("value", "board"))
                     .put(JSONObject().put("label", "Scope").put("value", "calendar:read").put("danger", true)))
                 .put("actions", JSONObject().put("accept", "Grant").put("reject", "Don't grant")).put("full", true))
-            .apply { approver?.let { put("approver", it) } },
+            .apply { approver?.let { put("approver", it) } }
+            .apply { viewer?.let { put("viewer", it) } },
     )!!
+
+    /// strut's `viewer` saying [admin].
+    private fun viewer(admin: Any?) = JSONObject().put("admin", admin)
 
     private fun kept(record: ProposalRecord? = null, conv: String? = conversation): KeptProposal {
         val post = BoxProposalPost.of(strut())!!
@@ -147,6 +152,21 @@ class ProposalTest {
         assertNull(ProposalRecord.strut("not json"))
     }
 
+    @Test fun `viewer's admin is read as a JSON true alone, and kept`() {
+        val admin = record(approver = "admin", viewer = viewer(true))
+        assertTrue(admin.viewerAdmin)
+        assertEquals(true, admin.toJson().getJSONObject("viewer").get("admin"))
+        assertEquals(admin, ProposalRecord.kept(admin.toJson().toString()))
+        // None (a strut from before), false, and anything but a JSON true is no admin's; nor is a `viewer` that is no object.
+        assertFalse(record().viewerAdmin)
+        for (said in listOf(false, "true", 1, JSONObject.NULL)) assertFalse("$said", record(viewer = viewer(said)).viewerAdmin)
+        assertFalse(record(viewer = true).viewerAdmin)
+        assertFalse(record().toJson().has("viewer"))
+        // A post's entry never says it.
+        val entries = """[{"id":"p_1","step":"app/grant","title":"Grant","status":"pending","url":"/proposals/p_1","viewer":{"admin":true}}]"""
+        assertFalse(BoxProposalPost.of(strut(entries))!!.proposed.single().viewerAdmin)
+    }
+
     @Test fun `a record with no card is drawn from its input, A to Z`() {
         val old = ProposalRecord.strut("""{"id":"p_1","step":"package/install","title":"Install","status":"pending","input":{"version":"2","name":"left-pad","opts":{"dev":true}}}""")!!
         val card = old.shownCard
@@ -194,12 +214,30 @@ class ProposalTest {
     }
 
     @Test fun `an admin-only proposal offers Reject alone, with the line`() {
-        val view = ProposalCardView.of(kept(record(approver = "admin")), listOf(link))
-        assertFalse(view.canAccept)
-        assertTrue(view.canReject)
-        assertEquals("Only an admin of peel can accept this.", view.note)
+        // A strut from before, and one that says the token is a member's.
+        for (said in listOf(null, viewer(false))) {
+            val view = ProposalCardView.of(kept(record(approver = "admin", viewer = said)), listOf(link))
+            assertFalse(view.canAccept)
+            assertTrue(view.canReject)
+            assertEquals("Only an admin of peel can accept this.", view.note)
+        }
         // Someone else's admin-only card says nothing of it.
         assertNull(ProposalCardView.of(kept(record(actor = "grace-7c1e", approver = "admin")), listOf(link)).note)
+    }
+
+    @Test fun `an admin-only proposal is its decider's to accept once the box said the token is an admin's`() {
+        val view = ProposalCardView.of(kept(record(approver = "admin", viewer = viewer(true))), listOf(link))
+        assertEquals(ProposalCardView.State.WAITING, view.state)
+        assertTrue(view.canAccept && view.canReject)
+        assertNull(view.note)
+        // A decision's line still shows over it.
+        assertEquals("peel refused: no", ProposalCardView.of(kept(record(approver = "admin", viewer = viewer(true))), listOf(link), note = "peel refused: no").note)
+        // Still only its decider's: someone else's admin-only card offers nothing.
+        val theirs = ProposalCardView.of(kept(record(actor = "grace-7c1e", approver = "admin", viewer = viewer(true))), listOf(link))
+        assertEquals(ProposalCardView.State.PENDING, theirs.state)
+        assertFalse(theirs.canAccept || theirs.canReject)
+        // A card anyone accepts is the same either way.
+        assertTrue(ProposalCardView.of(kept(record(viewer = viewer(true))), listOf(link)).canAccept)
     }
 
     @Test fun `while deciding the card says which way, and how it ended after`() {

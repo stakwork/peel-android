@@ -17,8 +17,8 @@ import org.robolectric.RobolectricTestRunner
 
 /// A box's proposal cards in a tribe ([BoxProposals]; docs/phases/61-box-proposal-cards.md, iOS `ProposalWatchTests` for a box): the
 /// card filled and decided as the member on a stand-in box ([ProposalStrut]), a 401 renewed once, nothing sent to an address not
-/// linked, the conversation check, the decider by actor, an admin-only card, the decision's answers in words, and the outcome post
-/// ending it. Robolectric for `org.json`.
+/// linked, the conversation check, the decider by actor, an admin-only card (accepted by a token on an admin's link, the box's word
+/// held for all its cards), the decision's answers in words, and the outcome post ending it. Robolectric for `org.json`.
 @RunWith(RobolectricTestRunner::class)
 class BoxProposalsTest {
     private val box = BoxFixture.box("https://strut.peel.stakwork.ai")
@@ -219,15 +219,87 @@ class BoxProposalsTest {
         assertTrue(strut.seen.none { it.startsWith("POST") })
     }
 
-    @Test fun `an admin-only proposal is rejected but never accepted from here`() {
-        val strut = ProposalStrut(box, approver = "admin")
-        val s = setup(strut)
+    @Test fun `an admin-only proposal is rejected but never accepted from here by a member's token`() {
+        // A strut from before (no `viewer`), and one that says the token is a member's.
+        for (said in listOf(null, false)) {
+            val strut = ProposalStrut(box, approver = "admin").apply { admin = said }
+            val s = setup(strut)
+            s.proposals.noticed(listOf(post()))
+            assertEquals("Only an admin of peel can accept this.", s.card().note)
+            assertFalse(s.card().canAccept)
+            runBlocking { s.proposals.decideNow(key, accept = true) }
+            assertTrue(strut.seen.none { it.startsWith("POST") })
+            runBlocking { s.proposals.decideNow(key, accept = false) }
+            assertEquals(ProposalCardView.State.REJECTED, s.card().state)
+        }
+    }
+
+    @Test fun `a token on an admin's link accepts an admin-only card, and a restart draws its Accept`() {
+        val store = MemoryProposalStore()
+        val strut = ProposalStrut(box, approver = "admin").apply { admin = true }
+        val s = setup(strut, store = store)
         s.proposals.noticed(listOf(post()))
-        assertEquals("Only an admin of peel can accept this.", s.card().note)
+        val card = s.card()
+        assertEquals(ProposalCardView.State.WAITING, card.state)
+        assertTrue(card.canAccept && card.canReject)
+        assertNull(card.note)
+        assertTrue(store.kept.getValue(key).record.viewerAdmin)
+
+        // Kept as the box said it: a restart draws the Accept with nothing read.
+        val again = setup(ProposalStrut(box), store = store)
+        assertTrue(again.card().canAccept)
+        assertTrue(again.strut.calls.isEmpty())
+
+        // A 409 that leaves it open says nothing of the reader: the Accept stays.
+        strut.decideAnswer = 409 to JSONObject().put("error", "waiting on p_0 first")
+            .put("proposal", ProposalStrut.record(box, conversation, "pending", approver = "admin")).toString()
         runBlocking { s.proposals.decideNow(key, accept = true) }
-        assertTrue(strut.seen.none { it.startsWith("POST") })
-        runBlocking { s.proposals.decideNow(key, accept = false) }
-        assertEquals(ProposalCardView.State.REJECTED, s.card().state)
+        assertEquals("waiting on p_0 first", s.proposals.notes[key])
+        assertTrue(s.card().canAccept)
+
+        strut.decideAnswer = null
+        runBlocking { s.proposals.decideNow(key, accept = true) }
+        assertEquals("POST /proposals/p_3f9a/decide ${box.token}", strut.seen.last())
+        assertEquals("accept", JSONObject(strut.calls.last().json!!).getString("action"))
+        assertEquals(ProposalCardView.State.APPLIED, s.card().state)
+    }
+
+    @Test fun `the box's word is the link's - one card's read says it for every card, a refused accept takes it back from all`() {
+        // Another of the box's cards, read before, when the token was a member's.
+        val store = MemoryProposalStore()
+        val earlier = ProposalRecord.strut(ProposalStrut.record(box, conversation, "pending", approver = "admin").put("id", "p_0b1c"))!!
+        val other = KeptProposal("box:${box.url}", earlier, 500, post = TribePost(tribe, "post-0", "jamie", "mention-0"), conversation = conversation)
+        store.keepProposal(other)
+        val strut = ProposalStrut(box, approver = "admin").apply { admin = true }
+        val s = setup(strut, store = store)
+        fun otherCard() = s.proposals.view(s.proposals.kept.getValue(other.key))
+        assertFalse(otherCard().canAccept)
+
+        s.proposals.noticed(listOf(post()))
+        assertTrue(s.card().canAccept)
+        assertTrue(otherCard().canAccept)
+        assertNull(otherCard().note)
+        assertTrue(store.kept.getValue(other.key).record.viewerAdmin)
+
+        // Linked again as a member's: the next accept is refused as an admin's, and no card of the box offers Accept.
+        strut.admin = false
+        runBlocking { s.proposals.decideNow(key, accept = true) }
+        assertEquals(ProposalCardView.State.WAITING, s.card().state)
+        assertEquals("Only an admin of peel can accept this.", s.card().note)
+        assertFalse(s.card().canAccept)
+        assertTrue(s.card().canReject)
+        assertFalse(otherCard().canAccept)
+        assertEquals("Only an admin of peel can accept this.", otherCard().note)
+        assertFalse(store.kept.getValue(key).record.viewerAdmin)
+        assertFalse(store.kept.getValue(other.key).record.viewerAdmin)
+
+        // A refusal that is not an admin's leaves the box's word alone.
+        val t = setup(ProposalStrut(box, approver = "admin").apply { admin = true })
+        t.proposals.noticed(listOf(post()))
+        t.strut.decideAnswer = 403 to """{"error":"not yours"}"""
+        runBlocking { t.proposals.decideNow(key, accept = true) }
+        assertEquals("You can't decide this one here.", t.card().note)
+        assertTrue(t.card().canAccept)
     }
 
     @Test fun `each refusal is said in the plans words`() {
@@ -332,8 +404,8 @@ class MemoryProposalStore : ProposalStore {
 }
 
 /// A stand-in box's strut for proposal `p_3f9a` (specs/API.md §12): `GET /proposals/:id` and `POST /proposals/:id/decide` with the
-/// person token, which only [actor]'s token decides and only an admin accepts with [approver] "admin"; a renewal's challenge and
-/// token; every call recorded.
+/// person token, which only [actor]'s token decides and only an admin accepts with [approver] "admin" (the token on an admin's link,
+/// [admin]); a renewal's challenge and token; every call recorded.
 class ProposalStrut(
     private val box: BoxLink,
     /// The token the box takes now; another is a 401.
@@ -345,6 +417,9 @@ class ProposalStrut(
     private val renews: Boolean = true,
 ) {
     var status = "pending"
+    /// Whether the token is on a link made as an admin's (strut#1362): a read answers `viewer: { admin }`, and an admin's accept of
+    /// an admin-only card goes through. Null: a strut from before, which sends no `viewer` and takes no person token as an admin's.
+    var admin: Boolean? = null
     /// `GET /proposals/:id`'s status, when not 200.
     var readStatus = 200
     /// `POST …/decide`'s answer, when set; else strut's own.
@@ -375,13 +450,13 @@ class ProposalStrut(
             bearer != token -> BoxResponse(401, """{"error":"unauthorized"}""")
             path == "/proposals/p_3f9a" && method == "GET" ->
                 if (readStatus != 200) BoxResponse(readStatus, """{"error":"no"}""")
-                else BoxResponse(200, record(box, conversation, status, actor, approver).toString())
+                else BoxResponse(200, record(box, conversation, status, actor, approver).apply { admin?.let { put("viewer", JSONObject().put("admin", it)) } }.toString())
             path == "/proposals/p_3f9a/decide" && method == "POST" -> {
                 decideAnswer?.let { (code, body) -> return@FakeBox BoxResponse(code, body) }
                 val accept = JSONObject(json!!).getString("action") == "accept"
                 when {
                     box.actor != actor -> BoxResponse(403, """{"error":"not yours"}""")
-                    accept && approver == "admin" -> BoxResponse(403, """{"error":"admin_required: an admin accepts this"}""")
+                    accept && approver == "admin" && admin != true -> BoxResponse(403, """{"error":"admin_required: an admin accepts this"}""")
                     status != "pending" -> BoxResponse(409, JSONObject().put("error", "already decided").put("proposal", record(box, conversation, status, actor, approver)).toString())
                     else -> {
                         status = if (accept) "applied" else "rejected"

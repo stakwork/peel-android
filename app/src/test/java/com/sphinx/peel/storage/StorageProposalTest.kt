@@ -23,10 +23,11 @@ class StorageProposalTest {
         JSONObject().put("id", "p_1").put("step", "app/grant").put("title", "Grant").put("status", "pending").put("approver", "admin")
             .put("by", JSONObject().put("workflow", "jamie").put("runId", "r_1").put("actor", "ada-3f9a").put("conversation", "host/sphinx/abc"))
             .put("card", JSONObject().put("v", 1).put("title", "Grant Board your calendar").put("fields", org.json.JSONArray()).put("full", true))
-            .put("input", JSONObject().put("app", "board")),
+            .put("input", JSONObject().put("app", "board"))
+            .put("viewer", JSONObject().put("admin", true)),
     )!!
 
-    @Test fun `a kept proposal reads back as it was, its post, conversation and ending with it`() {
+    @Test fun `a kept proposal reads back as it was, its post, conversation, ending and the box's word on the reader with it`() {
         val storage = newStorage()
         assertTrue(storage.proposals().isEmpty())
         val kept = KeptProposal(
@@ -35,6 +36,7 @@ class StorageProposalTest {
         )
         storage.keepProposal(kept)
         assertEquals(listOf(kept), storage.proposals())
+        assertTrue(storage.proposals().single().record.viewerAdmin)
 
         // The same key again replaces it: decided and over.
         val decided = kept.takeRead(record.copy(status = ProposalRecord.Status.REJECTED, decision = ProposalRecord.Decision(false, "not now")))

@@ -133,12 +133,15 @@ data class ProposalCardView(
                 else -> State.PENDING
             }
             val waiting = state == State.WAITING
+            // A card only an admin accepts is this reader's to accept too when the box last said the token Peel holds there is on a
+            // link made as an admin's.
+            val accepts = !record.adminOnly || record.viewerAdmin
             val from = box?.let { "From ${it.shortName} · ${record.step}" }
                 ?: "${kept.box?.let { Seller.host(it) ?: it } ?: "This server"} isn't linked here"
-            val adminLine = box?.takeIf { waiting && record.adminOnly }?.let { ProposalWords.adminOnly(it.shortName) }
+            val adminLine = box?.takeIf { waiting && !accepts }?.let { ProposalWords.adminOnly(it.shortName) }
             return ProposalCardView(
                 kept, state, from, note ?: adminLine,
-                canAccept = waiting && !record.adminOnly, canReject = waiting,
+                canAccept = waiting && accepts, canReject = waiting,
             )
         }
     }
@@ -274,8 +277,9 @@ class BoxProposals(
     fun decide(key: ProposalKey, accept: Boolean): Job = scope.launch { decideNow(key, accept) }
 
     /// Decides the proposal on its box as the person, with their token ([BoxesModel.asMember]: a 401 renewed once), never by a reply:
-    /// only the reader whose link's actor is the record's `by.actor`, only while it waits, and an accept only where a person may give
-    /// one. strut is the gate; this is the courtesy. The answer moves the card or is said on it.
+    /// only the reader whose link's actor is the record's `by.actor`, only while it waits, and an accept of a card only an admin
+    /// accepts only where the box last said the token is an admin's. strut is the gate; this is the courtesy. The answer moves the
+    /// card or is said on it.
     suspend fun decideNow(key: ProposalKey, accept: Boolean) {
         val proposal = kept[key] ?: return
         val box = linkOf(proposal, boxes.links) ?: return
@@ -301,8 +305,10 @@ class BoxProposals(
     /// What a decision answered, kept or said.
     private fun took(key: ProposalKey, outcome: ProposalDecided, name: String) {
         val current = kept[key] ?: return
+        // A decision's answer says nothing of the reader (strut sends `viewer` on a read alone): the box's last word stands.
+        fun asSaid(record: ProposalRecord) = record.copy(viewerAdmin = current.record.viewerAdmin)
         when (outcome) {
-            is ProposalDecided.Decided -> take(current, outcome.record)
+            is ProposalDecided.Decided -> take(current, asSaid(outcome.record))
             is ProposalDecided.AlreadyDecided -> {
                 val record = outcome.record
                 if (record == null) {
@@ -310,11 +316,14 @@ class BoxProposals(
                 } else {
                     // Still open (it waits on another proposal first): strut's words say why.
                     if (record.isOpen) notes = notes + (key to outcome.words)
-                    take(current, record)
+                    take(current, asSaid(record))
                 }
             }
-            is ProposalDecided.NotYours ->
+            is ProposalDecided.NotYours -> {
+                // `admin_required:` answers an accept alone: the token is no admin's after all (the link made again as a member's).
+                if (outcome.adminOnly) boxSaid(current.source, admin = false)
                 notes = notes + (key to if (outcome.adminOnly) ProposalWords.adminOnly(name) else ProposalWords.NOT_YOURS)
+            }
             is ProposalDecided.Invalid -> notes = notes + (key to ProposalWords.refused(name, outcome.words))
             ProposalDecided.Gone -> {
                 notes = notes + (key to ProposalWords.gone(name))
@@ -360,6 +369,8 @@ class BoxProposals(
                     when (read) {
                         is ProposalRead.Record -> {
                             if (take(current, read.record)) unreadHere -= key else unreadHere += key
+                            // Said of the reader, so it holds even when the record is not the card.
+                            boxSaid(current.source, read.record.viewerAdmin)
                             return@launch
                         }
                         ProposalRead.Gone, ProposalRead.Forbidden -> {
@@ -377,6 +388,17 @@ class BoxProposals(
             } finally {
                 if (gen == generation) filling -= key
             }
+        }
+    }
+
+    /// The box at [source] said whether the token Peel holds there is on an admin's link ([ProposalRecord.viewerAdmin]): its last read
+    /// (`viewer.admin`, none for no), or an accept refused as an admin's (false). The word is the link's, not one proposal's, so every
+    /// card of the box read from it takes it, and a restart draws them as the box last said.
+    private fun boxSaid(source: String, admin: Boolean) {
+        for (proposal in kept.values) {
+            val record = proposal.record
+            if (proposal.source != source || !record.isStrutsRecord || record.viewerAdmin == admin) continue
+            keep(proposal.copy(record = record.copy(viewerAdmin = admin)))
         }
     }
 

@@ -28,7 +28,8 @@ import org.robolectric.RobolectricTestRunner
 
 /// A box's proposal card under Jamie's post (docs/phases/61-box-proposal-cards.md), drawn over a stand-in box: shut with the title,
 /// where it is from and "Waiting on you"; opened, strut's card with its own words on the buttons; Accept deciding on the box; Reject
-/// alone with the line for an admin-only one; "isn't linked here" and nothing to press for a reader not linked.
+/// alone with the line for an admin-only one, both buttons when the box said the token is an admin's, and Accept taken back when strut
+/// refuses it as an admin's; "isn't linked here" and nothing to press for a reader not linked.
 @RunWith(RobolectricTestRunner::class)
 class ProposalCardsUiTest {
     @get:Rule val rule = createComposeRule()
@@ -97,6 +98,32 @@ class ProposalCardsUiTest {
         rule.onNodeWithText("Grant Board your calendar").performClick()
         rule.onNodeWithText("Don't grant").assertExists()
         rule.onNodeWithText("Grant").assertDoesNotExist()
+    }
+
+    @Test fun `a token on an admin's link accepts an admin-only card`() {
+        val strut = ProposalStrut(box, approver = "admin").apply { admin = true }
+        show(proposals(strut))
+        rule.onNodeWithText("Only an admin of peel can accept this.").assertDoesNotExist()
+        rule.onNodeWithText("Waiting on you").assertExists()
+        rule.onNodeWithText("Grant Board your calendar").performClick()
+        rule.onNodeWithText("Don't grant").assertExists()
+        rule.onNodeWithText("Grant").performClick()
+        rule.waitForIdle()
+        assertTrue(strut.seen.last().startsWith("POST /proposals/p_3f9a/decide"))
+        rule.onNodeWithText("Applied").assertExists()
+    }
+
+    @Test fun `an accept refused as an admin's takes the Accept back and says why`() {
+        val strut = ProposalStrut(box, approver = "admin").apply { admin = true }
+        show(proposals(strut))
+        rule.onNodeWithText("Grant Board your calendar").performClick()
+        // Linked again as a member's meanwhile.
+        strut.admin = false
+        rule.onNodeWithText("Grant").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Only an admin of peel can accept this.").assertExists()
+        rule.onNodeWithText("Grant").assertDoesNotExist()
+        rule.onNodeWithText("Don't grant").assertExists()
     }
 
     @Test fun `someone else's card shows its badge and no buttons`() {
