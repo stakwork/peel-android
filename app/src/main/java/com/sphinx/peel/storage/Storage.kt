@@ -2463,7 +2463,10 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
 
         // `contact.pin`: the uuid of the message pinned at the top of a tribe (always null for direct contacts).
         private fun v23(db: SQLiteDatabase) {
-            db.execSQL("ALTER TABLE contact ADD COLUMN pin TEXT")
+            val hasPin = db.rawQuery("PRAGMA table_info(contact)", null).use { c ->
+                generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow("name")) else null }.any { it == "pin" }
+            }
+            if (!hasPin) db.execSQL("ALTER TABLE contact ADD COLUMN pin TEXT")
         }
 
         private fun v2(db: SQLiteDatabase) {
