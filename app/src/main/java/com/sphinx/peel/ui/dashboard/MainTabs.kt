@@ -75,6 +75,7 @@ import com.sphinx.peel.ui.threads.ThreadsScreen
 import com.sphinx.peel.ui.theme.Theme
 import com.sphinx.peel.ui.payments.PaymentsScreen
 import com.sphinx.peel.ui.you.YouScreen
+import kotlinx.coroutines.launch
 
 /// What a tapped notification asks `MainTabs` to open: a chat, or Payments.
 /// Read from the intent extras `push/Notifications.openIntent` sets. [you]: a
@@ -305,13 +306,22 @@ fun MainTabs(
     LaunchedEffect(boxes.links.map { it.url }) { talkOpener.boxesChanged(boxes::shows) }
     // The call screen gone: its sheet goes with it.
     LaunchedEffect(talk.home == null) { if (talk.home == null) talkOpener.close() }
-    // A `peel://open` link or tribe link opens inside Peel; any other link goes to the system browser.
+    // A `peel://open` link, a tribe link or a linked box's app link opens inside Peel; any other link goes to the system browser.
+    val linkScope = androidx.compose.runtime.rememberCoroutineScope()
     val linkOpener = remember(context, storage) {
         val handler = com.sphinx.peel.engine.AppLinkHandler(
             system = { com.sphinx.peel.ui.apps.openInBrowser(context, it) },
             tribe = { openTribe(it) },
             // As an external `peel://open` link: not invited, so the page asks for sign-in with Peel's sheet.
             publicApp = { text -> com.sphinx.peel.engine.PublicAppLink.parse(text)?.let { pages.open(it, ready = true); true } ?: false },
+            // A linked box's app (a tribe alert's "Chat with Jamie"): as the box's member, at the view the link names, over
+            // everything as an org page opened from a chat is (iOS `OrgPageSheet`). One that won't open says why in You.
+            boxApp = { text ->
+                boxes.appLink(text)?.let { (box, link) ->
+                    linkScope.launch { boxes.page(box, link)?.let { pages.openOrg(it) } }
+                    true
+                } ?: false
+            },
         )
         com.sphinx.peel.ui.apps.LinkOpener { handler.open(it) }
     }

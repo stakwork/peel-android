@@ -177,6 +177,35 @@ data class BoxLink(
     /// in the page's storage, never in an address. strut's UI lists the box's apps and opens them in place.
     val home: OrgPageRequest get() = OrgPageRequest(url = "$url/", token = token, peer = peer, workspace = host, title = host)
 
+    /// The app [other] names on this box's strut UI (`?app=<name>`, with `&input=`; iOS `BoxLink.appLink(from:)`), when it points
+    /// there: this box's origin, or its `strut.<host>` / bare `<host>` counterpart on the same scheme and port (a tribe alert's
+    /// `https://strut.peel.stadeum.ai/?app=…` for a box linked at `https://peel.stadeum.ai`). Null for any other host, path or query
+    /// (a run, a job, a file, another server's public app).
+    fun appLink(other: String): StrutAppLink? {
+        val folder = folder(other) ?: return null
+        return StrutAppLink.parse(other, folder, StrutAppLink.Source.Org)
+    }
+
+    /// The folder strut's UI is served from for [other]: this box's own ([home]'s) on its origin; `/` on the `strut.` host of a
+    /// box linked at its bare host (the strut UI's own address); this box's own on the bare host of one linked at `strut.`.
+    private fun folder(other: String): String? {
+        val home = home
+        val there = UrlParts.parse(other) ?: return null
+        val here = UrlParts.parse(home.url) ?: return null
+        if (UrlParts.origin(other) == UrlParts.origin(home.url)) return home.folder
+        val scheme = there.scheme.lowercase()
+        if (scheme != here.scheme.lowercase()) return null
+        fun port(p: UrlParts) = p.port?.takeUnless { (it == 443 && scheme == "https") || (it == 80 && scheme == "http") }
+        if (port(there) != port(here)) return null
+        val otherHost = there.host?.lowercase() ?: return null
+        val homeHost = here.host?.lowercase() ?: return null
+        return when {
+            otherHost == "strut.$homeHost" -> "/"
+            homeHost == "strut.$otherHost" -> home.folder
+            else -> null
+        }
+    }
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("url", url); put("actor", actor); name?.let { put("name", it) }; put("token", token)
         put("exp", exp.toString()); put("linkedAt", linkedAt.toString()); put("renewedAt", renewedAt.toString())
