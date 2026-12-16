@@ -172,7 +172,10 @@ object InviteLink {
     /// invite field.
     fun fromClipboard(text: String?): String? {
         val trimmed = text?.trim() ?: return null
-        if (trimmed.isEmpty() || trimmed.length > MAX_LENGTH || trimmed.any { it.isWhitespace() }) return null
+        if (trimmed.isEmpty() || trimmed.toByteArray(Charsets.UTF_8).size > MAX_BYTES) return null
+        // Not a link on its own: a shared invite message (InviteShare) carries one among its words.
+        if (trimmed.any { it.isWhitespace() }) return if (startsWithLink(trimmed)) null else find(trimmed)
+        if (trimmed.length > MAX_LENGTH) return null
         val link = when {
             trimmed.startsWith(SPHINX_PREFIX, ignoreCase = true) -> trimmed
             trimmed.startsWith("$PEEL_SCHEME://", ignoreCase = true) -> return fromPeelLink(trimmed)
@@ -182,11 +185,48 @@ object InviteLink {
     }
 
     /// Any form an invite arrives in, as its `peel://join?…` link, which the core reads: `peel://join?…` ([fromPeelLink]),
-    /// strut's join link ([fromJoinLink]) or a `sphinx.chat` link. Text that is none of them comes back trimmed, for the
-    /// caller's own checks to refuse. Every onboarding invite source (paste, scan, the field) and [parse] go through it.
+    /// strut's join link ([fromJoinLink]), a `sphinx.chat` link, or a shared message around one ([find]). Text that is none
+    /// of them comes back trimmed, for the caller's own checks to refuse. Every onboarding invite source (paste, scan, the
+    /// field) and [parse] go through it.
     fun normalized(text: String): String {
         val trimmed = text.trim()
         return fromClipboard(trimmed) ?: trimmed
+    }
+
+    /// Whether the text's first whitespace-separated word is itself an invite link (`peel://…`, `sphinx.chat://?…` or a join link). Text
+    /// that begins so is someone's mangled link, not a message about one (iOS's rule), so [fromClipboard] refuses it and
+    /// [parse] reads it as it always did, whole.
+    private fun startsWithLink(text: String): Boolean {
+        val first = text.trimStart().split(Regex("\\s+"), limit = 2)[0]
+        return first.startsWith(SPHINX_PREFIX, ignoreCase = true) || first.startsWith("$PEEL_SCHEME://", ignoreCase = true) ||
+            fromJoinLink(first) != null
+    }
+
+    /// The first invite in free text, as its `peel://join?…` link: the text is split on whitespace, each word stripped of
+    /// punctuation a message wraps a link in, and the first one [fromClipboard] accepts wins. Null when there is none.
+    fun find(text: String): String? {
+        if (text.toByteArray(Charsets.UTF_8).size > MAX_BYTES) return null
+        val edge = "<>()[]\"'`.,;:!?"
+        return text.split(Regex("\\s+")).asSequence()
+            .map { it.trim { c -> c in edge } }
+            .filter { it.isNotEmpty() && it.length <= MAX_LENGTH }
+            .mapNotNull { fromClipboard(it) }
+            .firstOrNull()
+    }
+
+    /// The strut join page the Stadeum "Invite worker" flow uses today (stakwork/strut `src/public-join.ts`); change it
+    /// here to move it. An https link is what a messenger makes tappable and what a phone can open before Peel is installed.
+    const val JOIN_HOST = "https://strut.stadeum.stakwork.ai"
+
+    /// The join link for an invite link of either form (`peel://join?…` or `sphinx.chat://?…`), as strut's `joinLink`
+    /// (`src/payments/invites.ts`) makes it: the invite after `#` so it never reaches a server. Null for anything that is not
+    /// an invite (no `action=i&`, no `d=`, a `#` or whitespace). No `a=` is added: an invite made in Peel opens no app.
+    fun joinLink(link: String, host: String = JOIN_HOST): String? {
+        val trimmed = link.trim()
+        val q = sections(trimmed) ?: trimmed
+        if (!q.startsWith("action=i&") || q.any { it == '#' || it.isWhitespace() }) return null
+        if (q.split('&').none { it.startsWith("d=") && it.length > 2 }) return null
+        return "${host.trimEnd('/')}/public/join#$q"
     }
 
     /// Strut's join page path (stakwork/strut `src/public-join.ts`): the invite rides after its `#`.
