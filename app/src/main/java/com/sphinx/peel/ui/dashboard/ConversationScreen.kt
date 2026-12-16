@@ -236,9 +236,13 @@ fun ConversationScreen(
     var newAfterCaptured by remember(chat) { mutableStateOf(false) }
     var newAfterIndex by remember(chat) { mutableStateOf<Long?>(null) }
 
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     suspend fun reload() {
         conversation = withContext(Dispatchers.Default) { storage.conversations().firstOrNull { it.chat == chat } }
         messages = withContext(Dispatchers.Default) { storage.messages(chat) }
+        // Debug builds only: a ~230K-character message at the end of the chat, in memory, to try the long-message preview and
+        // reader (`adb shell touch /sdcard/Android/data/com.sphinx.peel.dev/files/peel-debug-long-message`).
+        if (com.sphinx.peel.BuildConfig.DEBUG) com.sphinx.peel.ui.dashboard.DebugLongMessage.row(appContext, chat, messages.lastOrNull())?.let { messages = messages + it }
         if (!newAfterCaptured) {
             newAfterCaptured = true
             newAfterIndex = if ((conversation?.unread ?: 0L) > 0L) {
@@ -1554,7 +1558,11 @@ private fun MessageRowView(
     highlight: Float = 0f,
 ) {
     val (name, photoUrl, hueKey) = senderDisplay(row, myAlias, myPhotoUrl, isTribe)
-    val content = previewContent(row)
+    // Parsed once per body: a long message's JSON is hundreds of kilobytes.
+    val content = remember(row.body) { previewContent(row) }
+    // Too long to lay out in a list row (iOS `ChatRow.longPreview`): its bounded start, and the rest in the reader.
+    val longPreview = remember(content, row.deleted) { if (row.deleted) null else MessageMarkup.preview(content) }
+    var readerOpen by remember { mutableStateOf(false) }
     // A call message (type 32), or - the Mac app's own convention, no
     // `call::` wrapper there - plain text that is only a call link.
     // `content` is already `previewContent`'s own unwrapped "content"
@@ -1562,8 +1570,9 @@ private fun MessageRowView(
     val callLink = remember(content, row.type) {
         engine.callServer()?.let { CallLink.inMessage(content, isCallType = row.type == CALL_MESSAGE_TYPE, server = it) }
     }
-    val tribeCard = remember(content, callLink, row.deleted) {
-        if (callLink == null && !row.deleted) com.sphinx.peel.engine.TribeLinks.card(content) else null
+    // A long message gets no card: finding one reads every word; its links are all in the reader.
+    val tribeCard = remember(content, callLink, row.deleted, longPreview) {
+        if (callLink == null && !row.deleted && longPreview == null) com.sphinx.peel.engine.TribeLinks.card(content) else null
     }
     val shownContent = tribeCard?.text ?: content
     // The device's own 12/24-hour setting, not a hardcoded format -
@@ -1651,10 +1660,11 @@ private fun MessageRowView(
                     if (isAgent) emptySet() else com.sphinx.peel.engine.Mentions.ownAliases(myAlias)
                 }
                 com.sphinx.peel.ui.components.MessageText(
-                    shownContent,
+                    longPreview?.text ?: shownContent,
                     myAliases = mentionAliases,
                     modifier = Modifier.alpha(if (SendRetry.isSending(row, sendNow)) 0.6f else 1f),
                 )
+                if (longPreview != null) ShowMoreRow(longPreview) { readerOpen = true }
             }
             if (!row.deleted && tribeCard != null) {
                 com.sphinx.peel.ui.tribes.TribeLinkCard(
@@ -1697,8 +1707,12 @@ private fun MessageRowView(
         // deletable content) — PeelCore's own `MessageMenu`. Opens only
         // for a content row with a uuid at all (the `combinedClickable`
         // above), so nothing here needs to re-check that.
-        val linkToCopy = callLink?.url ?: MessageMarkup.firstLink(content)
+        if (readerOpen) MessageReaderDialog(sender = name, time = time, text = content) { readerOpen = false }
+        val linkToCopy = remember(content, callLink) { callLink?.url ?: MessageMarkup.firstLink(content) }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            if (longPreview != null) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.conv_show_full_message)) }, onClick = { menuOpen = false; readerOpen = true })
+            }
             DropdownMenuItem(text = { Text(stringResource(R.string.conv_reply)) }, onClick = { menuOpen = false; onReply() })
             if (onBoost != null) {
                 // Just "Boost", not "Boost N sats" — the user's own

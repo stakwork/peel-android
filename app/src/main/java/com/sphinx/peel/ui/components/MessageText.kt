@@ -60,7 +60,9 @@ fun MessageText(
     color: Color = Theme.colors.text,
     maxLines: Int = Int.MAX_VALUE,
 ) {
-    val blocks = remember(text) { MessageMarkup.blocks(text) }
+    // Never a whole long message (iOS `ChatRow.longPreview`): lists that draw message text (Mentions, Threads) get its bounded
+    // start; the chat row draws the same with "Show more", and the reader draws it in pieces.
+    val blocks = remember(text) { MessageMarkup.blocks(MessageMarkup.preview(text)?.text ?: text) }
     val palette = Theme.colors
     val context = LocalContext.current
     // The app's one link handler (a tribe or `peel://open` link opens in Peel), else the system's.
