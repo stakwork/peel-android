@@ -112,4 +112,14 @@
     <string name="conv_tribe_open">Open</string>
     <string name="conv_tribe_join">Join</string>
     <string name="conv_tribe_try_again">Try again</string>
+    <string name="conv_show_more">Show more</string>
+    <string name="conv_show_full_message">Show full message</string>
+    <plurals name="conv_more_lines">
+        <item quantity="one">%d more line</item>
+        <item quantity="other">%d more lines</item>
+    </plurals>
+    <plurals name="conv_more_characters">
+        <item quantity="one">%d more character</item>
+        <item quantity="other">%d more characters</item>
+    </plurals>
 </resources>

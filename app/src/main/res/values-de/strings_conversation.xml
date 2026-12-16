@@ -112,4 +112,14 @@
         <item quantity="one">%1$s sats aus %2$d Boost</item>
         <item quantity="other">%1$s sats aus %2$d Boosts</item>
     </plurals>
+    <string name="conv_show_more">Mehr anzeigen</string>
+    <string name="conv_show_full_message">Ganze Nachricht anzeigen</string>
+    <plurals name="conv_more_lines">
+        <item quantity="one">%d weitere Zeile</item>
+        <item quantity="other">%d weitere Zeilen</item>
+    </plurals>
+    <plurals name="conv_more_characters">
+        <item quantity="one">%d weiteres Zeichen</item>
+        <item quantity="other">%d weitere Zeichen</item>
+    </plurals>
 </resources>

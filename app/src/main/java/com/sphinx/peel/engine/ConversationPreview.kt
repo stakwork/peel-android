@@ -101,7 +101,8 @@ object ConversationPreview {
             INVOICE_MESSAGE_TYPE -> return "Payment request"
             CALL_MESSAGE_TYPE -> return "Call"
         }
-        content?.let { MessageMarkup.plainText(it).trim() }?.takeIf { it.isNotEmpty() }?.let { return it.replace(Regex("\\s*\\R\\s*"), " ") }
+        // A one-line preview: the start of a huge message is enough (iOS `plainText(_:maxCharacters:)`).
+        content?.let { MessageMarkup.plainText(it.take(2_000)).trim() }?.takeIf { it.isNotEmpty() }?.let { return it.replace(Regex("\\s*\\R\\s*"), " ") }
         if (type != ATTACHMENT_MESSAGE_TYPE) return ""
         return when (attachmentKind(mediaType)) {
             AttachmentKind.IMAGE -> "Photo"

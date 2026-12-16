@@ -645,4 +645,128 @@ object MessageMarkup {
     private fun trimSpaces(s: String) = s.trim { isHorizontalSpace(it) }
 
     private fun isBlank(s: String) = s.all { it.isWhitespace() || Character.isSpaceChar(it) }
+
+    // MARK: Long messages (iOS `MessageMarkup.LongText`, `isLong`, `preview(of:)`)
+
+    /// Past either collapse threshold a message is too long to lay out in a list row (a tribe's 183K-character catalogue froze the
+    /// chat): the row draws [preview], at most the preview's size, and "Show more" opens the whole text in the reader.
+    object LongText {
+        const val COLLAPSE_CHARACTERS = 4_000
+        const val COLLAPSE_LINES = 60
+        const val PREVIEW_CHARACTERS = 1_500
+        const val PREVIEW_LINES = 20
+    }
+
+    /// A long message's start, with an open ``` block closed so it still draws as code, and how much is left.
+    data class Preview(val text: String, val remainingLines: Int, val remainingCharacters: Int)
+
+    /// Whether [text], without its leading and trailing blank space, passes either collapse threshold. Stops as soon as one is
+    /// passed, so a huge message costs no more than the threshold.
+    fun isLong(text: String, maxCharacters: Int = LongText.COLLAPSE_CHARACTERS, maxLines: Int = LongText.COLLAPSE_LINES): Boolean {
+        if (text.length < minOf(maxCharacters, maxLines)) return false
+        val start = text.indexOfFirst { !it.isWhitespace() }
+        if (start < 0) return false
+        val end = text.indexOfLast { !it.isWhitespace() }
+        var chars = 0
+        var lines = 1
+        for (i in start..end) {
+            chars++
+            if (chars > maxCharacters) return true
+            if (text[i] == '\n') {
+                lines++
+                if (lines > maxLines) return true
+            }
+        }
+        return false
+    }
+
+    /// The bounded start of [text] when it [isLong]; null for any other message. Cut at a line break when one is in the second
+    /// half of the room, else at a space, else mid-word (never inside a surrogate pair).
+    fun preview(
+        text: String,
+        previewCharacters: Int = LongText.PREVIEW_CHARACTERS,
+        previewLines: Int = LongText.PREVIEW_LINES,
+    ): Preview? {
+        if (!isLong(text)) return null
+        val trimmed = text.trim()
+        var chars = 0
+        var lines = 1
+        var lastNewline = -1
+        var lastSpace = -1
+        var end = trimmed.length
+        var next = trimmed.length
+        var atNewline = false
+        var i = 0
+        while (i < trimmed.length) {
+            val c = trimmed[i]
+            if (c == '\n') {
+                if (lines >= previewLines) { end = i; next = i + 1; atNewline = true; break }
+                lines++
+                lastNewline = i
+            } else if (c.isWhitespace()) {
+                lastSpace = i
+            }
+            chars++
+            if (chars >= previewCharacters) {
+                when {
+                    lastNewline >= previewCharacters / 2 -> { end = lastNewline; next = lastNewline + 1; atNewline = true }
+                    lastSpace >= previewCharacters / 2 -> { end = lastSpace; next = lastSpace + 1 }
+                    else -> { end = if (Character.isHighSurrogate(trimmed[i])) i else i + 1; next = end }
+                }
+                break
+            }
+            i++
+        }
+        if (next >= trimmed.length) return null
+        val tail = trimmed.substring(next)
+        if (tail.isBlank()) return null
+        var shown = trimmed.substring(0, end).trimEnd()
+        // A ``` block still open at the cut: closed, so the row draws code as code.
+        val fences = shown.lineSequence().count { it.trim().startsWith("```") }
+        if (fences % 2 == 1) shown += "\n```"
+        val remainingLines = if (atNewline) tail.count { it == '\n' } + 1 else 0
+        return Preview(shown, remainingLines, tail.length)
+    }
+
+    /// The whole of a long message in pieces small enough to lay out one at a time (the reader's lazy list): at most [maxLines]
+    /// lines and [maxCharacters] characters each, a ``` block crossing a cut closed there and opened again in the next piece.
+    fun pieces(text: String, maxLines: Int = 40, maxCharacters: Int = 2_500): List<String> {
+        val out = ArrayList<String>()
+        val piece = StringBuilder()
+        var lines = 0
+        var inFence = false
+        fun flush() {
+            if (piece.isEmpty()) return
+            if (inFence) piece.append("\n```")
+            out.add(piece.toString())
+            piece.setLength(0)
+            lines = 0
+            if (inFence) { piece.append("```\n"); lines = 1 }
+        }
+        for (raw in text.trim().split('\n')) {
+            var line = raw
+            // A line longer than a piece: cut into piece-sized runs at a space when there is one.
+            while (line.length > maxCharacters) {
+                var cut = line.lastIndexOf(' ', maxCharacters)
+                if (cut < maxCharacters / 2) cut = maxCharacters
+                if (Character.isHighSurrogate(line[cut - 1])) cut--
+                flush()
+                piece.append(line, 0, cut)
+                lines = 1
+                flush()
+                line = line.substring(cut).trimStart(' ')
+            }
+            if (lines >= maxLines || piece.length + line.length + 1 > maxCharacters) flush()
+            if (piece.isNotEmpty() && !(inFence && lines == 1 && piece.toString() == "```\n")) piece.append('\n')
+            piece.append(line)
+            lines++
+            if (line.trim().startsWith("```")) inFence = !inFence
+        }
+        if (piece.isNotEmpty()) {
+            if (inFence) piece.append("\n```")
+            out.add(piece.toString())
+        }
+        return out
+    }
+
 }
