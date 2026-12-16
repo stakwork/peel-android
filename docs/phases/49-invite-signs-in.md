@@ -24,11 +24,16 @@ the worker should land on the employer's Tasks page already signed in, with no s
   `SignInKey.root`, before the page loads (`PublicPageRouter.show` tells `opened` before it sets the page). `signIn` answers a held
   grant before the sheet and before the gesture rule, so the page's sign-in goes through at once with only the toast ("Signed in
   to <host> as you").
-  - For a new account (the page opens after signup) and, Evan ruled 2026-11-19, for an account already on the phone that taps a
-    worker's invite link (whose invite part Peel ignores; it only opens `a=`).
-  - Only that link: `MainActivity.takeInvite` marks it (`publicLinkInvited`), the router keeps the mark with its waiting link
-    (through a lock, dropped on reset, never carried to another link), and `opened` gets it. A `peel://open` link, an open from
-    the Apps list, or any other origin is never granted. The mark is held in memory only and never logged.
+  - For a new account only: the page opens after the signup that invite made. Evan ruled on 2026-11-19 that an account already
+    on the phone tapping a worker's invite link was granted too; that was reversed on 2026-12-16 (iOS stakwork/peel#728): any
+    link anyone sends would then sign their page in as you with one tap, a login CSRF. An account already here now opens the
+    invite's `a=` as a `peel://open` link is, behind the sign-in sheet (its invite part is still ignored, with the notice).
+  - Only that link, after that signup: `MainActivity.takeInvite` marks it (`publicLinkInvited`), `PeelApp` keeps the mark only
+    when no account is on the phone as the link is taken, the router keeps it with its waiting link (through a lock, dropped on
+    reset, never carried to another link), and grants only when the page's origin is the app the invite that just created the
+    account named (`OnboardingScreen` `onSignedUp` → `PublicPageRouter.signedUp`), once. A signup that turned into a restore, a
+    `peel://open` link, an open from the Apps list, or any other origin is never granted. The marks are held in memory only and
+    never logged.
   - Keyed and placed as that page's sheet-made grant is: `origin:<origin>` (`PublicPage.walletScope`) and the host
     (`walletPlace`), `app` `/<?app=>`. Titled by its host until the app's first sign-in through it, which names it with the app's
     own (cleaned) name and title, as the sheet would have; later sign-ins of other apps on the origin leave the name be.

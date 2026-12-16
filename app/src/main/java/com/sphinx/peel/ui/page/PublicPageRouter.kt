@@ -17,8 +17,11 @@ import com.sphinx.peel.engine.PublicAppLink
 ///
 /// [opened] is told of each public page as it comes on screen, whichever way it came (a link, a worker's invite link, the Apps list):
 /// the account keeps it for the Apps list (`Storage.rememberPublicApp`, docs/phases/41-worker-onboarding.md; Android only). It is told
-/// too whether a worker's invite link named it (`invited`): that page signs the account in with no sheet (`WalletHost.grantInvitePage`,
-/// docs/phases/49-invite-signs-in.md). The mark is held only in memory, with the waiting link, and never logged.
+/// too whether that page may sign the account in with no sheet (`invited`, `WalletHost.grantInvitePage`,
+/// docs/phases/49-invite-signs-in.md): only when a worker's invite link named it *and* that invite just created this account
+/// ([signedUp]), once. An invite link tapped with an account already here, or one whose signup became a restore, opens its page as a
+/// plain link does, behind the sign-in sheet: otherwise anyone could send a link that signs their page in as you (iOS PR #728).
+/// The marks are held only in memory, with the waiting link, and never logged.
 ///
 /// An employer's Tasks page (strut's `strut/worker`) opens as any public page does; it is a row in the Apps tab
 /// (docs/phases/48-tasks-tab.md), which replaced the Tasks tab. Apps is every app's home, so a public page is shown inside it
@@ -43,6 +46,16 @@ class PublicPageRouter(private val opened: (link: PublicAppLink, invited: Boolea
     /// Whether a worker's invite link named [waitingLink] (not a `peel://open` link).
     private var waitingInvited = false
 
+    /// The origin of the app named by the invite that just created this account ([signedUp]): the one page an invite may sign in
+    /// with no sheet, the first time an invited page opens. Null otherwise (iOS `AppModel.onboardingInviteOrigin`).
+    private var signupInviteOrigin: String? = null
+
+    /// A signup with an invite finished on this device; [inviteApp] is the app that invite named (its `a=`), if any. Only that page,
+    /// opened as invited, gets the sign-in grant; a restore never calls this.
+    fun signedUp(inviteApp: PublicAppLink?) {
+        signupInviteOrigin = inviteApp?.origin
+    }
+
     /// iOS `open(peelLink:)`; [ready]: the account is unlocked (`model.phase == .ready`). [invited]: a worker's invite link named it
     /// (its `a=`), and nothing else.
     fun open(link: PublicAppLink, ready: Boolean, invited: Boolean = false) {
@@ -64,8 +77,11 @@ class PublicPageRouter(private val opened: (link: PublicAppLink, invited: Boolea
     }
 
     private fun show(link: PublicAppLink, invited: Boolean) {
+        // Granted only for the app the invite that created this account named, and only once.
+        val grant = invited && signupInviteOrigin != null && link.origin == signupInviteOrigin
+        if (invited) signupInviteOrigin = null
         // Told first: an invite's grant is written before the page is set, so before it loads.
-        opened(link, invited)
+        opened(link, grant)
         orgPage = null
         page = link
     }
@@ -103,5 +119,6 @@ class PublicPageRouter(private val opened: (link: PublicAppLink, invited: Boolea
         page = null
         waitingLink = null
         waitingInvited = false
+        signupInviteOrigin = null
     }
 }
