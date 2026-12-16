@@ -434,6 +434,10 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
         model.open(com.sphinx.peel.account.KeystoreBoxStore(context.applicationContext))
         // The proposal cards kept for this account's tribes (docs/phases/61-box-proposal-cards.md).
         com.sphinx.peel.engine.Boxes.proposals.open(storage)
+        // The call menu's options, one set for every chat, kept with the account.
+        com.sphinx.peel.engine.Boxes.calls.open(storage.value(com.sphinx.peel.storage.Setting.CALL_START_SETTINGS)) { text ->
+            storage.apply(com.sphinx.peel.storage.Storage.Commit(settings = mapOf(com.sphinx.peel.storage.Setting.CALL_START_SETTINGS to text)))
+        }
         var first = true
         val observer = LifecycleEventObserver { _, event ->
             if (event != Lifecycle.Event.ON_RESUME) return@LifecycleEventObserver
@@ -444,6 +448,7 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
             lifecycleOwner.lifecycle.removeObserver(observer)
             model.close()
             com.sphinx.peel.engine.Boxes.proposals.close()
+            com.sphinx.peel.engine.Boxes.calls.close()
             model.sign = null
             model.accountName = null
         }

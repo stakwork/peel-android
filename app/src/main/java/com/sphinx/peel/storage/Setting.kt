@@ -155,4 +155,8 @@ enum class Setting(val key: String) {
     /// Unset until chosen here or taken from another device; the layout's own `combinedView` stands until then.
     CHATS_RECENT_VIEW("chatsRecentView"),
     CHATS_RECENT_VIEW_UPDATED_AT("chatsRecentViewUpdatedAt"),
+
+    /// The call menu's options, one set for every chat (`BoxCalls.StartSettings` as JSON; iOS `Setting.callStartSettings`): the
+    /// Jamie calls bring, No Jamie included, and whether they record on the canvas. This device's, not synced.
+    CALL_START_SETTINGS("callStartSettings"),
 }
