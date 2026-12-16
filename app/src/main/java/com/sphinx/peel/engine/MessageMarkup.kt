@@ -238,7 +238,9 @@ object MessageMarkup {
     private val codePattern = Pattern.compile("""(?<!`)(`+)([^`\n]+)\1(?!`)""")
     /// `[text](address)`: text on one line with no brackets, an address with
     /// no space or parentheses.
-    internal val namedLinkPattern: Pattern = Pattern.compile("""\[([^\[\]\n]++)\]\(([^\s()]++)\)""")
+    /// `[text](address)`: text on one line with no brackets, an address with no space and no unbalanced parentheses (one level of
+    /// balanced ones allowed, as iOS).
+    internal val namedLinkPattern: Pattern = Pattern.compile("""\[([^\[\]\n]++)\]\(((?:[^\s()]++|\([^\s()]*+\))++)\)""")
 
     /// Character ranges in `text` (already `\n`-normalized) covered by fenced
     /// code blocks or inline code spans, so link card extraction ignores them
@@ -286,21 +288,22 @@ object MessageMarkup {
     /// link is part of the link; a link or mention inside code is code.
     fun spans(text: String): List<Span> {
         var links = withOwnLinks(text, findLinks(text))
-        // A named link opens only an address read as a link above, the whole
-        // of it, so it follows the same rules as one typed out.
-        if (links.isNotEmpty() && text.contains("](")) {
+        // A named link opens an address read as a link above (the whole of it), or an https address whose explicit `(...)` keeps
+        // what prose link detection strips from its end (a `.` or `_` that is part of the URL), with the same rules (iOS #727).
+        if (text.contains("](")) {
             var next = 0
             val named = ArrayList<Span>()
             val m = namedLinkPattern.matcher(text)
             while (m.find()) {
                 val addressStart = m.start(2)
                 while (next < links.size && links[next].start < addressStart) next++
-                val link = links.getOrNull(next) ?: continue
-                val kind = link.kind
-                if (link.start != addressStart || link.end != m.end(2) || kind !is Kind.Link) continue
-                named.add(Span(Kind.NamedLink(kind.url), m.start(), m.end(), m.group(1)!!))
+                val link = links.getOrNull(next)
+                val kind = link?.kind
+                val url = if (link != null && link.start == addressStart && link.end == m.end(2) && kind is Kind.Link) kind.url
+                else namedLinkUrl(m.group(2)!!) ?: continue
+                named.add(Span(Kind.NamedLink(url), m.start(), m.end(), m.group(1)!!))
             }
-            links = (named + links.filter(outside(named))).sortedBy { it.start }
+            if (named.isNotEmpty()) links = (named + links.filter(outside(named))).sortedBy { it.start }
         }
         // Links, codes and mentions each come in order and never overlap their
         // own kind, so every check walks forward once.
@@ -347,6 +350,15 @@ object MessageMarkup {
 
     /// Whether a span misses every one of `taken` (in order, none
     /// overlapping), for spans asked about in order.
+    /// An `https` address inside `[text](address)` that prose link detection stopped short of or missed: `https` only, a host, no
+    /// user or password, and a URL `java.net.URI` reads; else null (iOS `namedLinkURL`).
+    private fun namedLinkUrl(raw: String): String? {
+        if (!raw.startsWith("https://", ignoreCase = true)) return null
+        val uri = runCatching { java.net.URI(raw) }.getOrNull() ?: return null
+        if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrEmpty() || uri.rawUserInfo != null) return null
+        return raw
+    }
+
     private fun outside(taken: List<Span>): (Span) -> Boolean {
         var next = 0
         return { span ->
