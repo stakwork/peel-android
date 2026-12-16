@@ -108,7 +108,7 @@ internal fun ChatSearchBar(
         try {
             val (rows, syncing) = withContext(Dispatchers.IO) {
                 // A restore still running means older messages may not be stored yet.
-                storage.searchMessages(typed, search.chat, ChatSearch.LIMIT) to engine.restoreProgress.value.restoring
+                storage.searchMessages(typed, search.chat, ChatSearch.LIMIT, enabledTransports = storage.enabledTransports()) to engine.restoreProgress.value.restoring
             }
             if (search.typed != typed) return@LaunchedEffect
             if (search.found(rows, typed, historySyncing = syncing)) search.stepOlder()?.let(onJump)

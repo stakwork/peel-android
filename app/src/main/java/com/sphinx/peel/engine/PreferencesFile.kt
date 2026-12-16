@@ -47,6 +47,19 @@ class PreferencesFile private constructor(private val root: JSONObject, private 
         /// absent means this device's own choice stands.
         const val CHATS_RECENT_VIEW_KEY = "peel.chats_recent_view"
 
+        /// Peel-only key (iOS `Preference<SyncedSignalLink>.signalLinks`, legacy v46):
+        /// merged Sphinx + Signal contacts (one item per `unifiedId`, with `{"unlinked":true}` tombstones).
+        const val SIGNAL_LINKS_KEY = "peel.signal_links"
+
+        /// Peel-only key (iOS `Preference<SyncedContactLink>.contactLinks`, plan.md Contracts §2):
+        /// generalized multi-transport merged contacts (Sphinx + Signal + Nostr, one item per `unifiedId`,
+        /// with `{"unlinked":true}` tombstones). Readers also accept legacy `peel.signal_links` items.
+        const val CONTACT_LINKS_KEY = "peel.contact_links"
+
+        /// Peel-only key (iOS `Preference<EnabledProtocols>.enabledProtocols`, plan.md Contracts §1):
+        /// opt-in messaging protocol plugins (`{"protocols":["signal","nostr"],"updatedAt":<ms>}`).
+        const val ENABLED_PROTOCOLS_KEY = com.sphinx.peel.transport.core.EnabledProtocols.PREFERENCE_KEY
+
         fun parse(text: String): PreferencesFile {
             val root = JSONObject(text)
             // PeelCore's `PreferencesFile.init(text:)`: a file the official
@@ -180,4 +193,83 @@ class PreferencesFile private constructor(private val root: JSONObject, private 
 
     /// PeelCore's `Preference<UInt64>.boostAmountMsat.write`: whole sats, as a JSON string.
     fun setTipAmount(sats: Long, dateSeconds: Long) = setEntry(TIP_AMOUNT_KEY, sats.toString(), dateSeconds)
+
+    /// Every `peel.signal_links` entry in this preferences file, keyed by `unifiedId` (`identifier`),
+    /// returning the decoded `SyncedSignalLink` and its date in whole seconds.
+    fun signalLinks(): Map<String, Pair<SyncedSignalLink, Long>> {
+        val result = linkedMapOf<String, Pair<SyncedSignalLink, Long>>()
+        for (item in items) {
+            if (item.optString("key") != SIGNAL_LINKS_KEY) continue
+            val id = item.optString("identifier").takeIf { it.isNotEmpty() && it != ACCOUNT_WIDE } ?: continue
+            val raw = item.opt("value") as? String ?: continue
+            val decoded = SyncedSignalLink.decode(raw) ?: continue
+            val date = readDate(item) ?: 0L
+            result[id] = decoded to date
+        }
+        return result
+    }
+
+    /// Replaces every copy of `peel.signal_links` for `unifiedId` with one item.
+    fun setSignalLink(unifiedId: String, link: SyncedSignalLink, dateSeconds: Long) {
+        items.removeAll { it.optString("key") == SIGNAL_LINKS_KEY && it.optString("identifier") == unifiedId }
+        items.add(
+            JSONObject().apply {
+                put("key", SIGNAL_LINKS_KEY)
+                put("identifier", unifiedId)
+                put("date", dateSeconds.toString())
+                put("value", link.encode())
+            },
+        )
+    }
+
+    /// Every generalized `peel.contact_links` entry in this preferences file (plus legacy
+    /// `peel.signal_links` entries when not superseded by a newer `peel.contact_links` entry),
+    /// keyed by `unifiedId` (`identifier`), returning the decoded `SyncedContactLink` and date in seconds.
+    fun contactLinks(): Map<String, Pair<SyncedContactLink, Long>> {
+        val result = linkedMapOf<String, Pair<SyncedContactLink, Long>>()
+        // First read legacy `peel.signal_links` so existing Signal merges upgrade seamlessly.
+        for ((id, pair) in signalLinks()) {
+            result[id] = SyncedContactLink.fromLegacy(pair.first) to pair.second
+        }
+        // Then overlay `peel.contact_links` (last-write-wins by date when both exist for the same ID).
+        for (item in items) {
+            if (item.optString("key") != CONTACT_LINKS_KEY) continue
+            val id = item.optString("identifier").takeIf { it.isNotEmpty() && it != ACCOUNT_WIDE } ?: continue
+            val raw = item.opt("value") as? String ?: continue
+            val decoded = SyncedContactLink.decode(raw) ?: continue
+            val date = readDate(item) ?: 0L
+            val prev = result[id]
+            if (prev == null || date >= prev.second) {
+                result[id] = decoded to date
+            }
+        }
+        return result
+    }
+
+    /// Replaces every copy of `peel.contact_links` for `unifiedId` with one item.
+    fun setContactLink(unifiedId: String, link: SyncedContactLink, dateSeconds: Long) {
+        items.removeAll { it.optString("key") == CONTACT_LINKS_KEY && it.optString("identifier") == unifiedId }
+        items.add(
+            JSONObject().apply {
+                put("key", CONTACT_LINKS_KEY)
+                put("identifier", unifiedId)
+                put("date", dateSeconds.toString())
+                put("value", link.encode())
+            },
+        )
+    }
+
+    /// Reads the account-wide `peel.enabled_protocols` item (decoded value + date in seconds),
+    /// or null if absent / unreadable.
+    fun enabledProtocols(): Pair<com.sphinx.peel.transport.core.EnabledProtocols, Long>? {
+        val (raw, date) = entry(ENABLED_PROTOCOLS_KEY) ?: return null
+        val decoded = com.sphinx.peel.transport.core.EnabledProtocols.decode(raw) ?: return null
+        return decoded to (date ?: (decoded.updatedAt / 1000L))
+    }
+
+    /// Replaces every copy of `peel.enabled_protocols` with one account-wide item.
+    fun setEnabledProtocols(
+        value: com.sphinx.peel.transport.core.EnabledProtocols,
+        dateSeconds: Long = value.updatedAt / 1000L,
+    ) = setEntry(ENABLED_PROTOCOLS_KEY, value.encode(), dateSeconds)
 }

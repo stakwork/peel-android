@@ -45,6 +45,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -337,6 +338,31 @@ private fun ContactDetails(engine: Engine, storage: Storage, conversation: Conve
             OutlinedButton(onClick = { shareQr(context, conversation.chat) }) { Text(stringResource(R.string.ppl_qr)) }
         }
         Spacer(Modifier.height(24.dp))
+        val enabledProtocolsVersion by storage.enabledProtocolsVersion.collectAsState()
+        val enabledProtocols = remember(enabledProtocolsVersion) { storage.enabledProtocols() }
+        if (!conversation.isTribe && com.sphinx.peel.engine.ProtocolPlugins.showsContactTransportControls(enabledProtocols)) {
+            MultiTransportMergeSection(engine, storage, conversation.chat)
+            Spacer(Modifier.height(24.dp))
+        }
+        if (
+            enabledProtocols.isEnabled(com.sphinx.peel.transport.core.MessagingProtocolID.NOSTR) &&
+            com.sphinx.peel.engine.NostrChatId.isNip29(conversation.chat)
+        ) {
+            val nostrEngine = com.sphinx.peel.engine.NostrRuntime.engine
+            val scope = rememberCoroutineScope()
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        runCatching { nostrEngine?.leaveNip29Group(conversation.chat) }
+                    }
+                },
+                enabled = nostrEngine != null,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Leave NIP-29 group", color = Theme.colors.destructive)
+            }
+            Spacer(Modifier.height(24.dp))
+        }
         TimeZoneSection(engine, conversation.chat, conversation.name)
         Spacer(Modifier.height(24.dp))
         removeProblem?.let {
@@ -582,5 +608,396 @@ private fun FactsCard(facts: List<ChatDetails.Fact>) {
                 Text(fact.value, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.text, textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 220.dp))
             }
         }
+    }
+}
+
+/// Generalized 3-transport (Peel + Signal + Nostr) merge / unmerge & default send app section
+/// inside Contact Details (plan.md Work item 4 & Contracts §2).
+@Composable
+private fun MultiTransportMergeSection(engine: Engine, storage: Storage, chatId: String) {
+    var link by remember(chatId) { mutableStateOf(storage.contactLink(chatId)) }
+    val ownTransport = remember(chatId) { com.sphinx.peel.engine.TransportRouter.unmergedTransport(chatId) }
+    val linkedTransports = remember(link, ownTransport) {
+        link?.linkedTransports ?: listOf(ownTransport)
+    }
+    val enabledTransports = remember(storage.enabledProtocols()) { storage.enabledTransports() }
+    val candidates = remember(chatId, link, enabledTransports) {
+        buildList {
+            if (com.sphinx.peel.engine.MessageTransport.SPHINX in enabledTransports && com.sphinx.peel.engine.MessageTransport.SPHINX !in linkedTransports) {
+                addAll(storage.sphinxContacts(unlinkedOnly = true))
+            }
+            if (com.sphinx.peel.engine.MessageTransport.SIGNAL in enabledTransports && com.sphinx.peel.engine.MessageTransport.SIGNAL !in linkedTransports) {
+                addAll(storage.signalContacts(unlinkedOnly = true))
+            }
+            if (com.sphinx.peel.engine.MessageTransport.NOSTR in enabledTransports && com.sphinx.peel.engine.MessageTransport.NOSTR !in linkedTransports) {
+                addAll(storage.nostrContacts(unlinkedOnly = true))
+            }
+        }
+    }
+    val linkedNames = remember(link) {
+        buildMap<com.sphinx.peel.engine.MessageTransport, String> {
+            link?.sphinxPubkey?.let { id -> put(com.sphinx.peel.engine.MessageTransport.SPHINX, storage.contact(id)?.alias ?: id.take(12)) }
+            link?.signalChatId?.let { id ->
+                put(
+                    com.sphinx.peel.engine.MessageTransport.SIGNAL,
+                    storage.contact(id)?.alias ?: com.sphinx.peel.engine.SignalChatId.identifier(id) ?: id,
+                )
+            }
+            link?.nostrChatId?.let { id ->
+                put(
+                    com.sphinx.peel.engine.MessageTransport.NOSTR,
+                    storage.contact(id)?.alias ?: com.sphinx.peel.engine.NostrChatId.pubkey(id)?.take(12) ?: id,
+                )
+            }
+        }
+    }
+    MultiTransportMergeSectionContent(
+        link = link,
+        linkedNames = linkedNames,
+        candidates = candidates,
+        onMerge = { otherChatId ->
+            link = engine.mergeContacts(chatId, otherChatId)
+        },
+        onUnmerge = { transport ->
+            link = engine.unmergeContact(link?.unifiedId ?: chatId, transport = transport)
+        },
+        onSelectDefault = { mode ->
+            link = engine.setDefaultTransport(link?.unifiedId ?: chatId, mode)
+        },
+    )
+}
+
+/// Pure, Robolectric-testable 3-transport Merge / Unmerge + Default app picker UI.
+@Composable
+fun MultiTransportMergeSectionContent(
+    link: com.sphinx.peel.engine.ContactLink?,
+    linkedNames: Map<com.sphinx.peel.engine.MessageTransport, String>,
+    candidates: List<com.sphinx.peel.storage.ContactRow>,
+    onMerge: (String) -> Unit,
+    onUnmerge: (com.sphinx.peel.engine.MessageTransport?) -> Unit,
+    onSelectDefault: (com.sphinx.peel.engine.DefaultTransport) -> Unit,
+) {
+    var pickingCandidate by remember { mutableStateOf(false) }
+    var pickingDefault by remember { mutableStateOf(false) }
+
+    SectionLabel("Linked apps")
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .border(1.dp, Theme.colors.inputBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (link == null) {
+            Text(
+                "Merge this contact with Peel, Nostr, or Signal to view all linked apps in one timeline.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Theme.colors.secondaryText,
+            )
+            OutlinedButton(
+                onClick = { pickingCandidate = true },
+                enabled = candidates.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (candidates.isNotEmpty()) "Merge with another app…" else "No unlinked contacts")
+            }
+        } else {
+            for (transport in link.linkedTransports) {
+                val label = when (transport) {
+                    com.sphinx.peel.engine.MessageTransport.SPHINX -> "Peel"
+                    com.sphinx.peel.engine.MessageTransport.SIGNAL -> "Signal"
+                    com.sphinx.peel.engine.MessageTransport.NOSTR -> "Nostr"
+                }
+                val name = linkedNames[transport] ?: link.chatId(transport).orEmpty()
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    when (transport) {
+                        com.sphinx.peel.engine.MessageTransport.SIGNAL -> com.sphinx.peel.ui.components.SignalLogoBadge(size = 20.dp)
+                        com.sphinx.peel.engine.MessageTransport.NOSTR -> com.sphinx.peel.ui.components.NostrLogoBadge(size = 20.dp)
+                        com.sphinx.peel.engine.MessageTransport.SPHINX -> com.sphinx.peel.ui.components.PeelLogo(size = 20.dp)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(label, style = MaterialTheme.typography.labelSmall, color = Theme.colors.secondaryText)
+                        Text(
+                            name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = Theme.colors.text,
+                        )
+                    }
+                    if (link.endpointCount > 2) {
+                        TextButton(onClick = { onUnmerge(transport) }) {
+                            Text("Unlink", color = Theme.colors.destructive)
+                        }
+                    }
+                }
+            }
+            if (link.endpointCount < 3 && candidates.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = { pickingCandidate = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Merge with another app…")
+                }
+            }
+            HorizontalDivider(color = Theme.colors.divider)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { pickingDefault = true }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Default app", style = MaterialTheme.typography.bodyMedium, color = Theme.colors.text, modifier = Modifier.weight(1f))
+                Text(
+                    when (link.defaultTransport) {
+                        com.sphinx.peel.engine.DefaultTransport.SPHINX -> "Peel"
+                        com.sphinx.peel.engine.DefaultTransport.SIGNAL -> "Signal"
+                        com.sphinx.peel.engine.DefaultTransport.NOSTR -> "Nostr"
+                        com.sphinx.peel.engine.DefaultTransport.LAST_USED -> "Reply via last app"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Theme.colors.secondaryText,
+                )
+            }
+            HorizontalDivider(color = Theme.colors.divider)
+            OutlinedButton(
+                onClick = { onUnmerge(null) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Unmerge", color = Theme.colors.destructive)
+            }
+        }
+    }
+
+    if (pickingCandidate) {
+        AlertDialog(
+            onDismissRequest = { pickingCandidate = false },
+            title = { Text("Merge with another app") },
+            text = {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                    items(candidates, key = { it.pubkey }) { candidate ->
+                        val transport = com.sphinx.peel.engine.MessageTransport.fromRaw(candidate.transport)
+                        val label = candidate.alias?.takeIf { it.isNotBlank() }
+                            ?: com.sphinx.peel.engine.SignalChatId.identifier(candidate.pubkey)
+                            ?: com.sphinx.peel.engine.NostrChatId.pubkey(candidate.pubkey)?.take(12)
+                            ?: candidate.pubkey
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    pickingCandidate = false
+                                    onMerge(candidate.pubkey)
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            when (transport) {
+                                com.sphinx.peel.engine.MessageTransport.SIGNAL -> com.sphinx.peel.ui.components.SignalLogoBadge(size = 20.dp)
+                                com.sphinx.peel.engine.MessageTransport.NOSTR -> com.sphinx.peel.ui.components.NostrLogoBadge(size = 20.dp)
+                                com.sphinx.peel.engine.MessageTransport.SPHINX -> com.sphinx.peel.ui.components.PeelLogo(size = 20.dp)
+                            }
+                            Text(label, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.text)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickingCandidate = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (pickingDefault && link != null) {
+        AlertDialog(
+            onDismissRequest = { pickingDefault = false },
+            title = { Text("Default app") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val options = buildList {
+                        add(com.sphinx.peel.engine.DefaultTransport.LAST_USED to "Reply via last app")
+                        if (link.supports(com.sphinx.peel.engine.MessageTransport.SPHINX)) {
+                            add(com.sphinx.peel.engine.DefaultTransport.SPHINX to "Peel")
+                        }
+                        if (link.supports(com.sphinx.peel.engine.MessageTransport.NOSTR)) {
+                            add(com.sphinx.peel.engine.DefaultTransport.NOSTR to "Nostr")
+                        }
+                        if (link.supports(com.sphinx.peel.engine.MessageTransport.SIGNAL)) {
+                            add(com.sphinx.peel.engine.DefaultTransport.SIGNAL to "Signal")
+                        }
+                    }
+                    for ((mode, label) in options) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    pickingDefault = false
+                                    onSelectDefault(mode)
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (link.defaultTransport == mode) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (link.defaultTransport == mode) Theme.colors.accent else Theme.colors.text,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickingDefault = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/// Signal merge / unmerge & default send app section inside Contact Details
+/// (retained for backward compatibility with SignalUiTest).
+@Composable
+fun SignalMergeSectionContent(
+    link: com.sphinx.peel.engine.ContactLink?,
+    linkedSignalName: String?,
+    candidates: List<com.sphinx.peel.storage.ContactRow>,
+    onMerge: (String) -> Unit,
+    onUnmerge: () -> Unit,
+    onSelectDefault: (com.sphinx.peel.engine.DefaultTransport) -> Unit,
+) {
+    var pickingCandidate by remember { mutableStateOf(false) }
+    var pickingDefault by remember { mutableStateOf(false) }
+
+    SectionLabel("Signal")
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .border(1.dp, Theme.colors.inputBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (link == null) {
+            Text(
+                "Merge this contact with a Signal contact to view both apps in one timeline.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Theme.colors.secondaryText,
+            )
+            OutlinedButton(
+                onClick = { pickingCandidate = true },
+                enabled = candidates.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (candidates.isNotEmpty()) "Merge with Signal contact…" else "No unlinked Signal contacts")
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.sphinx.peel.ui.components.SignalLogoBadge(size = 20.dp)
+                Column(Modifier.weight(1f)) {
+                    Text("Merged with Signal", style = MaterialTheme.typography.labelSmall, color = Theme.colors.secondaryText)
+                    Text(
+                        linkedSignalName ?: link.signalChatId.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = Theme.colors.text,
+                    )
+                }
+            }
+            HorizontalDivider(color = Theme.colors.divider)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { pickingDefault = true }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Default app", style = MaterialTheme.typography.bodyMedium, color = Theme.colors.text, modifier = Modifier.weight(1f))
+                Text(
+                    when (link.defaultTransport) {
+                        com.sphinx.peel.engine.DefaultTransport.SPHINX -> "Peel"
+                        com.sphinx.peel.engine.DefaultTransport.SIGNAL -> "Signal"
+                        com.sphinx.peel.engine.DefaultTransport.NOSTR -> "Nostr"
+                        com.sphinx.peel.engine.DefaultTransport.LAST_USED -> "Reply via last app"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Theme.colors.secondaryText,
+                )
+            }
+            HorizontalDivider(color = Theme.colors.divider)
+            OutlinedButton(
+                onClick = onUnmerge,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Unmerge", color = Theme.colors.destructive)
+            }
+        }
+    }
+
+    if (pickingCandidate) {
+        AlertDialog(
+            onDismissRequest = { pickingCandidate = false },
+            title = { Text("Merge with Signal contact") },
+            text = {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                    items(candidates, key = { it.pubkey }) { candidate ->
+                        val label = candidate.alias?.takeIf { it.isNotBlank() }
+                            ?: com.sphinx.peel.engine.SignalChatId.identifier(candidate.pubkey)
+                            ?: candidate.pubkey
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    pickingCandidate = false
+                                    onMerge(candidate.pubkey)
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            com.sphinx.peel.ui.components.SignalLogoBadge(size = 20.dp)
+                            Text(label, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.text)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickingCandidate = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (pickingDefault && link != null) {
+        AlertDialog(
+            onDismissRequest = { pickingDefault = false },
+            title = { Text("Default app") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val options = listOf(
+                        com.sphinx.peel.engine.DefaultTransport.LAST_USED to "Reply via last app",
+                        com.sphinx.peel.engine.DefaultTransport.SPHINX to "Peel",
+                        com.sphinx.peel.engine.DefaultTransport.SIGNAL to "Signal",
+                    )
+                    for ((mode, label) in options) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    pickingDefault = false
+                                    onSelectDefault(mode)
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (link.defaultTransport == mode) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (link.defaultTransport == mode) Theme.colors.accent else Theme.colors.text,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickingDefault = false }) { Text("Cancel") } },
+        )
     }
 }

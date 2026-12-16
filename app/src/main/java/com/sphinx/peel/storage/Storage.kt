@@ -1,13 +1,20 @@
 package com.sphinx.peel.storage
 
+import com.sphinx.peel.engine.ContactLink
 import com.sphinx.peel.engine.ControlMessage
 import com.sphinx.peel.engine.ControlMessages
+import com.sphinx.peel.engine.DefaultTransport
 import com.sphinx.peel.engine.INVOICE_MESSAGE_TYPE
 import com.sphinx.peel.engine.MONEY_SEND_TYPES
+import com.sphinx.peel.engine.MessageTransport
 import com.sphinx.peel.engine.MuteLevel
+import com.sphinx.peel.engine.NostrChatId
 import com.sphinx.peel.engine.ReadToggle
 import com.sphinx.peel.engine.SendRetry
 import com.sphinx.peel.engine.SendStatus
+import com.sphinx.peel.engine.SignalAttachmentRef
+import com.sphinx.peel.engine.SignalChatId
+import com.sphinx.peel.engine.SignalReaction
 import com.sphinx.peel.engine.SignInKey
 import com.sphinx.peel.engine.OpenedApp
 import com.sphinx.peel.engine.PublicAppLink
@@ -85,6 +92,8 @@ data class ContactRow(
     val isNew: Boolean = false,
     /// When this contact was added (ms): where a chat with no message yet sorts, until a message gives it a time.
     val addedAt: Long? = null,
+    /// Which messaging transport owns this contact ("sphinx" or "signal").
+    val transport: String = MessageTransport.SPHINX.raw,
 )
 
 /// The message types that count as unread (and that "Mark unread" can sit
@@ -149,7 +158,26 @@ data class ConversationRow(
     val newestIncoming: Long? = null,
     /// A contact who just added this account, until its chat is opened (PeelCore's `ChatReadState.isNew`).
     val isNew: Boolean = false,
+    /// Which messaging transport owns this row ("sphinx", "signal", or "nostr").
+    val transport: String = MessageTransport.SPHINX.raw,
+    /// When merged with a Signal DM via `contact_link`, the linked Signal chat ID (`signal:dm:<aci>`).
+    val linkedSignalChat: String? = null,
+    /// When merged with a Nostr DM via `contact_link`, the linked Nostr chat ID (`nostr:dm:<hex>`).
+    val linkedNostrChat: String? = null,
+    /// For a merged contact, the configured default send transport ("sphinx" | "signal" | "nostr" | "last_used").
+    val defaultTransport: String? = null,
 ) {
+    /// True when this row represents an unmerged Signal-only contact or Signal group.
+    val isSignalOnly: Boolean get() = transport == MessageTransport.SIGNAL.raw && !isMerged
+
+    /// True when this row represents an unmerged Nostr-only contact, NIP-17 private group, or NIP-29 group.
+    val isNostrOnly: Boolean get() = transport == MessageTransport.NOSTR.raw && !isMerged
+
+    /// True when this row merges 2 or 3 transports into one unified chat.
+    val isMerged: Boolean
+        get() = (linkedSignalChat != null && linkedSignalChat != chat) ||
+            (linkedNostrChat != null && linkedNostrChat != chat) ||
+            (transport != MessageTransport.SPHINX.raw && linkedSignalChat != null && linkedNostrChat != null)
     /// In the Unread section and bold: something new, or a new contact (PeelCore's `isUnread`).
     val isUnread: Boolean get() = shownUnread > 0 || isNew
 
@@ -292,6 +320,24 @@ data class MessageRow(
     val firstSentAt: Long? = null,
     /// When a reconnect sent it again by itself (ms; `Storage.v10`).
     val autoResentAt: Long? = null,
+    /// Which messaging transport owns this message ("sphinx", "signal", or "nostr").
+    val transport: String = MessageTransport.SPHINX.raw,
+    /// Whether this row is an agent control message (never counts for unread or `last_used` routing).
+    val isControl: Boolean = false,
+    /// JSON array of `SignalReaction` objects for reactions on this Signal or Nostr message.
+    val reactionsJson: String? = null,
+    /// Epoch ms when this Signal message was last edited, or null if never edited.
+    val editedAt: Long? = null,
+    /// JSON metadata for a Signal sticker (`SignalSticker`) or Nostr custom emojis (`[NostrCustomEmoji]`).
+    val stickerJson: String? = null,
+    /// JSON array of `SignalAttachmentRef` objects for attachments on this Signal or Nostr message.
+    val signalAttachmentsJson: String? = null,
+    /// Primary cached local file path for a Signal or Nostr attachment, if downloaded.
+    val signalLocalPath: String? = null,
+    /// Signal's native millisecond timestamp (used as targetTimestamp for reactions/edits/deletes/quotes).
+    val signalTimestamp: Long? = null,
+    /// Nostr event ID (64-char hex) for NIP-17/NIP-04/NIP-29 deduplication, replies, reactions, and NIP-09 deletes.
+    val nostrEventId: String? = null,
 )
 
 /// Everything Peel keeps on disk for one account: `coreState` (opaque
@@ -300,7 +346,11 @@ data class MessageRow(
 /// back). Ported from PeelCore's Storage.swift; no `tribe`/`chatState`/
 /// `payment` tables yet — nothing reads them (no chat UI), so there is
 /// nothing to port them for.
-class Storage(context: Context, account: String = "default") : com.sphinx.peel.engine.SiteLocationStore, com.sphinx.peel.engine.ProposalStore {
+class Storage(context: Context, account: String = "default") :
+    com.sphinx.peel.engine.SiteLocationStore,
+    com.sphinx.peel.engine.ProposalStore,
+    com.sphinx.peel.engine.SignalStoragePort,
+    com.sphinx.peel.engine.NostrStoragePort {
     private val appContext = context.applicationContext
     private val dbName = "peel-$account.db"
     private val helper = Helper(appContext, dbName)
@@ -558,7 +608,9 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
     /// little more than strictly new. Harmless beyond the extra round
     /// trip: a message already stored (by uuid) is ignored again.
     fun maxServerIndex(): Long? {
-        helper.readableDatabase.rawQuery("SELECT MAX(serverIndex) FROM message", null).use { cursor ->
+        helper.readableDatabase.rawQuery(
+            "SELECT MAX(serverIndex) FROM message WHERE transport = 'sphinx'", null,
+        ).use { cursor ->
             if (!cursor.moveToFirst() || cursor.isNull(0)) return null
             return cursor.getLong(0)
         }
@@ -568,7 +620,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
     /// what `markRead` moves that chat's own marker up to.
     fun highestServerIndex(chat: String): Long? {
         helper.readableDatabase.rawQuery(
-            "SELECT MAX(serverIndex) FROM message WHERE chat = ?", arrayOf(chat),
+            "SELECT MAX(serverIndex) FROM message WHERE chat = ? AND transport = 'sphinx'", arrayOf(chat),
         ).use { cursor ->
             if (!cursor.moveToFirst() || cursor.isNull(0)) return null
             return cursor.getLong(0)
@@ -580,7 +632,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
     /// chat as read. False when the chat has no indexed message.
     fun newestMessageFromMe(chat: String): Boolean {
         helper.readableDatabase.rawQuery(
-            "SELECT fromMe FROM message WHERE chat = ? AND serverIndex IS NOT NULL ORDER BY serverIndex DESC LIMIT 1",
+            "SELECT fromMe FROM message WHERE chat = ? AND transport = 'sphinx' AND serverIndex IS NOT NULL ORDER BY serverIndex DESC LIMIT 1",
             arrayOf(chat),
         ).use { cursor ->
             return cursor.moveToFirst() && cursor.getInt(0) != 0
@@ -667,7 +719,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
     fun pendingReads(): Map<String, Long> {
         val reads = mutableMapOf<String, Long>()
         helper.readableDatabase.query(
-            "chatState", arrayOf("chat", "lastRead"), "readPending != 0 AND lastRead IS NOT NULL",
+            "chatState", arrayOf("chat", "lastRead"), "transport = 'sphinx' AND readPending != 0 AND lastRead IS NOT NULL",
             null, null, null, null,
         ).use { cursor ->
             while (cursor.moveToNext()) reads[cursor.getString(0)] = cursor.getLong(1)
@@ -687,7 +739,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         db.beginTransaction()
         try {
             for ((chat, index) in reads) {
-                if (chat in except) continue
+                if (chat in except || SignalChatId.isSignal(chat) || NostrChatId.isNostr(chat)) continue
                 val existing = readChatState(db, chat)
                 if (existing?.readPending == true) continue
                 val values = ContentValues().apply {
@@ -695,6 +747,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                     put("lastRead", index)
                     put("readPending", 0)
                     put("muteLevel", existing?.muteLevel ?: 0)
+                    put("transport", MessageTransport.SPHINX.raw)
                 }
                 db.insertWithOnConflict("chatState", null, values, SQLiteDatabase.CONFLICT_REPLACE)
             }
@@ -714,13 +767,14 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         db.beginTransaction()
         try {
             for ((chat, level) in mutes) {
-                if (chat in except) continue
+                if (chat in except || SignalChatId.isSignal(chat) || NostrChatId.isNostr(chat)) continue
                 val existing = readChatState(db, chat)
                 val values = ContentValues().apply {
                     put("chat", chat)
                     put("lastRead", existing?.lastRead)
                     put("readPending", if (existing?.readPending == true) 1 else 0)
                     put("muteLevel", level)
+                    put("transport", MessageTransport.SPHINX.raw)
                 }
                 db.insertWithOnConflict("chatState", null, values, SQLiteDatabase.CONFLICT_REPLACE)
             }
@@ -758,7 +812,26 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         arrayOf(sinceMs.toString()), "timestamp DESC, id DESC",
     ).take(500)
 
-    fun messages(chat: String): List<MessageRow> = readMessages("chat = ?", arrayOf(chat), "timestamp ASC, id ASC")
+    fun messages(chat: String, enabledTransports: Set<MessageTransport>? = null): List<MessageRow> {
+        val link = contactLink(chat)
+        val rows = if (link != null && link.chatIds.isNotEmpty()) {
+            val chatIds = if (enabledTransports != null) {
+                link.linkedTransports.filter { it in enabledTransports }.mapNotNull { link.chatId(it) }.ifEmpty { listOf(chat) }
+            } else {
+                link.chatIds
+            }
+            val placeholders = chatIds.joinToString(",") { "?" }
+            readMessages("chat IN ($placeholders)", chatIds.toTypedArray(), "timestamp ASC, id ASC")
+        } else {
+            readMessages("chat = ?", arrayOf(chat), "timestamp ASC, id ASC")
+        }
+        return if (enabledTransports == null) {
+            rows
+        } else {
+            val allowedRaw = enabledTransports.mapTo(hashSetOf()) { it.raw }
+            rows.filter { it.transport in allowedRaw }
+        }
+    }
 
     /// A chat's messages matching [query], newest first (`timestamp DESC, id DESC`), at most [limit], deleted
     /// ones never, thread messages included — the whole stored history, not a page of it (iOS `searchMessages`).
@@ -767,11 +840,40 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
     /// matches the same words but is case-insensitive for ASCII only and blind to accents. `from:` keeps the
     /// messages whose sender's alias contains the name (case-insensitive; our own are ours, a direct
     /// message's other side is the contact's alias) — decided here, in Kotlin, since a sender is stored as JSON.
-    fun searchMessages(query: MessageQuery, chat: String, limit: Int = 1000): List<MessageRow> {
+    fun searchMessages(
+        query: MessageQuery,
+        chat: String,
+        limit: Int = 1000,
+        enabledTransports: Set<MessageTransport>? = null,
+    ): List<MessageRow> {
         if (query.isEmpty || limit <= 0) return emptyList()
         val db = helper.readableDatabase
         val order = "timestamp DESC, id DESC"
-        val base = "chat = ? AND deleted = 0 AND content IS NOT NULL"
+        val link = contactLink(chat)
+        val chatIds = if (link != null && link.chatIds.isNotEmpty()) {
+            if (enabledTransports != null) {
+                link.linkedTransports.filter { it in enabledTransports }.mapNotNull { link.chatId(it) }.ifEmpty { listOf(chat) }
+            } else {
+                link.chatIds
+            }
+        } else {
+            listOf(chat)
+        }
+        val chatWhere = if (chatIds.size > 1) {
+            "chat IN (${chatIds.joinToString(",") { "?" }})"
+        } else {
+            "chat = ?"
+        }
+        val transportFilter = if (enabledTransports != null) {
+            val allowed = enabledTransports.map { it.raw }
+            if (allowed.isEmpty()) return emptyList()
+            " AND transport IN (${allowed.joinToString(",") { "?" }})"
+        } else {
+            ""
+        }
+        val transportArgs = enabledTransports?.map { it.raw }?.toTypedArray() ?: emptyArray()
+        val chatArgs = chatIds.toTypedArray() + transportArgs
+        val base = "$chatWhere$transportFilter AND deleted = 0 AND content IS NOT NULL"
         // A `from:` filter runs after the query, so the limit then does too.
         val sqlLimit = if (query.from == null) limit.toString() else null
         var rows: List<MessageRow>? = null
@@ -779,7 +881,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             rows = try {
                 readMessages(
                     "$base AND id IN (SELECT rowid FROM messageText WHERE messageText MATCH ?)",
-                    arrayOf(chat, query.ftsMatch), order, sqlLimit,
+                    chatArgs + query.ftsMatch, order, sqlLimit,
                 )
             } catch (e: android.database.SQLException) {
                 null
@@ -787,11 +889,11 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         }
         val found: List<MessageRow> = rows ?: run {
             val like = query.terms.joinToString("") { " AND content LIKE ? ESCAPE '\\'" }
-            readMessages(base + like, arrayOf(chat) + query.terms.map { "%" + escapeLike(it) + "%" }, order, sqlLimit)
+            readMessages(base + like, chatArgs + query.terms.map { "%" + escapeLike(it) + "%" }, order, sqlLimit)
         }
         val name = query.from ?: return found
         val mine = value(Setting.ALIAS)
-        val theirs = db.rawQuery("SELECT alias FROM contact WHERE pubkey = ?", arrayOf(chat)).use { if (it.moveToFirst()) it.getString(0) else null }
+        val theirs = db.rawQuery("SELECT alias FROM contact WHERE pubkey = ?", arrayOf(link?.unifiedId ?: chat)).use { if (it.moveToFirst()) it.getString(0) else null }
         return found.filter { row ->
             val alias = aliasOf(row.sender) ?: if (row.fromMe) mine else theirs
             alias != null && alias.contains(name, ignoreCase = true)
@@ -837,6 +939,8 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             arrayOf(
                 "id", "uuid", "serverIndex", "type", "chat", "fromMe", "sender", "body", "msat", "timestamp", "tag",
                 "paymentHash", "status", "replyUuid", "threadUuid", "deleted", "firstSentAt", "autoResentAt",
+                "transport", "isControl", "reactionsJson", "editedAt", "stickerJson",
+                "signalAttachmentsJson", "signalLocalPath", "signalTimestamp", "nostrEventId",
             ),
             selection, args, null, null, orderBy, limit,
         ).use { cursor ->
@@ -861,6 +965,15 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                         deleted = cursor.getInt(15) != 0,
                         firstSentAt = if (cursor.isNull(16)) null else cursor.getLong(16),
                         autoResentAt = if (cursor.isNull(17)) null else cursor.getLong(17),
+                        transport = cursor.getString(18) ?: MessageTransport.SPHINX.raw,
+                        isControl = cursor.getInt(19) != 0,
+                        reactionsJson = cursor.getString(20),
+                        editedAt = if (cursor.isNull(21)) null else cursor.getLong(21),
+                        stickerJson = cursor.getString(22),
+                        signalAttachmentsJson = cursor.getString(23),
+                        signalLocalPath = cursor.getString(24),
+                        signalTimestamp = if (cursor.isNull(25)) null else cursor.getLong(25),
+                        nostrEventId = cursor.getString(26),
                     ),
                 )
             }
@@ -1198,7 +1311,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
     /// most 100: what a reconnect may send again (`Engine.resendRecent`) —
     /// PeelCore's `undeliveredSends(since:)`.
     fun undeliveredSends(since: Long): List<MessageRow> = readMessages(
-        "fromMe = 1 AND deleted = 0 AND status IN ('PENDING', 'FAILED') AND type IN (${SendRetry.RESENDABLE_TYPES.joinToString(",")}) " +
+        "transport = 'sphinx' AND fromMe = 1 AND deleted = 0 AND status IN ('PENDING', 'FAILED') AND type IN (${SendRetry.RESENDABLE_TYPES.joinToString(",")}) " +
             "AND COALESCE(msat, 0) = 0 AND autoResentAt IS NULL AND COALESCE(firstSentAt, timestamp) >= CAST(? AS INTEGER) " +
             "AND chat NOT IN (SELECT pubkey FROM contact WHERE isTribe = 1)",
         arrayOf(since.toString()), "COALESCE(firstSentAt, timestamp) ASC, id ASC",
@@ -1438,8 +1551,9 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
     /// message it targets (Tom: the server's badge counts all of them); our own
     /// boosts never do. The row badge, the app-icon total and read-all all sum
     /// this one count.
-    fun conversations(): List<ConversationRow> {
-        val rows = mutableListOf<ConversationRow>()
+    fun conversations(enabledTransports: Set<MessageTransport>? = null): List<ConversationRow> {
+        val raw = mutableListOf<ConversationRow>()
+        val allowedRaw = enabledTransports?.mapTo(hashSetOf()) { it.raw }
         helper.readableDatabase.rawQuery(
             """
             SELECT
@@ -1457,7 +1571,8 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                     WHERE m.chat = c.pubkey AND m.fromMe = 0 AND m.deleted = 0 AND m.type IN $COUNTED_TYPES),
                 p.type, p.body, p.deleted, p.fromMe, p.sender,
                 c.isNew, p.msat,
-                (p.type = 29 AND EXISTS (SELECT 1 FROM message t WHERE t.chat = p.chat AND t.uuid = p.replyUuid AND t.fromMe = 1))
+                (p.type = 29 AND EXISTS (SELECT 1 FROM message t WHERE t.chat = p.chat AND t.uuid = p.replyUuid AND t.fromMe = 1)),
+                c.transport
             FROM contact c
             LEFT JOIN message p ON p.id = (
                 SELECT id FROM message
@@ -1485,7 +1600,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             null,
         ).use { cursor ->
             while (cursor.moveToNext()) {
-                rows.add(
+                raw.add(
                     ConversationRow(
                         chat = cursor.getString(0),
                         alias = cursor.getString(1),
@@ -1505,9 +1620,62 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                         isNew = cursor.getInt(15) != 0,
                         previewMsat = if (cursor.isNull(16)) null else cursor.getLong(16),
                         previewBoostOnMine = !cursor.isNull(17) && cursor.getInt(17) != 0,
+                        transport = cursor.getString(18) ?: MessageTransport.SPHINX.raw,
                     ),
                 )
             }
+        }
+        // Omit disabled transports when `enabledTransports` is supplied (plan.md Contracts §2).
+        val visibleRaw = if (allowedRaw == null) raw else raw.filter { it.transport in allowedRaw }
+        // Fold any linked Signal / Nostr DMs into their unified row (`unifiedId`): hide secondary
+        // standalone rows, combine unread counts, and pick the newest message preview / timestamp
+        // across all linked transports (2-way or 3-way).
+        val links = contactLinks()
+        val rows = if (links.isEmpty()) {
+            visibleRaw
+        } else {
+            val byChat = visibleRaw.associateBy { it.chat }
+            val linksByUnified = links.associateBy { it.unifiedId }
+            val hiddenSecondaryIds = links.flatMap { link ->
+                link.chatIds.filter { it != link.unifiedId }
+            }.toSet()
+            visibleRaw.mapNotNull { row ->
+                if (row.chat in hiddenSecondaryIds) return@mapNotNull null
+                val link = linksByUnified[row.chat] ?: return@mapNotNull row
+                val secondaries = link.chatIds
+                    .filter { it != row.chat }
+                    .mapNotNull { byChat[it] }
+                val signalAllowed = allowedRaw == null || MessageTransport.SIGNAL.raw in allowedRaw
+                val nostrAllowed = allowedRaw == null || MessageTransport.NOSTR.raw in allowedRaw
+                var merged = row.copy(
+                    linkedSignalChat = link.signalChatId.takeIf { signalAllowed },
+                    linkedNostrChat = link.nostrChatId.takeIf { nostrAllowed },
+                    defaultTransport = link.defaultTransport.raw,
+                )
+                for (sec in secondaries) {
+                    val secNewer = (sec.lastTimestamp ?: Long.MIN_VALUE) > (merged.lastTimestamp ?: Long.MIN_VALUE)
+                    merged = merged.copy(
+                        alias = merged.alias?.takeIf { it.isNotEmpty() } ?: sec.alias,
+                        photoUrl = merged.photoUrl?.takeIf { it.isNotEmpty() } ?: sec.photoUrl,
+                        lastContent = if (secNewer) sec.lastContent else merged.lastContent,
+                        lastTimestamp = if (secNewer) sec.lastTimestamp else merged.lastTimestamp,
+                        lastFromMe = if (secNewer) sec.lastFromMe else merged.lastFromMe,
+                        unread = merged.unread + sec.unread,
+                        previewType = if (secNewer) sec.previewType else merged.previewType,
+                        previewBody = if (secNewer) sec.previewBody else merged.previewBody,
+                        previewDeleted = if (secNewer) sec.previewDeleted else merged.previewDeleted,
+                        previewFromMe = if (secNewer) sec.previewFromMe else merged.previewFromMe,
+                        previewSender = if (secNewer) sec.previewSender else merged.previewSender,
+                        previewMsat = if (secNewer) sec.previewMsat else merged.previewMsat,
+                        previewBoostOnMine = if (secNewer) sec.previewBoostOnMine else merged.previewBoostOnMine,
+                    )
+                }
+                merged
+            }.sortedWith(
+                compareBy<ConversationRow> { it.lastTimestamp == null }
+                    .thenByDescending { it.lastTimestamp ?: Long.MIN_VALUE }
+                    .thenBy { it.alias ?: "" },
+            )
         }
         // A chat on "mentions only" shows its unread mentions, which only
         // Kotlin can tell (`Mentions`): worked out only when one exists.
@@ -1575,7 +1743,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
 
     private fun readContact(db: SQLiteDatabase, pubkey: String): ContactRow? {
         db.query(
-            "contact", arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt"),
+            "contact", arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt", "transport"),
             "pubkey = ?", arrayOf(pubkey), null, null, null,
         ).use { cursor ->
             if (!cursor.moveToFirst()) return null
@@ -1589,6 +1757,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                 escrowMsat = cursor.getLong(6),
                 isNew = cursor.getInt(7) != 0,
                 addedAt = if (cursor.isNull(8)) null else cursor.getLong(8),
+                transport = cursor.getString(9) ?: MessageTransport.SPHINX.raw,
             )
         }
     }
@@ -1909,7 +2078,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
     /// The server indexes of a chat's messages of these [types] (PeelCore's `serverIndexes`).
     fun serverIndexes(chat: String, types: List<Int>): List<Long> {
         helper.readableDatabase.rawQuery(
-            "SELECT serverIndex FROM message WHERE chat = ? AND serverIndex IS NOT NULL AND type IN (${types.joinToString(",")}) ORDER BY serverIndex",
+            "SELECT serverIndex FROM message WHERE chat = ? AND transport = 'sphinx' AND serverIndex IS NOT NULL AND type IN (${types.joinToString(",")}) ORDER BY serverIndex",
             arrayOf(chat),
         ).use { c ->
             val out = mutableListOf<Long>()
@@ -2331,9 +2500,707 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         }
     }
 
+    // MARK: - Signal & Merged Contacts (plan.md Contracts §1–§2)
+
+    /// Where cached Signal attachments live for this account (inside Android's cache dir).
+    override fun signalMediaDir(): java.io.File {
+        val dir = java.io.File(appContext.cacheDir, "signal_media/${dbName.removeSuffix(".db")}")
+        dir.mkdirs()
+        return dir
+    }
+
+    /// Where cached Nostr attachments live for this account (inside Android's cache dir).
+    override fun nostrMediaDir(): java.io.File {
+        val dir = java.io.File(appContext.cacheDir, "nostr_media/${dbName.removeSuffix(".db")}")
+        dir.mkdirs()
+        return dir
+    }
+
+    /// Returns the `contact_link` matching a unified ID, Sphinx pubkey, Signal chat ID, or Nostr chat ID.
+    fun contactLink(chat: String): ContactLink? {
+        helper.readableDatabase.query(
+            "contact_link",
+            arrayOf("unifiedId", "sphinxPubkey", "signalChatId", "nostrChatId", "defaultTransport", "updatedAt"),
+            "unifiedId = ? OR sphinxPubkey = ? OR signalChatId = ? OR nostrChatId = ?",
+            arrayOf(chat, chat, chat, chat),
+            null, null, null, "1",
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            return ContactLink(
+                unifiedId = c.getString(0),
+                sphinxPubkey = if (c.isNull(1)) null else c.getString(1),
+                signalChatId = if (c.isNull(2)) null else c.getString(2),
+                nostrChatId = if (c.isNull(3)) null else c.getString(3),
+                defaultTransport = DefaultTransport.fromRaw(c.getString(4)),
+                updatedAt = c.getLong(5),
+            )
+        }
+    }
+
+    /// All active merged contact links.
+    fun contactLinks(): List<ContactLink> {
+        val out = mutableListOf<ContactLink>()
+        helper.readableDatabase.query(
+            "contact_link",
+            arrayOf("unifiedId", "sphinxPubkey", "signalChatId", "nostrChatId", "defaultTransport", "updatedAt"),
+            null, null, null, null, "updatedAt DESC",
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    ContactLink(
+                        unifiedId = c.getString(0),
+                        sphinxPubkey = if (c.isNull(1)) null else c.getString(1),
+                        signalChatId = if (c.isNull(2)) null else c.getString(2),
+                        nostrChatId = if (c.isNull(3)) null else c.getString(3),
+                        defaultTransport = DefaultTransport.fromRaw(c.getString(4)),
+                        updatedAt = c.getLong(5),
+                    ),
+                )
+            }
+        }
+        return out
+    }
+
+    /// Inserts or replaces a generalized multi-transport contact link (removing any conflicting prior
+    /// link on `unifiedId`, `sphinxPubkey`, `signalChatId`, or `nostrChatId` so UNIQUE constraints never throw).
+    fun upsertContactLink(link: ContactLink) {
+        require(link.endpointCount >= 2) { "contact_link requires at least 2 endpoints" }
+        val db = helper.writableDatabase
+        db.beginTransaction()
+        try {
+            val clauses = mutableListOf("unifiedId = ?")
+            val args = mutableListOf(link.unifiedId)
+            link.sphinxPubkey?.let { clauses.add("sphinxPubkey = ?"); args.add(it) }
+            link.signalChatId?.let { clauses.add("signalChatId = ?"); args.add(it) }
+            link.nostrChatId?.let { clauses.add("nostrChatId = ?"); args.add(it) }
+            db.delete("contact_link", clauses.joinToString(" OR "), args.toTypedArray())
+            val values = ContentValues().apply {
+                put("unifiedId", link.unifiedId)
+                if (link.sphinxPubkey != null) put("sphinxPubkey", link.sphinxPubkey) else putNull("sphinxPubkey")
+                if (link.signalChatId != null) put("signalChatId", link.signalChatId) else putNull("signalChatId")
+                if (link.nostrChatId != null) put("nostrChatId", link.nostrChatId) else putNull("nostrChatId")
+                put("defaultTransport", link.defaultTransport.raw)
+                put("updatedAt", link.updatedAt)
+            }
+            db.insertWithOnConflict("contact_link", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        contactsVersionFlow.value += 1
+    }
+
+    /// Removes a merged contact link by `unifiedId` (or any linked chat ID), returning the removed link if any.
+    fun deleteContactLink(chatOrUnifiedId: String): ContactLink? {
+        val existing = contactLink(chatOrUnifiedId) ?: return null
+        helper.writableDatabase.delete("contact_link", "unifiedId = ?", arrayOf(existing.unifiedId))
+        contactsVersionFlow.value += 1
+        return existing
+    }
+
+    /// Signal 1:1 contacts stored locally. Pass `unlinkedOnly = true` to list candidates for merging.
+    fun signalContacts(unlinkedOnly: Boolean = false): List<ContactRow> {
+        val selection = if (unlinkedOnly) {
+            "transport = 'signal' AND isTribe = 0 AND ready = 1 AND pubkey NOT IN (SELECT signalChatId FROM contact_link WHERE signalChatId IS NOT NULL)"
+        } else {
+            "transport = 'signal' AND isTribe = 0 AND ready = 1"
+        }
+        return queryTransportContacts(selection, MessageTransport.SIGNAL)
+    }
+
+    /// Nostr 1:1 contacts stored locally. Pass `unlinkedOnly = true` to list candidates for merging.
+    fun nostrContacts(unlinkedOnly: Boolean = false): List<ContactRow> {
+        val selection = if (unlinkedOnly) {
+            "transport = 'nostr' AND isTribe = 0 AND ready = 1 AND pubkey NOT IN (SELECT nostrChatId FROM contact_link WHERE nostrChatId IS NOT NULL)"
+        } else {
+            "transport = 'nostr' AND isTribe = 0 AND ready = 1"
+        }
+        return queryTransportContacts(selection, MessageTransport.NOSTR)
+    }
+
+    /// Sphinx 1:1 contacts stored locally. Pass `unlinkedOnly = true` to list candidates for merging.
+    fun sphinxContacts(unlinkedOnly: Boolean = false): List<ContactRow> {
+        val selection = if (unlinkedOnly) {
+            "transport = 'sphinx' AND isTribe = 0 AND ready = 1 AND pubkey NOT IN (SELECT sphinxPubkey FROM contact_link WHERE sphinxPubkey IS NOT NULL)"
+        } else {
+            "transport = 'sphinx' AND isTribe = 0 AND ready = 1"
+        }
+        return queryTransportContacts(selection, MessageTransport.SPHINX)
+    }
+
+    private fun queryTransportContacts(selection: String, defaultTransport: MessageTransport): List<ContactRow> {
+        val out = mutableListOf<ContactRow>()
+        helper.readableDatabase.query(
+            "contact",
+            arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt", "transport"),
+            selection, null, null, null, "COALESCE(alias, pubkey) ASC",
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    ContactRow(
+                        pubkey = c.getString(0),
+                        alias = c.getString(1),
+                        photoUrl = c.getString(2),
+                        isTribe = c.getInt(3) != 0,
+                        ready = c.getInt(4) != 0,
+                        pricePerMessageMsat = c.getLong(5),
+                        escrowMsat = c.getLong(6),
+                        isNew = c.getInt(7) != 0,
+                        addedAt = if (c.isNull(8)) null else c.getLong(8),
+                        transport = c.getString(9) ?: defaultTransport.raw,
+                    ),
+                )
+            }
+        }
+        return out
+    }
+
+    /// Creates or updates a Nostr contact, NIP-17 private group, or NIP-29 group in `contact` with `transport = 'nostr'`.
+    override fun upsertNostrContact(
+        chatId: String,
+        alias: String?,
+        photoUrl: String?,
+        isGroup: Boolean,
+        addedAt: Long?,
+    ) {
+        val db = helper.writableDatabase
+        val existing = readContact(db, chatId)
+        val resolvedAlias = alias?.takeIf { it.isNotBlank() } ?: existing?.alias
+        val resolvedPhoto = photoUrl?.takeIf { it.isNotBlank() } ?: existing?.photoUrl
+        val values = ContentValues().apply {
+            put("pubkey", chatId)
+            put("alias", resolvedAlias)
+            put("photoUrl", resolvedPhoto)
+            put("isTribe", if (isGroup) 1 else 0)
+            put("ready", 1)
+            put("pricePerMessageMsat", 0L)
+            put("escrowMsat", 0L)
+            put("isNew", if (existing?.isNew == true) 1 else 0)
+            put("addedAt", existing?.addedAt ?: addedAt ?: System.currentTimeMillis())
+            put("transport", MessageTransport.NOSTR.raw)
+        }
+        db.insertWithOnConflict("contact", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        contactsVersionFlow.value += 1
+    }
+
+    /// Inserts or updates a Nostr message (idempotent on `nostrEventId` or `uuid`, always tagged `transport = 'nostr'`).
+    /// Returns the row id in `message`.
+    fun upsertNostrMessage(row: MessageRow): Long {
+        val db = helper.writableDatabase
+        val content = if (row.deleted) null else searchContent(row.type, row.body)
+        val existingId = row.nostrEventId?.let { eid ->
+            db.rawQuery(
+                "SELECT id FROM message WHERE nostrEventId = ? AND chat = ?",
+                arrayOf(eid, row.chat),
+            ).use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+        } ?: row.uuid?.let { u ->
+            db.rawQuery("SELECT id FROM message WHERE uuid = ?", arrayOf(u)).use { c ->
+                if (c.moveToFirst()) c.getLong(0) else null
+            }
+        }
+        val values = ContentValues().apply {
+            put("uuid", row.uuid)
+            put("serverIndex", row.serverIndex)
+            put("type", row.type)
+            put("chat", row.chat)
+            put("fromMe", if (row.fromMe) 1 else 0)
+            put("sender", row.sender)
+            put("body", row.body)
+            put("msat", row.msat)
+            put("timestamp", row.timestamp)
+            put("tag", row.tag)
+            put("paymentHash", row.paymentHash)
+            put("status", row.status)
+            put("replyUuid", row.replyUuid)
+            put("threadUuid", row.threadUuid)
+            put("deleted", if (row.deleted) 1 else 0)
+            put("isControl", if (row.isControl) 1 else 0)
+            put("content", content)
+            put("transport", MessageTransport.NOSTR.raw)
+            put("reactionsJson", row.reactionsJson)
+            put("editedAt", row.editedAt)
+            put("stickerJson", row.stickerJson)
+            put("signalAttachmentsJson", row.signalAttachmentsJson)
+            put("signalLocalPath", row.signalLocalPath)
+            put("signalTimestamp", row.signalTimestamp ?: row.timestamp)
+            put("nostrEventId", row.nostrEventId)
+        }
+        return if (existingId != null) {
+            db.update("message", values, "id = ?", arrayOf(existingId.toString()))
+            existingId
+        } else {
+            db.insert("message", null, values)
+        }
+    }
+
+    /// Applies an emoji reaction (NIP-25) to the Nostr message identified by `targetEventId`.
+    override fun applyNostrReaction(
+        chatId: String,
+        targetEventId: String,
+        emoji: String,
+        sender: String,
+        timestamp: Long,
+    ): Boolean {
+        val db = helper.writableDatabase
+        val existing = readMessages(
+            "chat = ? AND transport = 'nostr' AND nostrEventId = ?",
+            arrayOf(chatId, targetEventId),
+            "id DESC",
+            "1",
+        ).firstOrNull() ?: readMessages(
+            "transport = 'nostr' AND nostrEventId = ?",
+            arrayOf(targetEventId),
+            "id DESC",
+            "1",
+        ).firstOrNull() ?: return false
+        val normalizedEmoji = if (emoji == "+" || emoji.isBlank()) "❤️" else emoji
+        val current = SignalReaction.decodeList(existing.reactionsJson).toMutableList()
+        current.removeAll { it.sender == sender && it.emoji == normalizedEmoji }
+        current.add(SignalReaction(emoji = normalizedEmoji, sender = sender, timestamp = timestamp))
+        val encoded = SignalReaction.encodeList(current)
+        val values = ContentValues().apply {
+            if (encoded != null) put("reactionsJson", encoded) else putNull("reactionsJson")
+        }
+        return db.update("message", values, "id = ?", arrayOf(existing.id.toString())) > 0
+    }
+
+    /// Applies a NIP-09 remote delete to the Nostr message identified by `targetEventId`.
+    override fun applyNostrDelete(chatId: String, targetEventId: String): Boolean {
+        val db = helper.writableDatabase
+        val values = ContentValues().apply {
+            put("deleted", 1)
+            putNull("body")
+            putNull("content")
+            putNull("stickerJson")
+            putNull("signalAttachmentsJson")
+            putNull("signalLocalPath")
+        }
+        val updated = db.update(
+            "message",
+            values,
+            "chat = ? AND transport = 'nostr' AND nostrEventId = ?",
+            arrayOf(chatId, targetEventId),
+        )
+        if (updated > 0) return true
+        return db.update(
+            "message",
+            values,
+            "transport = 'nostr' AND nostrEventId = ?",
+            arrayOf(targetEventId),
+        ) > 0
+    }
+
+    /// Records the cached local file path for a downloaded Nostr attachment.
+    override fun updateNostrAttachmentLocalPath(messageId: Long, attachmentId: String, localPath: String): Boolean =
+        updateSignalAttachmentLocalPath(messageId, attachmentId, localPath)
+
+    /// Advances the local read marker (`chatState.lastRead`) for a Nostr chat (never moves backwards).
+    override fun markNostrRead(chatId: String, upToIndex: Long): Boolean {
+        val db = helper.writableDatabase
+        val existing = readChatState(db, chatId)
+        val current = existing?.lastRead ?: -1L
+        if (upToIndex <= current) return false
+        val values = ContentValues().apply {
+            put("chat", chatId)
+            put("lastRead", upToIndex)
+            put("readPending", 0)
+            put("muteLevel", existing?.muteLevel ?: 0)
+            put("transport", MessageTransport.NOSTR.raw)
+        }
+        db.insertWithOnConflict("chatState", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        return true
+    }
+
+    /// Highest stored sequence index (`serverIndex`) for a Nostr chat, used when marking Nostr read.
+    override fun highestNostrIndex(chatId: String): Long? =
+        scalarLong("SELECT MAX(serverIndex) FROM message WHERE chat = ? AND transport = 'nostr'", arrayOf(chatId))
+
+    /// Creates or updates a Signal contact or Signal group in `contact` with `transport = 'signal'`.
+    override fun upsertSignalContact(chatId: String, alias: String?, isGroup: Boolean, addedAt: Long?) {
+        val db = helper.writableDatabase
+        val existing = readContact(db, chatId)
+        val resolvedAlias = alias?.takeIf { it.isNotBlank() } ?: existing?.alias
+        val values = ContentValues().apply {
+            put("pubkey", chatId)
+            put("alias", resolvedAlias)
+            put("photoUrl", existing?.photoUrl)
+            put("isTribe", if (isGroup) 1 else 0)
+            put("ready", 1)
+            put("pricePerMessageMsat", 0L)
+            put("escrowMsat", 0L)
+            put("isNew", if (existing?.isNew == true) 1 else 0)
+            put("addedAt", existing?.addedAt ?: addedAt ?: System.currentTimeMillis())
+            put("transport", MessageTransport.SIGNAL.raw)
+        }
+        db.insertWithOnConflict("contact", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        contactsVersionFlow.value += 1
+    }
+
+    /// Inserts or updates a Signal message (idempotent on `uuid`, always tagged `transport = 'signal'`).
+    /// Returns the row id in `message`.
+    fun upsertSignalMessage(row: MessageRow): Long {
+        val db = helper.writableDatabase
+        val content = if (row.deleted) null else searchContent(row.type, row.body)
+        val existingId = row.uuid?.let { u ->
+            db.rawQuery("SELECT id FROM message WHERE uuid = ?", arrayOf(u)).use { c ->
+                if (c.moveToFirst()) c.getLong(0) else null
+            }
+        }
+        val values = ContentValues().apply {
+            put("uuid", row.uuid)
+            put("serverIndex", row.serverIndex)
+            put("type", row.type)
+            put("chat", row.chat)
+            put("fromMe", if (row.fromMe) 1 else 0)
+            put("sender", row.sender)
+            put("body", row.body)
+            put("msat", row.msat)
+            put("timestamp", row.timestamp)
+            put("tag", row.tag)
+            put("paymentHash", row.paymentHash)
+            put("status", row.status)
+            put("replyUuid", row.replyUuid)
+            put("threadUuid", row.threadUuid)
+            put("deleted", if (row.deleted) 1 else 0)
+            put("isControl", if (row.isControl) 1 else 0)
+            put("content", content)
+            put("transport", MessageTransport.SIGNAL.raw)
+            put("reactionsJson", row.reactionsJson)
+            put("editedAt", row.editedAt)
+            put("stickerJson", row.stickerJson)
+            put("signalAttachmentsJson", row.signalAttachmentsJson)
+            put("signalLocalPath", row.signalLocalPath)
+            put("signalTimestamp", row.signalTimestamp ?: row.timestamp)
+        }
+        return if (existingId != null) {
+            db.update("message", values, "id = ?", arrayOf(existingId.toString()))
+            existingId
+        } else {
+            db.insert("message", null, values)
+        }
+    }
+
+    /// Applies an emoji reaction (add or remove) to the Signal message identified by `(chatId, targetTimestamp)`.
+    override fun applySignalReaction(
+        chatId: String,
+        targetTimestamp: Long,
+        emoji: String,
+        sender: String,
+        timestamp: Long,
+        remove: Boolean,
+    ): Boolean {
+        val db = helper.writableDatabase
+        val existing = readMessages(
+            "chat = ? AND transport = 'signal' AND signalTimestamp = ?",
+            arrayOf(chatId, targetTimestamp.toString()),
+            "id DESC",
+            "1",
+        ).firstOrNull() ?: return false
+        val current = SignalReaction.decodeList(existing.reactionsJson).toMutableList()
+        current.removeAll { it.sender == sender && (remove || it.emoji == emoji) }
+        if (!remove) {
+            current.add(SignalReaction(emoji = emoji, sender = sender, timestamp = timestamp))
+        }
+        val encoded = SignalReaction.encodeList(current)
+        val values = ContentValues().apply {
+            if (encoded != null) put("reactionsJson", encoded) else putNull("reactionsJson")
+        }
+        return db.update("message", values, "id = ?", arrayOf(existing.id.toString())) > 0
+    }
+
+    /// Applies a Signal remote edit to the message identified by `(chatId, targetTimestamp)`.
+    override fun applySignalEdit(chatId: String, targetTimestamp: Long, newText: String, editedAt: Long): Boolean {
+        val db = helper.writableDatabase
+        val existing = readMessages(
+            "chat = ? AND transport = 'signal' AND signalTimestamp = ?",
+            arrayOf(chatId, targetTimestamp.toString()),
+            "id DESC",
+            "1",
+        ).firstOrNull() ?: return false
+        val bodyObj = try {
+            JSONObject(existing.body ?: "{}")
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        bodyObj.put("content", newText)
+        val newBody = bodyObj.toString()
+        val values = ContentValues().apply {
+            put("body", newBody)
+            put("content", newText.takeIf { it.isNotBlank() })
+            put("editedAt", editedAt)
+        }
+        return db.update("message", values, "id = ?", arrayOf(existing.id.toString())) > 0
+    }
+
+    /// Applies a Signal remote delete to the message identified by `(chatId, targetTimestamp)`.
+    override fun applySignalDelete(chatId: String, targetTimestamp: Long): Boolean {
+        val db = helper.writableDatabase
+        val values = ContentValues().apply {
+            put("deleted", 1)
+            putNull("body")
+            putNull("content")
+            putNull("stickerJson")
+            putNull("signalAttachmentsJson")
+            putNull("signalLocalPath")
+        }
+        return db.update(
+            "message",
+            values,
+            "chat = ? AND transport = 'signal' AND signalTimestamp = ?",
+            arrayOf(chatId, targetTimestamp.toString()),
+        ) > 0
+    }
+
+    /// Records the cached local file path for a downloaded Signal attachment.
+    override fun updateSignalAttachmentLocalPath(messageId: Long, attachmentId: String, localPath: String): Boolean {
+        val existing = message(messageId) ?: return false
+        val updated = SignalAttachmentRef.decodeList(existing.signalAttachmentsJson).map { ref ->
+            if (ref.id == attachmentId) ref.copy(localPath = localPath) else ref
+        }
+        val values = ContentValues().apply {
+            put("signalLocalPath", existing.signalLocalPath ?: localPath)
+            SignalAttachmentRef.encodeList(updated)?.let { put("signalAttachmentsJson", it) }
+        }
+        return helper.writableDatabase.update("message", values, "id = ?", arrayOf(messageId.toString())) > 0
+    }
+
+    /// Advances the local read marker (`chatState.lastRead`) for a Signal chat (never moves backwards).
+    override fun markSignalRead(chatId: String, upToIndex: Long): Boolean {
+        val db = helper.writableDatabase
+        val existing = readChatState(db, chatId)
+        val current = existing?.lastRead ?: -1L
+        if (upToIndex <= current) return false
+        val values = ContentValues().apply {
+            put("chat", chatId)
+            put("lastRead", upToIndex)
+            put("readPending", 0)
+            put("muteLevel", existing?.muteLevel ?: 0)
+            put("transport", MessageTransport.SIGNAL.raw)
+        }
+        db.insertWithOnConflict("chatState", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        return true
+    }
+
+    /// Highest stored sequence index (`serverIndex`) for a Signal chat, used when marking Signal read.
+    override fun highestSignalIndex(chatId: String): Long? =
+        scalarLong("SELECT MAX(serverIndex) FROM message WHERE chat = ? AND transport = 'signal'", arrayOf(chatId))
+
+    // MARK: - Opt-in Messaging Protocols (`peel.enabled_protocols`) & Wipe (plan.md Contracts §1–§2, d3 = b)
+
+    private val enabledProtocolsVersionFlow = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val enabledProtocolsVersion: kotlinx.coroutines.flow.StateFlow<Long> = enabledProtocolsVersionFlow
+
+    /// Reads the locally stored `EnabledProtocols` (defaults to empty `[]`, pure Sphinx).
+    fun enabledProtocols(): com.sphinx.peel.transport.core.EnabledProtocols =
+        com.sphinx.peel.transport.core.EnabledProtocols.decode(value(Setting.ENABLED_PROTOCOLS))
+            ?: com.sphinx.peel.transport.core.EnabledProtocols.EMPTY
+
+    /// Returns the locally stored `EnabledProtocols` if explicitly saved, else null.
+    fun rawEnabledProtocols(): com.sphinx.peel.transport.core.EnabledProtocols? =
+        com.sphinx.peel.transport.core.EnabledProtocols.decode(value(Setting.ENABLED_PROTOCOLS))
+
+    /// Persists `EnabledProtocols` locally and bumps reactive observers.
+    fun saveEnabledProtocols(value: com.sphinx.peel.transport.core.EnabledProtocols) {
+        apply(Commit(settings = mapOf(Setting.ENABLED_PROTOCOLS to value.encode())))
+        enabledProtocolsVersionFlow.value += 1
+        contactsVersionFlow.value += 1
+    }
+
+    /// Active transports allowed in chat lists, search, and contact details (always includes SPHINX).
+    fun enabledTransports(): Set<MessageTransport> = buildSet {
+        add(MessageTransport.SPHINX)
+        for (id in enabledProtocols().protocols) {
+            add(id.toMessageTransport())
+        }
+    }
+
+    /// Wipes all local data for a removed messaging protocol (`SIGNAL` or `NOSTR`, plan.md `d3 = b`):
+    /// contacts, messages (plus FTS5 index via trigger), chatState, `contact_link` references
+    /// (downgrading 3-way links to 2-way or deleting 2-way links), cursors, credentials, and cached media.
+    fun wipeTransportData(transport: MessageTransport) {
+        require(transport != MessageTransport.SPHINX) { "Sphinx core data cannot be wiped via wipeTransportData" }
+        val db = helper.writableDatabase
+        db.beginTransaction()
+        try {
+            val raw = transport.raw
+            // Delete messages (triggers `messageText_ad` to clean FTS5 index).
+            db.delete("message", "transport = ?", arrayOf(raw))
+            // Delete chatState rows for this transport or its contacts.
+            db.delete(
+                "chatState",
+                "transport = ? OR chat IN (SELECT pubkey FROM contact WHERE transport = ?)",
+                arrayOf(raw, raw),
+            )
+            // Delete contacts belonging to this transport.
+            db.delete("contact", "transport = ?", arrayOf(raw))
+            // Clean or downgrade contact_link rows referencing this transport.
+            val links = contactLinks()
+            for (link in links) {
+                if (!link.supports(transport)) continue
+                val nextSphinx = if (transport == MessageTransport.SPHINX) null else link.sphinxPubkey
+                val nextSignal = if (transport == MessageTransport.SIGNAL) null else link.signalChatId
+                val nextNostr = if (transport == MessageTransport.NOSTR) null else link.nostrChatId
+                val remainingCount = listOfNotNull(nextSphinx, nextSignal, nextNostr).size
+                db.delete("contact_link", "unifiedId = ?", arrayOf(link.unifiedId))
+                if (remainingCount >= 2) {
+                    val nextUnified = ContactLink.canonicalUnifiedId(nextSphinx, nextSignal, nextNostr)!!
+                    val nextDefault = if (link.defaultTransport.concreteTransport == transport) {
+                        DefaultTransport.LAST_USED
+                    } else {
+                        link.defaultTransport
+                    }
+                    val values = ContentValues().apply {
+                        put("unifiedId", nextUnified)
+                        if (nextSphinx != null) put("sphinxPubkey", nextSphinx) else putNull("sphinxPubkey")
+                        if (nextSignal != null) put("signalChatId", nextSignal) else putNull("signalChatId")
+                        if (nextNostr != null) put("nostrChatId", nextNostr) else putNull("nostrChatId")
+                        put("defaultTransport", nextDefault.raw)
+                        put("updatedAt", System.currentTimeMillis())
+                    }
+                    db.insertWithOnConflict("contact_link", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                }
+            }
+            // Clear protocol settings (cursors & linked credentials).
+            val keysToClear = when (transport) {
+                MessageTransport.SIGNAL -> listOf(
+                    Setting.SIGNAL_CURSOR,
+                    Setting.SIGNAL_LINKED_ACCOUNT,
+                    Setting.SIGNAL_LINKED_ACI,
+                )
+                MessageTransport.NOSTR -> listOf(
+                    Setting.NOSTR_CURSOR,
+                    Setting.NOSTR_PUBKEY,
+                    Setting.NOSTR_NPUB,
+                    Setting.NOSTR_MODE,
+                )
+                MessageTransport.SPHINX -> emptyList()
+            }
+            for (s in keysToClear) {
+                db.delete("setting", "key = ?", arrayOf(s.key))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        // Delete cached media directory.
+        val mediaDir = when (transport) {
+            MessageTransport.SIGNAL -> java.io.File(appContext.cacheDir, "signal_media/${dbName.removeSuffix(".db")}")
+            MessageTransport.NOSTR -> java.io.File(appContext.cacheDir, "nostr_media/${dbName.removeSuffix(".db")}")
+            MessageTransport.SPHINX -> null
+        }
+        mediaDir?.deleteRecursively()
+        contactsVersionFlow.value += 1
+    }
+
+    // MARK: - SignalStoragePort
+
+    override fun signalLinkedAccount(): String? = value(Setting.SIGNAL_LINKED_ACCOUNT)?.takeIf { it.isNotBlank() }
+    override fun signalLinkedAci(): String? = value(Setting.SIGNAL_LINKED_ACI)?.takeIf { it.isNotBlank() }
+    override fun signalCursor(): Long = value(Setting.SIGNAL_CURSOR)?.toLongOrNull() ?: 0L
+
+    override fun saveSignalIdentity(account: String?, aci: String?) {
+        val updates = buildMap<Setting, String> {
+            account?.let { put(Setting.SIGNAL_LINKED_ACCOUNT, it) }
+            aci?.let { put(Setting.SIGNAL_LINKED_ACI, it) }
+        }
+        if (updates.isNotEmpty()) apply(Commit(settings = updates))
+    }
+
+    override fun clearSignalIdentity() {
+        apply(
+            Commit(
+                settings = mapOf(
+                    Setting.SIGNAL_LINKED_ACCOUNT to "",
+                    Setting.SIGNAL_LINKED_ACI to "",
+                ),
+            ),
+        )
+    }
+
+    override fun saveSignalCursor(seq: Long) {
+        apply(Commit(settings = mapOf(Setting.SIGNAL_CURSOR to seq.toString())))
+    }
+
+    override fun upsertSignalMessageRecord(record: com.sphinx.peel.transport.core.TransportMessageRecord) {
+        upsertSignalMessage(record.toMessageRow())
+    }
+
+    override fun recentIncomingSignalTimestamps(chatId: String, limit: Int): List<Long> =
+        messages(chatId)
+            .filter { it.transport == MessageTransport.SIGNAL.raw && !it.fromMe && !it.deleted && it.signalTimestamp != null }
+            .takeLast(limit)
+            .mapNotNull { it.signalTimestamp }
+
+    override fun wipeSignalData() = wipeTransportData(MessageTransport.SIGNAL)
+
+    // MARK: - NostrStoragePort
+
+    override fun nostrPubkey(): String? = value(Setting.NOSTR_PUBKEY)?.takeIf { it.isNotBlank() }
+    override fun nostrNpub(): String? = value(Setting.NOSTR_NPUB)?.takeIf { it.isNotBlank() }
+    override fun nostrMode(): String? = value(Setting.NOSTR_MODE)?.takeIf { it.isNotBlank() }
+    override fun nostrCursor(): Long = value(Setting.NOSTR_CURSOR)?.toLongOrNull() ?: 0L
+
+    override fun saveNostrIdentity(pubkey: String?, npub: String?, mode: String?) {
+        val updates = buildMap<Setting, String> {
+            if (!pubkey.isNullOrBlank()) put(Setting.NOSTR_PUBKEY, pubkey)
+            if (!npub.isNullOrBlank()) put(Setting.NOSTR_NPUB, npub)
+            if (!mode.isNullOrBlank()) put(Setting.NOSTR_MODE, mode)
+        }
+        if (updates.isNotEmpty()) apply(Commit(settings = updates))
+    }
+
+    override fun clearNostrIdentity() {
+        apply(
+            Commit(
+                settings = mapOf(
+                    Setting.NOSTR_PUBKEY to "",
+                    Setting.NOSTR_NPUB to "",
+                    Setting.NOSTR_MODE to "",
+                ),
+            ),
+        )
+    }
+
+    override fun saveNostrCursor(seq: Long) {
+        apply(Commit(settings = mapOf(Setting.NOSTR_CURSOR to seq.toString())))
+    }
+
+    override fun upsertNostrMessageRecord(record: com.sphinx.peel.transport.core.TransportMessageRecord) {
+        upsertNostrMessage(record.toMessageRow())
+    }
+
+    override fun wipeNostrData() = wipeTransportData(MessageTransport.NOSTR)
+
+    private fun com.sphinx.peel.transport.core.TransportMessageRecord.toMessageRow(): MessageRow = MessageRow(
+        uuid = uuid,
+        serverIndex = serverIndex,
+        type = type,
+        chat = chat,
+        fromMe = fromMe,
+        sender = sender,
+        body = body,
+        msat = null,
+        timestamp = timestamp,
+        tag = null,
+        paymentHash = null,
+        status = status,
+        replyUuid = replyUuid,
+        threadUuid = null,
+        deleted = deleted,
+        transport = transport,
+        isControl = false,
+        reactionsJson = reactionsJson,
+        editedAt = null,
+        stickerJson = stickerJson,
+        signalAttachmentsJson = signalAttachmentsJson,
+        signalLocalPath = null,
+        signalTimestamp = signalTimestamp,
+        nostrEventId = nostrEventId,
+    )
+
     companion object {
         /// The schema version the app's database is at (a seam: tests assert it rather than a number of their own).
-        const val VERSION = 22
+        const val VERSION = 24
     }
 
     fun deleteAccount() {
@@ -2372,6 +3239,8 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             v20(db)
             v21(db)
             v22(db)
+            v23(db)
+            v24(db)
         }
 
         // Append only, same rule PeelCore's migrator follows: a new version
@@ -2399,6 +3268,8 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             if (oldVersion < 20) v20(db)
             if (oldVersion < 21) v21(db)
             if (oldVersion < 22) v22(db)
+            if (oldVersion < 23) v23(db)
+            if (oldVersion < 24) v24(db)
         }
 
         private fun v1(db: SQLiteDatabase) {
@@ -2423,6 +3294,103 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             }
             if (!hasTimes) return
             db.execSQL("UPDATE contact SET addedAt = (SELECT MIN(timestamp) FROM message WHERE chat = contact.pubkey) WHERE addedAt IS NULL")
+        }
+
+        // Multi-transport Signal support (PeelCore v46, plan.md Contracts §1–§2):
+        // - `transport` ("sphinx" default, "signal" for Signal) on `contact`, `message`, and `chatState`.
+        // - `contact_link` table storing merged Sphinx + Signal contacts.
+        // - Signal all-format fields on `message`: reactionsJson, editedAt, stickerJson,
+        //   signalAttachmentsJson, signalLocalPath, signalTimestamp.
+        private fun addColumnIfMissing(db: SQLiteDatabase, table: String, column: String, spec: String) {
+            val hasColumn = db.rawQuery("PRAGMA table_info($table)", null).use { c ->
+                generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow("name")) else null }
+                    .any { it == column }
+            }
+            if (!hasColumn) {
+                db.execSQL("ALTER TABLE $table ADD COLUMN $column $spec")
+            }
+        }
+
+        private fun v23(db: SQLiteDatabase) {
+            addColumnIfMissing(db, "contact", "transport", "TEXT NOT NULL DEFAULT 'sphinx'")
+            addColumnIfMissing(db, "message", "transport", "TEXT NOT NULL DEFAULT 'sphinx'")
+            addColumnIfMissing(db, "message", "reactionsJson", "TEXT")
+            addColumnIfMissing(db, "message", "editedAt", "INTEGER")
+            addColumnIfMissing(db, "message", "stickerJson", "TEXT")
+            addColumnIfMissing(db, "message", "signalAttachmentsJson", "TEXT")
+            addColumnIfMissing(db, "message", "signalLocalPath", "TEXT")
+            addColumnIfMissing(db, "message", "signalTimestamp", "INTEGER")
+            val hasChatState = db.rawQuery(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'chatState'",
+                null,
+            ).use { it.moveToFirst() }
+            if (hasChatState) {
+                addColumnIfMissing(db, "chatState", "transport", "TEXT NOT NULL DEFAULT 'sphinx'")
+            }
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS contact_link (
+                    unifiedId TEXT PRIMARY KEY NOT NULL,
+                    sphinxPubkey TEXT NOT NULL UNIQUE,
+                    signalChatId TEXT NOT NULL UNIQUE,
+                    defaultTransport TEXT NOT NULL DEFAULT 'last_used',
+                    updatedAt INTEGER NOT NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS message_chat_signalTimestamp ON message (chat, signalTimestamp)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS message_transport ON message (transport)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS contact_transport ON contact (transport)")
+        }
+
+        // Generalized N-transport Nostr support (PeelCore v47, plan.md Contracts §1–§2):
+        // - Rebuilds `contact_link` with nullable UNIQUE `sphinxPubkey`, `signalChatId`,
+        //   `nostrChatId` + `CHECK (>= 2)` so any 2-way or 3-way merge is stored cleanly,
+        //   migrating all v23 Sphinx+Signal links losslessly.
+        // - Adds `nostrEventId TEXT` + index on `message` for NIP-17/NIP-04/NIP-29
+        //   deduplication, replies, NIP-25 reactions, and NIP-09 deletes.
+        private fun v24(db: SQLiteDatabase) {
+            addColumnIfMissing(db, "message", "nostrEventId", "TEXT")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_message_nostrEventId ON message (nostrEventId)")
+
+            val hasNostrLinkCol = db.rawQuery("PRAGMA table_info(contact_link)", null).use { c ->
+                generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow("name")) else null }
+                    .any { it == "nostrChatId" }
+            }
+            if (!hasNostrLinkCol) {
+                db.execSQL(
+                    """
+                    CREATE TABLE contact_link_v24 (
+                        unifiedId TEXT PRIMARY KEY NOT NULL,
+                        sphinxPubkey TEXT UNIQUE,
+                        signalChatId TEXT UNIQUE,
+                        nostrChatId TEXT UNIQUE,
+                        defaultTransport TEXT NOT NULL DEFAULT 'last_used',
+                        updatedAt INTEGER NOT NULL,
+                        CHECK (
+                            (CASE WHEN sphinxPubkey IS NOT NULL THEN 1 ELSE 0 END) +
+                            (CASE WHEN signalChatId IS NOT NULL THEN 1 ELSE 0 END) +
+                            (CASE WHEN nostrChatId IS NOT NULL THEN 1 ELSE 0 END) >= 2
+                        )
+                    )
+                    """.trimIndent(),
+                )
+                val hasOld = db.rawQuery(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'contact_link'",
+                    null,
+                ).use { it.moveToFirst() }
+                if (hasOld) {
+                    db.execSQL(
+                        """
+                        INSERT INTO contact_link_v24 (unifiedId, sphinxPubkey, signalChatId, nostrChatId, defaultTransport, updatedAt)
+                        SELECT unifiedId, sphinxPubkey, signalChatId, NULL, defaultTransport, updatedAt
+                        FROM contact_link
+                        """.trimIndent(),
+                    )
+                    db.execSQL("DROP TABLE contact_link")
+                }
+                db.execSQL("ALTER TABLE contact_link_v24 RENAME TO contact_link")
+            }
         }
 
         private fun v2(db: SQLiteDatabase) {

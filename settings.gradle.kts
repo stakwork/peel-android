@@ -17,4 +17,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Peel"
-include(":app", ":sphinxrs")
+include(":app", ":sphinxrs", ":transport-core", ":transport-signal", ":transport-nostr")

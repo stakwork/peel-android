@@ -128,14 +128,38 @@ fun Avatar(
 /// ported.
 @Composable
 fun ConversationAvatar(conversation: ConversationRow, size: Dp, modifier: Modifier = Modifier) {
-    Avatar(
-        name = conversation.name,
-        url = conversation.photoUrl,
-        size = size,
-        hue = PersonHue.of(conversation.chat),
-        shape = if (conversation.isTribe) AvatarShape.ROUNDED_SQUARE else AvatarShape.CIRCLE,
-        modifier = modifier,
-    )
+    if (conversation.isSignalOnly || conversation.isNostrOnly) {
+        val badgeSize = (size.value * 0.40f).coerceIn(14f, 24f).dp
+        Box(modifier = modifier.size(size)) {
+            Avatar(
+                name = conversation.name,
+                url = conversation.photoUrl,
+                size = size,
+                hue = PersonHue.of(conversation.chat),
+                shape = if (conversation.isTribe) AvatarShape.ROUNDED_SQUARE else AvatarShape.CIRCLE,
+            )
+            if (conversation.isSignalOnly) {
+                SignalLogoBadge(
+                    size = badgeSize,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                )
+            } else {
+                NostrLogoBadge(
+                    size = badgeSize,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                )
+            }
+        }
+    } else {
+        Avatar(
+            name = conversation.name,
+            url = conversation.photoUrl,
+            size = size,
+            hue = PersonHue.of(conversation.chat),
+            shape = if (conversation.isTribe) AvatarShape.ROUNDED_SQUARE else AvatarShape.CIRCLE,
+            modifier = modifier,
+        )
+    }
 }
 
 /// The same vertical orange gradient `ic_launcher_background` fills the

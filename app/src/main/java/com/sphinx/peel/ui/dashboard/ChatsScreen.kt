@@ -227,6 +227,11 @@ private fun ChatListBody(
     val pendingInvites = listState.pendingInvites
     var refresh by remember { mutableStateOf(0) }
     val restoreProgress by engine.restoreProgress.collectAsState()
+    val enabledProtocolsVersion by storage.enabledProtocolsVersion.collectAsState()
+    val signalEngine by com.sphinx.peel.engine.SignalRuntime.engineFlow.collectAsState()
+    val signalState by (signalEngine?.state?.collectAsState() ?: remember { mutableStateOf(com.sphinx.peel.engine.SignalState()) })
+    val nostrEngine by com.sphinx.peel.engine.NostrRuntime.engineFlow.collectAsState()
+    val nostrState by (nostrEngine?.state?.collectAsState() ?: remember { mutableStateOf(com.sphinx.peel.engine.NostrState()) })
     val liveCalls = rememberLiveCallCounts(engine, storage)
     val layout = layoutState.layout
 
@@ -237,9 +242,10 @@ private fun ChatListBody(
     suspend fun reload() {
         // One background hop for all reads, then publish together so the list never shows half-updated.
         val alias = storage.value(Setting.ALIAS)?.takeIf { it.isNotEmpty() } ?: "You"
+        val enabledTransports = storage.enabledTransports()
         val read = withContext(Dispatchers.IO) {
             listOf(
-                storage.conversations(),
+                storage.conversations(enabledTransports = enabledTransports),
                 storage.unreadMentions(alias),
                 storage.unreadThreadCount().toLong(),
                 storage.invites().filter { it.isPending },
@@ -255,7 +261,7 @@ private fun ChatListBody(
         }
     }
     // `refresh`: a row action (read, unread, mute) just changed something.
-    LaunchedEffect(restoreProgress, refresh) { reload() }
+    LaunchedEffect(restoreProgress, refresh, enabledProtocolsVersion, signalState.version, nostrState.version) { reload() }
     LaunchedEffect(Unit) {
         while (true) {
             delay(3_000)
