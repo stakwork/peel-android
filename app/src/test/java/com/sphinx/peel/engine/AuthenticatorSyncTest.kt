@@ -1,8 +1,11 @@
 package com.sphinx.peel.engine
 
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.sphinx.peel.account.FakeWall
 import com.sphinx.peel.account.KeystoreAuthenticatorStore
+import com.sphinx.peel.storage.Setting
 import com.sphinx.peel.storage.Storage
 import java.io.File
 import java.nio.file.Files
@@ -127,18 +130,58 @@ class AuthenticatorSyncTest {
         assertTrue(AuthenticatorVaultData.load(storeB).entries.isEmpty())
         assertEquals(1, AuthenticatorVaultData.load(storeB).tombstones.size)
 
-        // Verify a real Robolectric Storage SQLite database has zero peel.totp rows or secrets.
-        val storage = Storage(ApplicationProvider.getApplicationContext(), account = "auth-iso-${System.nanoTime()}")
-        val db = storage.readableDatabase
-        val cursor = db.rawQuery("SELECT key, value FROM setting", null)
-        cursor.use {
-            while (it.moveToNext()) {
-                val k = it.getString(0) ?: ""
-                val v = it.getString(1) ?: ""
-                assertFalse(k.contains("totp", ignoreCase = true))
-                assertFalse(v.contains(secret))
+        // Verify a real Robolectric Storage SQLite database has zero peel.totp tables, rows, or secrets.
+        assertTrue(Setting.entries.none { it.name.contains("TOTP", ignoreCase = true) || it.key.contains("totp", ignoreCase = true) })
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val account = "auth-iso-${System.nanoTime()}"
+        val storage = Storage(context, account = account)
+        storage.apply(Storage.Commit(settings = mapOf(Setting.BOOST_AMOUNT_MSAT to "500000")))
+        val dbFile = context.getDatabasePath("peel-$account.db")
+        assertTrue(dbFile.exists())
+        SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null).use { tables ->
+                while (tables.moveToNext()) {
+                    val tableName = tables.getString(0) ?: ""
+                    assertFalse(tableName.contains("totp", ignoreCase = true))
+                    assertFalse(tableName.contains("authenticator", ignoreCase = true))
+                }
+            }
+            db.rawQuery("SELECT key, value FROM setting", null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val k = cursor.getString(0) ?: ""
+                    val v = cursor.getString(1) ?: ""
+                    assertFalse(k.contains("totp", ignoreCase = true))
+                    assertFalse(v.contains(secret))
+                }
             }
         }
+        assertFalse(
+            "plaintext secret must never appear in SQLite file",
+            String(dbFile.readBytes(), Charsets.ISO_8859_1).contains(secret),
+        )
         storage.close()
+    }
+
+    @Test
+    fun `locked keystore fails vault load without disturbing remote peel totp items`() {
+        val key = AuthenticatorCrypto.vaultKey(seed)
+        val wall = FakeWall()
+        val (store, _) = tempStore(wall)
+        val uri = TotpUri.create("GitHub", "alice@example.com", "AAISEM2EKVTHPCEZVK54ZXPO74ABCIRT")
+        val (vault, saved) = AuthenticatorVaultData().adding(uri, nowSeconds = 1_765_843_200L)
+        vault.save(store)
+
+        val file = PreferencesFile.empty()
+        file.setTipAmount(100L, 10L)
+        file.setTotpItem(saved.id, AuthenticatorCrypto.seal(AuthenticatorSyncPayload.Live(saved), key), saved.updatedAt)
+
+        // When the Keystore is locked/unavailable, reading the store fails cleanly while
+        // the preferences file retains all remote peel.totp and other preference items untouched.
+        wall.broken = true
+        val loaded = runCatching { AuthenticatorVaultData.load(store) }.getOrNull()
+        assertNull(loaded)
+        val reparsed = PreferencesFile.parse(file.text())
+        assertEquals(100L to 10L, reparsed.tipAmount())
+        assertEquals(listOf(saved.id), reparsed.totpItems().map { it.id })
     }
 }
