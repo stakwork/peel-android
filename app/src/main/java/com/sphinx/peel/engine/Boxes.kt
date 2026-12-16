@@ -285,6 +285,15 @@ class BoxesModel(
         return page(server)?.alone(shown.query, shown.value, title)
     }
 
+    /// The linked box [url] points at and the app it names there ([BoxLink.appLink]): a box's app link tapped in a message (a
+    /// tribe alert's "Chat with Jamie"), to open as its member rather than in the browser. Null for any other link.
+    fun appLink(url: String): Pair<BoxLink, StrutAppLink>? =
+        links.firstNotNullOfOrNull { box -> box.appLink(url)?.let { box to it } }
+
+    /// [link]'s app on [box]'s own strut UI as its member, at the view it names (its `input`): through [page], so its token is
+    /// checked first and renewed once on a 401, and never in the address. Null with why in [problem] (or [notice]).
+    suspend fun page(box: BoxLink, link: StrutAppLink): OrgPageRequest? = page(box)?.app(link, title = link.app.app)
+
     /// Whether [page] is a box's this account is linked to: it stays open while the box does.
     fun shows(page: OrgPageRequest): Boolean = links.any { it.peer == page.peer }
 
