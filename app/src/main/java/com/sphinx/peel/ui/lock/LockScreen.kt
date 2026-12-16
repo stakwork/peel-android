@@ -86,7 +86,12 @@ fun LockScreen(
     }
 
     suspend fun openEngine(mnemonic: String): Engine =
-        existing ?: withContext(Dispatchers.Default) { Engine(mnemonic, storage).also { it.start() } }
+        existing ?: withContext(Dispatchers.Default) {
+            Engine(mnemonic, storage).also {
+                it.configureAuthenticator(com.sphinx.peel.account.KeystoreAuthenticatorStore(context.applicationContext))
+                it.start()
+            }
+        }
 
     /// With the remembered PIN: no prompt. Anything wrong drops to the keypad.
     suspend fun openWithRemembered() {

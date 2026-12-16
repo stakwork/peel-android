@@ -405,4 +405,26 @@ class OrgPageHostTest {
         // onCreateWindow with no transport opens nothing.
         assertFalse(chrome.onCreateWindow(web, false, true, Message.obtain()))
     }
+
+    @Test fun `otpauth link in embedded org page routes to authenticator only on tap`() {
+        val authLinks = mutableListOf<String>()
+        val authClient = OrgPageClient(controller, { outside += it }, { clock }, openAuthenticator = { authLinks += it })
+        val authChrome = OrgPageChromeClient(controller, { outside += it }, { clock }, openAuthenticator = { authLinks += it })
+        val totp = "otpauth://totp/Stadeum:tom?secret=JBSWY3DPEHPK3PXP"
+        controller.lastTouchAt = 9_900
+
+        // Scripted navigation (no gesture): blocked and not forwarded.
+        assertTrue(authClient.shouldOverrideUrlLoading(web, Req(totp, main = true, gesture = false)))
+        assertTrue(authLinks.isEmpty())
+
+        // User tap: cancelled in WebView and forwarded to authenticator handler (never outside browser).
+        assertTrue(authClient.shouldOverrideUrlLoading(web, Req(totp, main = true, gesture = true)))
+        assertEquals(listOf(totp), authLinks)
+        assertTrue(outside.isEmpty())
+
+        // target=_blank user tap: forwarded to authenticator handler.
+        authChrome.openWindow(web, totp, isUserGesture = true)
+        assertEquals(listOf(totp, totp), authLinks)
+        assertTrue(outside.isEmpty())
+    }
 }

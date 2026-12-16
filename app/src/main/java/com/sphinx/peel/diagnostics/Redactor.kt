@@ -172,6 +172,9 @@ class Redactor(allow: List<String> = emptyList(), knownNames: List<String> = emp
     )
 
     private val keys = listOf(
+        // 2FA authenticator setup URIs and `secret=` parameters must never survive redaction.
+        Rule("\\botpauth(?:-migration)?://\\S+", "[key]", ignoreCase = true),
+        Rule("(?<![A-Za-z0-9_])(secret)\\s*=\\s*[^&\\s\"'()\\]}>,;]+", "$1=[key]", ignoreCase = true),
         // 12 or more lowercase words in a row: a recovery phrase, or prose.
         Rule("\\b(?:[a-z]{3,8}\\s+){11,}[a-z]{3,8}\\b", "[key]"),
         Rule("\\b[xyz]prv[1-9A-HJ-NP-Za-km-z]{20,}", "[key]"),
@@ -200,6 +203,8 @@ object DetailRedaction {
     const val DETAIL_LIMIT = 200
 
     private val emailRule = Regex("[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}")
+    private val otpauthRule = Regex("\\botpauth(?:-migration)?://\\S+", RegexOption.IGNORE_CASE)
+    private val secretParamRule = Regex("(?<![A-Za-z0-9_])(secret)\\s*=\\s*[^&\\s\"'()\\]}>,;]+", RegexOption.IGNORE_CASE)
     private val urlRule = Regex("([A-Za-z][A-Za-z0-9+.\\-]*://[^\\s/?#]+)[/?#]\\S*")
     private val invoiceRule = Regex("\\b(?:lnbcrt|lntbs|lnbc|lntb)[0-9a-z]{10,}", RegexOption.IGNORE_CASE)
     private val hexRule = Regex("\\b[0-9a-fA-F]{16,}\\b")
@@ -207,6 +212,8 @@ object DetailRedaction {
 
     fun redact(text: String): String {
         var out = text
+        out = otpauthRule.replace(out, "<redacted>")
+        out = secretParamRule.replace(out) { "${it.groupValues[1]}=<redacted>" }
         out = emailRule.replace(out, "<redacted>")
         out = urlRule.replace(out) { it.groupValues[1] + "<redacted>" }
         out = invoiceRule.replace(out, "<redacted>")

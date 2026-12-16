@@ -5,6 +5,7 @@ import com.sphinx.peel.engine.InviteLink
 import com.sphinx.peel.engine.PaymentInput
 import com.sphinx.peel.engine.Sats
 import com.sphinx.peel.engine.Seller
+import com.sphinx.peel.engine.TotpUri
 import com.sphinx.peel.engine.TribeLink
 import java.net.URLDecoder
 import java.util.Locale
@@ -21,11 +22,14 @@ class ScanWords(
     val tribe: String,
     val invoice: String,
     val invoiceAmount: (String) -> String,
+    val authenticator: String = "Authenticator",
+    val authenticatorIssuer: (String) -> String = { "Authenticator · $it" },
 ) {
     companion object {
         val English = ScanWords(
             "Open in Peel", { "Open $it in Peel" }, "Link a Stadeum server", "Peel invite", "Contact", "Tribe",
             "Lightning invoice", { "Lightning invoice · $it" },
+            "Authenticator", { "Authenticator · $it" },
         )
     }
 }
@@ -37,6 +41,16 @@ object ScanLabel {
     fun of(raw: String, locale: Locale = Locale.getDefault(), words: ScanWords = ScanWords.English): String {
         val text = raw.trim()
         val lower = text.lowercase()
+        if (lower.startsWith("otpauth://") || lower.startsWith("otpauth-migration://")) {
+            // Never expose raw URI parameters (especially `secret=`) on the camera pill.
+            val issuer = runCatching { TotpUri.parse(text) }.getOrNull()?.issuer?.takeIf { it.isNotEmpty() }
+            return if (issuer != null) {
+                val short = if (issuer.length > LONGEST) issuer.take(LONGEST).trimEnd() + "…" else issuer
+                words.authenticatorIssuer(short)
+            } else {
+                words.authenticator
+            }
+        }
         if (lower.startsWith("peel://open")) {
             val host = param(text, "url")?.let { Seller.host(it) ?: web(it) }
             return if (host == null) words.openInPeel else words.openHostInPeel(host)
@@ -120,6 +134,8 @@ sealed class ScanRoute {
             val text = raw.trim()
             if (text.isEmpty() || text.any { it.isWhitespace() }) return Refuse
             val lower = text.lowercase()
+            if (lower.startsWith("otpauth://totp/") || lower.startsWith("otpauth://totp?")) return InApp
+            if (lower.startsWith("otpauth://") || lower.startsWith("otpauth-migration://")) return Refuse
             if (lower.startsWith("peel://open") || lower.startsWith("peel://strut")) return InApp
             if (InviteLink.fromDeepLink(ScanLabel.scheme(text), ScanLabel.param(text, "action"), text) != null) return InApp
             // A tribe's own link opens Peel's join form (`MainActivity.takeTribeLink`).

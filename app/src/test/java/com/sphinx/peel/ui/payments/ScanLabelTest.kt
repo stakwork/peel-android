@@ -69,4 +69,30 @@ class ScanLabelTest {
         assertEquals(ScanRoute.Refuse, ScanRoute.of("note: hi there"))
         assertEquals(ScanRoute.Refuse, ScanRoute.of("plain"))
     }
+
+    @Test
+    fun `authenticator QR codes show issuer without ever leaking secret and route in app`() {
+        val secret = "AAISEM2EKVTHPCEZVK54ZXPO74ABCIRT"
+        val withIssuer = "otpauth://totp/Stadeum%20DevOps:tom%40stakwork.com?secret=$secret&issuer=Stadeum%20DevOps"
+        val noIssuer = "otpauth://totp/alice%40example.com?secret=$secret"
+        val migration = "otpauth-migration://offline?data=CjEKCkhlbGxv$secret"
+        val hotp = "otpauth://hotp/GitHub:alice?secret=$secret&counter=1"
+        val malformed = "otpauth://totp/?secret=$secret"
+
+        assertEquals("Authenticator · Stadeum DevOps", label(withIssuer))
+        assertEquals("Authenticator", label(noIssuer))
+        assertEquals("Authenticator", label(migration))
+        assertEquals("Authenticator", label(malformed))
+
+        for (raw in listOf(withIssuer, noIssuer, migration, hotp, malformed)) {
+            val shown = label(raw)
+            org.junit.Assert.assertFalse("secret leaked in pill: $shown", shown.contains(secret, ignoreCase = true))
+            org.junit.Assert.assertFalse("secret= leaked in pill: $shown", shown.contains("secret", ignoreCase = true))
+        }
+
+        assertEquals(ScanRoute.InApp, ScanRoute.of(withIssuer))
+        assertEquals(ScanRoute.InApp, ScanRoute.of(noIssuer))
+        assertEquals(ScanRoute.Refuse, ScanRoute.of(migration))
+        assertEquals(ScanRoute.Refuse, ScanRoute.of(hotp))
+    }
 }

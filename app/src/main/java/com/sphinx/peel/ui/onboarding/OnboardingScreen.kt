@@ -183,6 +183,7 @@ fun OnboardingScreen(
                     Path.NEW_ACCOUNT -> {
                         val toJoin = invite ?: throw com.sphinx.peel.engine.InviteProblem.NOT_AN_INVITE
                         val created = Signup.create(secretStore, storage, toJoin, name, pin)
+                        created.configureAuthenticator(com.sphinx.peel.account.KeystoreAuthenticatorStore(context.applicationContext))
                         // An unconfirmed signup registers again, with its stored invite, as it connects.
                         if (!created.isRegistered) created.resume()
                         onAccountReady(created)
@@ -204,7 +205,10 @@ fun OnboardingScreen(
                                     settings = mapOf(Setting.NEEDS_RESTORE to "1", Setting.WORDS_CONFIRMED to "1"),
                                 ),
                             )
-                            Engine(mnemonic, storage).also { it.start() }
+                            Engine(mnemonic, storage).also {
+                                it.configureAuthenticator(com.sphinx.peel.account.KeystoreAuthenticatorStore(context.applicationContext))
+                                it.start()
+                            }
                         }
                         onAccountReady(restored)
                     }

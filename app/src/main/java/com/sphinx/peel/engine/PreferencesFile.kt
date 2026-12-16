@@ -47,6 +47,11 @@ class PreferencesFile private constructor(private val root: JSONObject, private 
         /// absent means this device's own choice stands.
         const val CHATS_RECENT_VIEW_KEY = "peel.chats_recent_view"
 
+        /// Peel-only key for inner-encrypted 2FA authenticator items
+        /// (`"v1:" + base64url_nopad(nonce || ct || tag)`). Legacy Sphinx apps keep
+        /// and ignore these string items without ever seeing plaintext secrets.
+        const val TOTP_KEY = AuthenticatorCrypto.PREFERENCE_KEY
+
         fun parse(text: String): PreferencesFile {
             val root = JSONObject(text)
             // PeelCore's `PreferencesFile.init(text:)`: a file the official
@@ -180,4 +185,39 @@ class PreferencesFile private constructor(private val root: JSONObject, private 
 
     /// PeelCore's `Preference<UInt64>.boostAmountMsat.write`: whole sats, as a JSON string.
     fun setTipAmount(sats: Long, dateSeconds: Long) = setEntry(TIP_AMOUNT_KEY, sats.toString(), dateSeconds)
+
+    /// One encrypted `peel.totp` item in the preferences file.
+    data class TotpFileItem(val id: String, val sealedValue: String, val dateSeconds: Long)
+
+    /// All per-entry `peel.totp` items in first-seen file order (when an entry id
+    /// appears more than once, the last copy wins, matching official Sphinx apps).
+    fun totpItems(): List<TotpFileItem> {
+        val byId = LinkedHashMap<String, JSONObject>()
+        for (item in items) {
+            if (item.optString("key") != TOTP_KEY) continue
+            val id = item.optString("identifier")
+            if (id.isEmpty()) continue
+            byId[id] = item
+        }
+        val result = ArrayList<TotpFileItem>(byId.size)
+        for ((id, item) in byId) {
+            val value = item.opt("value") as? String ?: continue
+            result += TotpFileItem(id, value, readDate(item) ?: 0L)
+        }
+        return result
+    }
+
+    /// Replaces every copy of the `peel.totp` item for [id] with one item
+    /// (`value` as `"v1:..."` JSON string, `date` as whole seconds string).
+    fun setTotpItem(id: String, sealedValue: String, dateSeconds: Long) {
+        items.removeAll { it.optString("key") == TOTP_KEY && it.optString("identifier") == id }
+        items.add(
+            JSONObject().apply {
+                put("key", TOTP_KEY)
+                put("identifier", id)
+                put("date", dateSeconds.toString())
+                put("value", sealedValue)
+            },
+        )
+    }
 }

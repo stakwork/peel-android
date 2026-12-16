@@ -156,6 +156,16 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     /// MQTT connection (`withMemes`).
     private var memesToken: MemesServer.Token? = null
 
+    /// Hardware-backed local vault store for 2FA entries (`KeystoreAuthenticatorStore`),
+    /// never SQLite. Protected by [authenticatorLock] across UI edits and sync.
+    @Volatile private var authenticatorStore: AuthenticatorStore? = null
+    private val authenticatorLock = Any()
+    private val authenticatorVersionMutable = MutableStateFlow(0)
+    val authenticatorVersion: StateFlow<Int> = authenticatorVersionMutable.asStateFlow()
+    private val authenticatorClockSkewMutable = MutableStateFlow<Long?>(null)
+    /// Latest observed `deviceEpochSeconds - serverEpochSeconds` from HTTP `Date` headers.
+    val authenticatorClockSkewSeconds: StateFlow<Long?> = authenticatorClockSkewMutable.asStateFlow()
+
     /// Every `handle`d inbound message, for whoever is waiting on one —
     /// `connect`'s register wait, and `askAndAwait`'s history/counts
     /// waits. One persistent collector of `Transport.inbound()`
@@ -1328,8 +1338,91 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         scope.launch { runCatching { syncPreferences() } }
     }
 
+    /// Sets the hardware-backed [AuthenticatorStore] (`KeystoreAuthenticatorStore`)
+    /// where this account's 2FA entries live locally. Plaintext secrets never touch SQLite.
+    fun configureAuthenticator(store: AuthenticatorStore?) {
+        authenticatorStore = store
+    }
+
+    fun hasAuthenticatorStore(): Boolean = authenticatorStore != null
+
+    /// Live 2FA entries from the local hardware-backed vault, sorted for display.
+    fun authenticatorEntries(): List<AuthenticatorEntry> = synchronized(authenticatorLock) {
+        val store = authenticatorStore ?: throw AuthenticatorVaultException(AuthenticatorVaultError.NO_STORE_CONFIGURED)
+        AuthenticatorVaultData.load(store).sortedEntries
+    }
+
+    /// Checks whether adding [uri] would be an exact duplicate or a same-label
+    /// conflict against existing live entries.
+    fun checkAuthenticatorConflict(uri: TotpUri): AuthenticatorConflict = synchronized(authenticatorLock) {
+        val store = authenticatorStore ?: throw AuthenticatorVaultException(AuthenticatorVaultError.NO_STORE_CONFIGURED)
+        AuthenticatorVaultData.load(store).conflictFor(uri)
+    }
+
+    /// Adds or replaces an authenticator entry in the hardware-backed vault and
+    /// triggers an encrypted preferences sync (`peel.totp`) in the background.
+    fun addAuthenticatorEntry(
+        uri: TotpUri,
+        resolution: AuthenticatorConflictResolution = AuthenticatorConflictResolution.RejectOnConflict,
+        nowSeconds: Long = System.currentTimeMillis() / 1000L,
+    ): AuthenticatorEntry {
+        val saved = synchronized(authenticatorLock) {
+            val store = authenticatorStore ?: throw AuthenticatorVaultException(AuthenticatorVaultError.NO_STORE_CONFIGURED)
+            val (next, entry) = AuthenticatorVaultData.load(store).adding(uri, resolution = resolution, nowSeconds = nowSeconds)
+            next.save(store)
+            authenticatorVersionMutable.value += 1
+            entry
+        }
+        syncPreferencesInBackground()
+        return saved
+    }
+
+    /// Deletes an authenticator entry from the hardware-backed vault, records a
+    /// secret-free tombstone, and triggers an encrypted preferences sync.
+    fun deleteAuthenticatorEntry(
+        id: String,
+        nowSeconds: Long = System.currentTimeMillis() / 1000L,
+    ) {
+        synchronized(authenticatorLock) {
+            val store = authenticatorStore ?: throw AuthenticatorVaultException(AuthenticatorVaultError.NO_STORE_CONFIGURED)
+            val next = AuthenticatorVaultData.load(store).deleting(id, nowSeconds = nowSeconds)
+            next.save(store)
+            authenticatorVersionMutable.value += 1
+        }
+        syncPreferencesInBackground()
+    }
+
+    internal fun noteServerEpochSeconds(
+        serverEpochSeconds: Long?,
+        deviceEpochSeconds: Long = System.currentTimeMillis() / 1000L,
+    ) {
+        if (serverEpochSeconds != null) {
+            authenticatorClockSkewMutable.value = TotpGenerator.clockSkewSeconds(deviceEpochSeconds, serverEpochSeconds)
+        }
+    }
+
+    /// Merges the local hardware-backed authenticator vault against `peel.totp` items in [target].
+    /// Plaintext secrets and tombstones stay solely in [authenticatorStore] and never touch SQLite.
+    /// When no store is configured or the Keystore cannot unwrap, leaves `peel.totp` items intact.
+    private fun syncAuthenticator(target: PreferencesFile): Boolean = synchronized(authenticatorLock) {
+        val store = authenticatorStore ?: return false
+        val vault = runCatching { AuthenticatorVaultData.load(store) }.getOrNull() ?: return false
+        val key = AuthenticatorCrypto.vaultKey(seed)
+        try {
+            val merge = vault.mergeInto(target, key)
+            if (merge.vaultChanged) {
+                merge.vault.save(store)
+                authenticatorVersionMutable.value += 1
+            }
+            merge.uploadedIds.isNotEmpty()
+        } finally {
+            key.fill(0)
+        }
+    }
+
     /// Merges every preference this port syncs (`PreferencesMerge.SPECS`:
-    /// the boost amount `tip_amount` and `peel.payment_confirmation_msat`)
+    /// the boost amount `tip_amount` and `peel.payment_confirmation_msat`),
+    /// per-chat time zones, and inner-encrypted `peel.totp` authenticator items
     /// with the memes-server preferences file: fetches and decrypts it,
     /// takes what the file's items say where they win (newest date, then
     /// each key's apply policy), uploads what this device chose later —
@@ -1341,7 +1434,9 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         if (transport == null) return
         val memes = MemesServer(MEMES_HOST)
         val secret = coreNodeKeys("bitcoin", seed).secret
-        val fetched = withMemes(memes) { auth -> memes.preferences(auth) }
+        val fetchedResponse = withMemes(memes) { auth -> memes.preferencesWithDate(auth) }
+        noteServerEpochSeconds(fetchedResponse.serverEpochSeconds)
+        val fetched = fetchedResponse.body
         val now = System.currentTimeMillis() / 1000
 
         val file: PreferencesFile?
@@ -1379,6 +1474,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             }
         }
         if (syncTimeZones(file, target)) upload = true
+        if (syncAuthenticator(target)) upload = true
         if (upload) {
             uploadPreferencesFile(memes, secret, target)
             if (file == null) markPreferencesFileSeen()

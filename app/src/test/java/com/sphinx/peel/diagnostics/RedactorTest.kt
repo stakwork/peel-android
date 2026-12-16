@@ -135,4 +135,22 @@ class RedactorTest {
         assertEquals(redacted, RedactedRecord.fromJson(redacted.toJson()))
         assertEquals(Fixtures.record, CrashRecord.fromJson(Fixtures.record.toJson()))
     }
+
+    @Test fun authenticatorUrisAndSecretsAreScrubbed() {
+        val secret = "JBSWY3DPEHPK3PXP"
+        val totp = "failed parsing otpauth://totp/Stadeum%20DevOps:tom%40stakwork.com?secret=$secret&issuer=Stadeum%20DevOps end"
+        val migration = "received otpauth-migration://offline?data=CjEKCkhlbGxvV29ybGQ end"
+        val bareParam = "query had secret=$secret&digits=6 in log"
+
+        for (sample in listOf(totp, migration, bareParam)) {
+            val red = redactor.redactText(sample)
+            assertFalse("Redactor leaked secret in: $red", red.contains(secret, ignoreCase = true))
+            assertFalse("Redactor leaked otpauth in: $red", red.contains("otpauth", ignoreCase = true))
+            assertTrue("Redactor should mark [key] in: $red", red.contains("[key]"))
+
+            val detail = DetailRedaction.redact(sample)
+            assertFalse("DetailRedaction leaked secret in: $detail", detail.contains(secret, ignoreCase = true))
+            assertFalse("DetailRedaction leaked otpauth payload in: $detail", detail.contains("CjEKCkhlbGxv", ignoreCase = true))
+        }
+    }
 }

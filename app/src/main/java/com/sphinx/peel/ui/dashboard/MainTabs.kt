@@ -80,10 +80,19 @@ import com.sphinx.peel.ui.you.YouScreen
 /// Read from the intent extras `push/Notifications.openIntent` sets. [you]: a
 /// box's `peel://strut/link` opened You, where its question and the boxes are
 /// (docs/phases/45-box-link.md).
-data class DeepLink(val chat: String?, val payments: Boolean, val you: Boolean = false, val tribe: String? = null) {
+data class DeepLink(
+    val chat: String?,
+    val payments: Boolean,
+    val you: Boolean = false,
+    val tribe: String? = null,
+    val authenticator: Boolean = false,
+) {
     companion object {
         /// You, its own page (iOS `tab = .you; you = []`).
         val YOU = DeepLink(chat = null, payments = false, you = true)
+
+        /// You › Security › Authenticator (for `otpauth://totp/...` deep links).
+        val AUTHENTICATOR = DeepLink(chat = null, payments = false, you = true, authenticator = true)
 
         /// A tribe link opened from outside (`peel://tribe?…`, `sphinx.chat://?action=tribeV2…`), already checked by [com.sphinx.peel.engine.TribeLinks].
         fun tribe(link: String) = DeepLink(chat = null, payments = false, tribe = link)
@@ -114,9 +123,13 @@ fun MainTabs(
     // for next time (docs/phases/55-voice-mode.md): so its grid button returns to Chats, Payments or You/Profile, not
     // always Chats, when the screen is shown again (`MainActivity.PeelApp` holds the saved value across the swap).
     initialTab: MainTab? = null, onTabChanged: (MainTab) -> Unit = {},
+    pendingAuthUri: com.sphinx.peel.engine.TotpUri? = null,
+    onConsumePendingAuthUri: () -> Unit = {},
+    onAuthenticatorUrl: (String) -> Boolean = { false },
     onForgotten: () -> Unit,
 ) {
     var tab by remember { mutableStateOf(initialTab ?: MainTab.CHATS) }
+    var openYouAuthenticator by remember { mutableStateOf(false) }
     LaunchedEffect(tab) { onTabChanged(tab) }
     // An open chat replaces the whole tab area, bar included — PeelCore's
     // `ConversationScreen` hides the tab bar the same way; Back returns to
@@ -152,10 +165,16 @@ fun MainTabs(
         route != null
     }
 
-    // A tapped notification: open its chat (or Payments), once.
+    // A tapped notification or deep link: open its target, once.
     LaunchedEffect(deepLink) {
         val link = deepLink ?: return@LaunchedEffect
-        if (link.tribe != null) openTribe(link.tribe)
+        if (link.authenticator) {
+            pages.close()
+            pages.closeOrg()
+            openChat = null; openRoute = null; openInvite = null; openThreadRoot = null
+            tab = MainTab.YOU
+            openYouAuthenticator = true
+        } else if (link.tribe != null) openTribe(link.tribe)
         else if (link.chat != null) openChat = link.chat else if (link.payments) { openChat = null; tab = MainTab.PAYMENTS }
         else if (link.you) { openChat = null; openRoute = null; openInvite = null; openThreadRoot = null; tab = MainTab.YOU }
         onDeepLinkHandled()
@@ -305,13 +324,15 @@ fun MainTabs(
     LaunchedEffect(boxes.links.map { it.url }) { talkOpener.boxesChanged(boxes::shows) }
     // The call screen gone: its sheet goes with it.
     LaunchedEffect(talk.home == null) { if (talk.home == null) talkOpener.close() }
-    // A `peel://open` link or tribe link opens inside Peel; any other link goes to the system browser.
+    // An `otpauth://`, `peel://open`, or tribe link opens inside Peel; any other link goes to the system browser.
+    val latestAuthUrl by androidx.compose.runtime.rememberUpdatedState(onAuthenticatorUrl)
     val linkOpener = remember(context, storage) {
         val handler = com.sphinx.peel.engine.AppLinkHandler(
             system = { com.sphinx.peel.ui.apps.openInBrowser(context, it) },
             tribe = { openTribe(it) },
             // As an external `peel://open` link: not invited, so the page asks for sign-in with Peel's sheet.
             publicApp = { text -> com.sphinx.peel.engine.PublicAppLink.parse(text)?.let { pages.open(it, ready = true); true } ?: false },
+            authenticator = { url -> latestAuthUrl(url) },
         )
         com.sphinx.peel.ui.apps.LinkOpener { handler.open(it) }
     }
@@ -413,7 +434,13 @@ fun MainTabs(
                     }
                     MainTab.CHATS -> ChatsScreen(engine, storage, modifier = Modifier.fillMaxSize(), onOpenRoute = { openRoute = it }, onOpenInvite = { openInvite = it }) { openChat = it }
                     MainTab.PAYMENTS -> PaymentsScreen(engine, storage, modifier = Modifier.fillMaxSize(), onOpenChat = { openChat = it })
-                    MainTab.YOU -> YouScreen(engine, storage, secretStore, forget)
+                    MainTab.YOU -> YouScreen(
+                        engine, storage, secretStore, forget,
+                        openAuthenticator = openYouAuthenticator,
+                        onAuthenticatorOpened = { openYouAuthenticator = false },
+                        pendingAuthUri = pendingAuthUri,
+                        onConsumePendingAuthUri = onConsumePendingAuthUri,
+                    )
                 }
             }
         }

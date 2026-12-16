@@ -1,7 +1,8 @@
 package com.sphinx.peel.engine
 
-/// What a tapped link does in the app, app-wide: a public app's `peel://open?url=…` link or a
-/// tribe link is taken inside Peel; any other link goes to the system browser.
+/// What a tapped link does in the app, app-wide: an authenticator setup link (`otpauth://`,
+/// `otpauth-migration://`), a public app's `peel://open?url=…` link, or a tribe link is taken
+/// inside Peel; any other link goes to the system browser.
 class AppLinkHandler(
     private val system: (String) -> Unit,
     /// A tribe link (`TribeLinks`): taken inside Peel (true) and never handed to the system.
@@ -9,8 +10,12 @@ class AppLinkHandler(
     /// A public app's link (`peel://open?url=…`, [PublicAppLink.parse]): taken inside Peel (true), as an external one is, and never
     /// handed to the system.
     private val publicApp: (String) -> Boolean = { false },
+    /// An authenticator setup link (`otpauth://`, `otpauth-migration://`): taken inside Peel (true),
+    /// never leaked to the system browser.
+    private val authenticator: (String) -> Boolean = { false },
 ) {
     fun open(url: String) {
+        if (TotpUri.isAuthenticatorUri(url) && authenticator(url)) return
         if (PublicAppLink.parse(url) != null && publicApp(url)) return
         if (TribeLinks.parse(url) != null && tribe(url)) return
         system(url)
