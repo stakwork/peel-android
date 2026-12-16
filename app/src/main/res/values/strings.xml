@@ -156,4 +156,7 @@
     <string name="scan_label_tribe">Tribe</string>
     <string name="scan_label_invoice">Lightning invoice</string>
     <string name="scan_label_invoice_amount">Lightning invoice · %1$s</string>
+    <string name="onboarding_invite_used">This invite has already been used or cancelled. Ask for a new one.</string>
+    <string name="onboarding_invite_rate_limited">Too many tries. Wait a minute and try again.</string>
+    <string name="onboarding_invite_offline">Couldn\'t check your invite. Check your connection and try again.</string>
 </resources>

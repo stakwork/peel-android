@@ -154,4 +154,7 @@
     <string name="scan_label_tribe">Tribu</string>
     <string name="scan_label_invoice">Factura Lightning</string>
     <string name="scan_label_invoice_amount">Factura Lightning · %1$s</string>
+    <string name="onboarding_invite_used">Esta invitación ya se usó o se canceló. Pide una nueva.</string>
+    <string name="onboarding_invite_rate_limited">Demasiados intentos. Espera un minuto e inténtalo de nuevo.</string>
+    <string name="onboarding_invite_offline">No se pudo comprobar tu invitación. Revisa tu conexión e inténtalo de nuevo.</string>
 </resources>
