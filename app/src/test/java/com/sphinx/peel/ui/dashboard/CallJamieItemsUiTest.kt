@@ -42,7 +42,7 @@ class CallJamieItemsUiTest {
         rule.onNodeWithText("No Jamie").assertDoesNotExist()
     }
 
-    @Test fun `a box is picked, then recorded on the canvas, and No Jamie takes both back`() {
+    @Test fun `a box is picked, then recorded on the canvas, and No Jamie brings none`() {
         val calls = boxCalls(a to VoiceStrut(a), b to VoiceStrut(b, livekit = "wss://livekit.bee.example.com"))
         runBlocking { calls.read() }
         show(calls)
@@ -53,14 +53,14 @@ class CallJamieItemsUiTest {
 
         rule.onNodeWithText("alpha").performClick()
         rule.onNodeWithText("alpha").assertIsSelected()
-        assertEquals(a.url, calls.pick("chat1", callServer)?.url)
+        assertEquals(a.url, calls.pick(callServer)?.url)
         rule.onNodeWithText("Record on the canvas").assertIsOff().performClick()
         rule.onNodeWithText("Record on the canvas").assertIsOn()
-        assertTrue(calls.records("chat1"))
+        assertTrue(calls.records())
 
         rule.onNodeWithText("No Jamie").performClick()
-        assertNull(calls.pick("chat1", callServer))
-        assertFalse(calls.records("chat1"))
+        assertNull(calls.pick(callServer))
+        assertFalse(calls.records())
         rule.onNodeWithText("Record on the canvas").assertDoesNotExist()
     }
 
