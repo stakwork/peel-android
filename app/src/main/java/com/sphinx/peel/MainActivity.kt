@@ -261,7 +261,9 @@ private fun PeelApp(
     val unlocked = screen is Screen.Home
     androidx.compose.runtime.LaunchedEffect(publicLink, unlocked) {
         publicLink?.let {
-            router.open(it, unlocked, invited = publicLinkInvited)
+            // An invite link tapped with an account already here only opens its app, as a `peel://open` link does: never
+            // pre-granted, so the page asks with the sign-in sheet (the router also grants only after a signup, `signedUp`).
+            router.open(it, unlocked, invited = publicLinkInvited && !secretStore.hasMnemonic)
             onPublicLinkTaken()
         }
     }
@@ -277,6 +279,7 @@ private fun PeelApp(
         Screen.Onboarding -> OnboardingScreen(
             secretStore, storage, inviteLink, onInviteLinkUsed,
             onInviteApp = { router.open(it, ready = false, invited = true) },
+            onSignedUp = { router.signedUp(it) },
         ) { engine ->
             screen = if (engine.restoreProgress.value.restoring) Screen.Restoring(engine) else Screen.Home(engine)
         }

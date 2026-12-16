@@ -295,6 +295,11 @@ class WalletHostTest {
         assertTrue(connections.rows.isEmpty())
         assertEquals("RESTRICTED", host().handle(signIn(), caller(acted = false)).code())
         assertTrue(signer.signed.isEmpty())
+        // An invite link with no signup behind it (an account already on the phone) is granted nothing either.
+        router.open(tasks, ready = true, invited = true)
+        assertTrue(connections.rows.isEmpty())
+        // After the signup that invite made, its page is.
+        router.signedUp(tasks)
         router.open(tasks, ready = true, invited = true)
         assertEquals(SignInKey.root, connections.rows.getValue(scope).signIn)
     }

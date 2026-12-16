@@ -158,6 +158,7 @@ class PublicPageRouterTest {
     @Test fun theInviteMarkStaysWithItsLink() {
         val seen = mutableListOf<Pair<PublicAppLink, Boolean>>()
         val router = PublicPageRouter(opened = { link, invited -> seen += link to invited })
+        router.signedUp(tasks)
         router.open(tasks, ready = false, invited = true)
         router.locked()
         router.openWaitingLink()
@@ -165,6 +166,7 @@ class PublicPageRouterTest {
         assertEquals(listOf(tasks to true, a to false), seen)
 
         seen.clear()
+        router.signedUp(tasks)
         router.open(tasks, ready = false, invited = true)
         router.open(b, ready = false)
         router.openWaitingLink()
@@ -172,10 +174,37 @@ class PublicPageRouterTest {
         assertEquals(listOf(b to false), seen)
 
         seen.clear()
+        router.signedUp(tasks)
         router.open(tasks, ready = false, invited = true)
         router.reset()
         router.open(tasks, ready = false)
         router.openWaitingLink()
         assertEquals(listOf(tasks to false), seen)
+    }
+
+    /// An invite's page signs in with no sheet only after that invite created this account (docs/phases/49-invite-signs-in.md):
+    /// with no signup here (an invite link tapped with an account already on this phone, or a signup that became a restore) it
+    /// opens as a plain link does. The grant goes to the invite's own app, once, and never to another origin.
+    @Test fun anInvitePageIsGrantedOnlyAfterItsSignup() {
+        val seen = mutableListOf<Pair<PublicAppLink, Boolean>>()
+        val router = PublicPageRouter(opened = { link, invited -> seen += link to invited })
+        // No signup: an existing account, or a restore.
+        router.open(tasks, ready = true, invited = true)
+        assertEquals(listOf(tasks to false), seen)
+
+        // A signup whose invite named another app grants nothing here, and is spent.
+        seen.clear()
+        router.signedUp(a)
+        router.open(tasks, ready = true, invited = true)
+        router.open(a, ready = true, invited = true)
+        assertEquals(listOf(tasks to false, a to false), seen)
+
+        // Its own app, once.
+        seen.clear()
+        router.signedUp(tasks)
+        router.open(tasks, ready = false, invited = true)
+        router.openWaitingLink()
+        router.open(tasks, ready = true, invited = true)
+        assertEquals(listOf(tasks to true, tasks to false), seen)
     }
 }
