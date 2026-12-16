@@ -11,6 +11,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -369,5 +370,58 @@ class BoxesTest {
     @Test fun `errors are said as sentences`() {
         assertEquals("Could not open a.example.com. a.example.com is busy.", BoxesModel.noted(BoxException("a.example.com is busy"), "open a.example.com"))
         assertEquals("Could not link Peel. Failed to connect.", BoxesModel.noted(java.io.IOException("failed to connect:"), "link Peel"))
+    }
+
+    /// Fetching a proposal signature refuses when no account signer is open (without calling the box) and refuses before signing if
+    /// the box is forgotten or the account closes while the challenge is in flight.
+    @Test fun `proposalSignature checks open account and link before signing`() = runBlocking {
+        val base = "http://127.0.0.1:3400"
+        val store = MemoryBoxStore()
+        val kept = BoxFixture.box(base)
+        BoxLink.write(listOf(kept), store)
+        var onChallenge: (() -> Unit)? = null
+        val box = FakeBox { _, url, _, _ ->
+            if (url.contains("/people/challenge?proposal=")) {
+                onChallenge?.invoke()
+                val ch = BoxFixture.challenge("127.0.0.1", actor = null, name = null, exp = BoxFixture.LATER, proposal = "p_3f9a")
+                BoxResponse(200, """{"challenge":"$ch","exp":${BoxFixture.LATER}}""")
+            } else {
+                BoxResponse(404, "{}")
+            }
+        }
+        val model = model(mapOf(base to box))
+        model.open(store)
+
+        val savedSign = model.sign
+        model.sign = null
+        try {
+            model.proposalSignature(kept, "p_3f9a")
+            fail("signed with no signer")
+        } catch (e: BoxException) {
+            assertTrue("${e.message}", e.message!!.contains("not open"))
+        }
+        assertTrue(box.calls.isEmpty())
+        assertEquals(0, signs)
+
+        model.sign = savedSign
+        onChallenge = { model.forget(kept) }
+        try {
+            model.proposalSignature(kept, "p_3f9a")
+            fail("signed after forget")
+        } catch (e: BoxException) {
+            assertTrue("${e.message}", e.message!!.contains("no longer linked"))
+        }
+        assertEquals(0, signs)
+
+        BoxLink.write(listOf(kept), store)
+        model.open(store)
+        onChallenge = { model.close() }
+        try {
+            model.proposalSignature(kept, "p_3f9a")
+            fail("signed after close")
+        } catch (e: BoxException) {
+            assertTrue("${e.message}", e.message!!.contains("no longer linked"))
+        }
+        assertEquals(0, signs)
     }
 }

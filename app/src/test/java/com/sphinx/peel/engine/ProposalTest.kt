@@ -1,5 +1,6 @@
 package com.sphinx.peel.engine
 
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -193,13 +194,83 @@ class ProposalTest {
         assertFalse(view.canAccept || view.canReject)
     }
 
-    @Test fun `an admin-only proposal offers Reject alone, with the line`() {
-        val view = ProposalCardView.of(kept(record(approver = "admin")), listOf(link))
-        assertFalse(view.canAccept)
-        assertTrue(view.canReject)
-        assertEquals("Only an admin of peel can accept this.", view.note)
-        // Someone else's admin-only card says nothing of it.
-        assertNull(ProposalCardView.of(kept(record(actor = "grace-7c1e", approver = "admin")), listOf(link)).note)
+    @Test fun `an admin-only proposal offers Reject alone unless confirmed admin, and never for someone else`() {
+        val adminProposal = kept(record(approver = "admin"))
+        val nonAdmin = ProposalCardView.of(adminProposal, listOf(link))
+        assertFalse(nonAdmin.canAccept)
+        assertTrue(nonAdmin.canReject)
+        assertEquals("Only an admin of peel can accept this.", nonAdmin.note)
+
+        // Confirmed live admin unlocks Accept and suppresses the admin-only line.
+        val asAdmin = ProposalCardView.of(adminProposal, listOf(link), isAdmin = true)
+        assertTrue(asAdmin.canAccept)
+        assertTrue(asAdmin.canReject)
+        assertNull(asAdmin.note)
+
+        // Someone else's admin-only card offers nothing and says nothing of it, even when isAdmin is true.
+        val theirs = ProposalCardView.of(kept(record(actor = "grace-7c1e", approver = "admin")), listOf(link), isAdmin = true)
+        assertFalse(theirs.canAccept || theirs.canReject)
+        assertNull(theirs.note)
+    }
+
+    @Test fun `BoxProposalsClient parses strict viewer admin and posts optional proposal signature`() = runBlocking {
+        fun recordJson(extra: String = "") =
+            """{"id":"p_3f9a","step":"app/grant","title":"Grant","status":"pending","approver":"admin","by":{"workflow":"jamie","runId":"r_1","actor":"ada-3f9a","conversation":"$conversation"}$extra}"""
+
+        val responses = mutableListOf<BoxResponse>()
+        val http = FakeBox { _, _, _, _ -> responses.removeAt(0) }
+        val client = BoxProposalsClient(link, http)
+
+        responses += BoxResponse(200, recordJson(""","viewer":{"admin":true}"""))
+        val readAdmin = client.proposal("p_3f9a")
+        assertTrue(readAdmin is ProposalRead.Record)
+        assertEquals(true, readAdmin.viewerAdmin)
+
+        // false, omitted viewer (older strut), non-boolean values all fail closed to false.
+        for (extra in listOf(
+            ""","viewer":{"admin":false}""",
+            "",
+            ""","viewer":{"admin":"true"}""",
+            ""","viewer":{"admin":1}""",
+            ""","viewer":null""",
+        )) {
+            responses += BoxResponse(200, recordJson(extra))
+            val read = client.proposal("p_3f9a")
+            assertTrue(extra, read is ProposalRead.Record)
+            assertEquals(extra, false, read.viewerAdmin)
+        }
+
+        // 403 and 404 carry no viewer standing (null).
+        responses += BoxResponse(403, """{"error":"forbidden"}""")
+        val forbidden = client.proposal("p_3f9a")
+        assertEquals(ProposalRead.Forbidden, forbidden)
+        assertNull(forbidden.viewerAdmin)
+        responses += BoxResponse(404, """{"error":"no proposal"}""")
+        val gone = client.proposal("p_3f9a")
+        assertEquals(ProposalRead.Gone, gone)
+        assertNull(gone.viewerAdmin)
+
+        // Signed decide posts signature: { challenge, key, sig } alone (never address).
+        val ch = BoxChallenge.parse(BoxFixture.challenge("strut.peel.stakwork.ai", actor = null, name = null, proposal = "p_3f9a"))!!
+        val sig = ProposalSignature(ch, VisitorSignature("02ab", "1f2e", address = "02ab_03cd_7"))
+        responses += BoxResponse(200, recordJson().replace("pending", "applied"))
+        val decided = client.decide("p_3f9a", accept = true, signature = sig)
+        assertTrue(decided is ProposalDecided.Decided)
+        val posted = JSONObject(http.calls.last().json!!)
+        assertEquals("accept", posted.getString("action"))
+        val sigJson = posted.getJSONObject("signature")
+        assertEquals(setOf("challenge", "key", "sig"), sigJson.keys().asSequence().toSet())
+        assertEquals(ch.text, sigJson.getString("challenge"))
+        assertEquals("02ab", sigJson.getString("key"))
+        assertEquals("1f2e", sigJson.getString("sig"))
+
+        // 403 distinguishes admin_signature_required:, admin_required:, and plain notYours.
+        responses += BoxResponse(403, """{"error":"admin_signature_required: fresh signature needed"}""")
+        assertEquals(ProposalDecided.AdminSignatureRequired, client.decide("p_3f9a", accept = true))
+        responses += BoxResponse(403, """{"error":"admin_required: only an admin"}""")
+        assertEquals(ProposalDecided.NotYours(adminOnly = true), client.decide("p_3f9a", accept = true))
+        responses += BoxResponse(403, """{"error":"forbidden: not yours"}""")
+        assertEquals(ProposalDecided.NotYours(adminOnly = false), client.decide("p_3f9a", accept = true))
     }
 
     @Test fun `while deciding the card says which way, and how it ended after`() {

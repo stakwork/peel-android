@@ -307,6 +307,21 @@ class BoxesModel(
         return call(renewed)
     }
 
+    /// Fetches a fresh proposal-bound challenge (`GET /people/challenge?proposal=<id>`) on [box] and signs it with the open
+    /// account's key ([sign]), verifying the account stayed open and still linked to [box] as the same member before signing.
+    /// Call inside [asMember] so a `401` token renewal retries cleanly with a brand-new proposal challenge.
+    suspend fun proposalSignature(box: BoxLink, proposalId: String): ProposalSignature {
+        val gone = BoxException("Peel is no longer linked to ${box.shortName}.")
+        val signer = sign ?: throw BoxException("Peel's account is not open.")
+        val gen = generation
+        if (links.none { it.url == box.url && it.actor == box.actor }) throw gone
+        val challenge = clientFor(box.url).proposalChallenge(proposalId)
+        if (gen != generation || links.none { it.url == box.url && it.actor == box.actor }) throw gone
+        val proof = signer(challenge)
+        if (gen != generation || links.none { it.url == box.url && it.actor == box.actor }) throw gone
+        return ProposalSignature(challenge, proof)
+    }
+
     // A box's apps (docs/phases/59-box-apps.md)
 
     /// Reads each linked box's apps as its member (`GET /apps`, [asMember]: a refused token renewed once), together, each box's

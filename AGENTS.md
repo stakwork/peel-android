@@ -124,7 +124,7 @@ sections for code that isn't written yet.
     opens a public app, `sign_in` sends the account's Sphinx address with the root key, opened public apps stay in Apps.
   - `engine/ModelSight.kt` (`ModelSight`: which pending pictures the model may see), `AttachmentMetadata.kt` (`vision`, `merged`: `{"peel":{"v":1,"vision":true}}` merged into the time-zone metadata), `AgentAttachments` in `AttachmentRules.kt` (32 MB send limit, 4096 px, the Mac note, `jpegName`),
     `AgentToolTitle`/`AgentRequest.words` for `read_attachment`/`attachments.read` — attachments in the agent's DM (`docs/phases/44-agent-attachments.md`): files are held pending until Send (`ui/dashboard/PendingAttachments.kt`, `PendingTray`), pictures become JPEGs; threads still send on pick.
-  - `engine/BoxLink.kt` (`PeelLink`, `BoxChallenge`, `BoxLinkOffer`, `BoxLink`, `BoxClient`/`BoxHttp`), `engine/Boxes.kt` (`BoxesModel`, `Boxes.model`, `BoxWords`), `account/BoxStore.kt` (`KeystoreBoxStore`), `account/LegacyHive.kt` (`LegacyHive`), `Engine.signBoxLink` — Peel linked to a strut box
+  - `engine/BoxLink.kt` (`PeelLink`, `BoxChallenge` including optional `proposal`, `BoxLinkOffer` refusing `proposal`, `BoxLink`, `BoxClient`/`BoxHttp` including `proposalChallenge` and renewal cross-protocol guards), `engine/Boxes.kt` (`BoxesModel` including `proposalSignature`, `Boxes.model`, `BoxWords`), `account/BoxStore.kt` (`KeystoreBoxStore`), `account/LegacyHive.kt` (`LegacyHive`), `Engine.signBoxLink` — Peel linked to a strut box
     (`docs/phases/45-box-link.md`, port of peel#574): `peel://strut/link`, renewal, You › Stadeum servers (always shown with linking instructions when empty); a box's page is the one page host's. Linked Stadeum servers are all Peel links to (`docs/phases/65-stadeum-only.md`): what an earlier build kept of Hive goes unsaid once the account opens (`LegacyHive.forget`: the wallet's `org:<peer id>` grants, then the pairing, then the pinned-app records).
   - `engine/BoxPlaces.kt` (`BoxPlaces`, `PlacesClient`), `engine/BoxJamies.kt` (`TribeJamie`, `BoxJamies`, `Boxes.jamies`), `BoxesModel.asMember`,
     `Engine.approveWaitingMember`/`incoming`, `ui/details/TribeJamieSection.kt` — Jamie in a tribe from a box (`docs/phases/54-jamie-from-a-box.md`,
@@ -134,12 +134,12 @@ sections for code that isn't written yet.
   - `WorkspaceApp.box`/`isOwn`/`boxListing`/`boxKey` (`engine/WorkspaceApps.kt`), `BoxClient.apps`, `BoxesModel.readApps`/`apps`/`unreadApps`/`page(app)`,
     `AppsListing.apps`/`several`, `AppsOpenDecision.tap`, `ui/apps/AppOpening.kt` (`rememberAppOpener`) — a linked box's apps in Apps (`docs/phases/59-box-apps.md`):
     read as the member, every app but `strut/views`, keyed `box:<url>#<name>`, opened alone on the box.
-  - `engine/Proposal.kt` (`ProposalRecord`, `ProposalCard`, `BoxProposalPost`, `TribePost`, `KeptProposal`, `ProposalStore`), `engine/BoxProposals.kt`
+  - `engine/Proposal.kt` (`ProposalRecord`, `ProposalCard`, `ProposalSignature`, `ProposalRead`, `ProposalDecided`, `BoxProposalPost`, `TribePost`, `KeptProposal`, `ProposalStore`), `engine/BoxProposals.kt`
     (`BoxProposalsClient`, `ProposalCardView`, `ProposalWords`, `BoxProposals`, `Boxes.proposals`), `Storage` v20 `proposal`, `ui/dashboard/ProposalCards.kt`,
     `TextLine.block` — a linked box's Jamie's proposal cards in a tribe (`docs/phases/61-box-proposal-cards.md`, peel's box-proposals.md item 4): a post's
     `metadata.strut` `{ box, conversation, proposals }` read where there is no `workspace` (stubs only), keyed `box:<address>`; the card filled from
-    `GET <kept link>/proposals/:id` as the member (`asMember`) only when the post is taken up (`ConversationScreen` passes a tribe's rows to `noticed`),
-    the card is opened or an outcome arrives, and only when `by.conversation` is the post's; decided on the box (`POST …/decide`) by the reader whose
+    `GET <kept link>/proposals/:id` as the member (`asMember`, also reading live `viewer.admin` into `boxAdmin`) only when the post is taken up (`ConversationScreen` passes a tribe's rows to `noticed`),
+    the card is opened or an outcome arrives, and only when `by.conversation` is the post's; decided on the box (`POST …/decide`, signing a fresh proposal challenge via `BoxesModel.proposalSignature` for admin-only Accepts when live `boxAdmin` confirms admin standing) by the reader whose
     link's actor is `by.actor`; an outcome from the same poster in the post's thread ends it. No Hive tribe cards, no end-of-chat list.
   - `engine/BoxCalls.kt` (`BoxCallStatus`, `BoxTicket`, `BoxCallsClient`, `BoxCalls`, `Boxes.calls`), `engine/CallEncryption.kt` (`CallEncryption`,
     `CanvasRecording`), `CallLink.encryptionKey`, `CallServer.isMediaServer`/`ticketOn`, `ui/dashboard/CallJamieItems.kt` — Jamie from a box in a

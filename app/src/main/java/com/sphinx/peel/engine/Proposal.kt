@@ -28,7 +28,8 @@ data class ProposalRecord(
     val card: ProposalCard? = null,
     val status: Status,
     val by: By = By(),
-    /// Who may accept it (strut's `approver`): `"admin"` is only an admin's, which a person token never accepts.
+    /// Who may accept it (strut's `approver`): `"admin"` is only an admin's (a linked admin accepts with a fresh proposal-bound
+    /// Sphinx signature; anyone else gets `403 admin_required:` and may still reject).
     val approver: String? = null,
     val decision: Decision? = null,
     val result: Outcome? = null,
@@ -73,7 +74,7 @@ data class ProposalRecord(
     /// How the step went once accepted.
     data class Outcome(val error: String? = null)
 
-    /// Only an admin accepts it: a person token's accept is refused (`403 admin_required:`), a reject still goes.
+    /// Only an admin accepts it: a non-admin sees Reject alone, while a linked admin signs a fresh proposal challenge on Accept.
     val adminOnly: Boolean get() = approver == "admin"
 
     /// Whether it still waits on someone, or runs.
@@ -444,9 +445,26 @@ interface ProposalStore {
     fun keepProposal(proposal: KeptProposal)
 }
 
+/// A fresh proposal-bound Sphinx key signature for accepting an admin-only proposal on a linked box (`POST /proposals/:id/decide`,
+/// strut's specs/API.md §12; iOS `ProposalSignature`).
+data class ProposalSignature(
+    val challenge: String,
+    val key: String,
+    val sig: String,
+) {
+    constructor(challenge: BoxChallenge, signed: VisitorSignature) : this(challenge.text, signed.key, signed.sig)
+}
+
 /// How a read of one proposal on a box ended (iOS `ProposalRead`).
 sealed class ProposalRead {
-    data class Record(val record: ProposalRecord) : ProposalRead()
+    /// Live `viewer.admin` when strut answered 200; null on 403/404, which carry no viewer standing.
+    open val viewerAdmin: Boolean? get() = null
+
+    data class Record(
+        val record: ProposalRecord,
+        /// Whether strut reported `viewer.admin == true` on this live read; false when absent (older strut) or non-boolean.
+        override val viewerAdmin: Boolean = false,
+    ) : ProposalRead()
     /// The box has no such proposal (404).
     data object Gone : ProposalRead()
     /// Not this person's to see (403).
@@ -459,6 +477,9 @@ sealed class ProposalDecided {
     data class Decided(val record: ProposalRecord) : ProposalDecided()
     /// 409: not to be decided now, with strut's words; the record as it stands, if strut sent it.
     data class AlreadyDecided(val record: ProposalRecord?, val words: String) : ProposalDecided()
+    /// 403 `admin_signature_required:`: accepting an admin-only proposal with a linked-account person token requires a fresh
+    /// proposal-bound Sphinx key signature.
+    data object AdminSignatureRequired : ProposalDecided()
     /// 403: not this person's to decide; [adminOnly] for an accept only an admin gives (`admin_required:`).
     data class NotYours(val adminOnly: Boolean) : ProposalDecided()
     /// 400: strut refused the decision; it stays pending.

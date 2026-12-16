@@ -14,10 +14,18 @@ object BoxFixture {
 
     /// A challenge as strut's `linkChallenge` writes one: base64url JSON claims, then its HMAC (a stand-in: Peel never checks it).
     /// Its keys in order, as iOS's fixture writes them: the same text every run, so a signature over it is a vector.
-    fun challenge(host: String, actor: String? = "ada-3f9a", name: String? = "Ada Lovelace", exp: Long = NOW_MS + 600_000): String {
-        val claims = sortedMapOf<String, Any>("host" to host, "nonce" to "00112233445566778899aabbccddeeff", "exp" to exp)
+    fun challenge(
+        host: String,
+        actor: String? = "ada-3f9a",
+        name: String? = "Ada Lovelace",
+        exp: Long = NOW_MS + 600_000,
+        proposal: String? = null,
+        nonce: String = "00112233445566778899aabbccddeeff",
+    ): String {
+        val claims = sortedMapOf<String, Any>("host" to host, "nonce" to nonce, "exp" to exp)
         actor?.let { claims["actor"] = it }
         name?.let { claims["name"] = it }
+        proposal?.let { claims["proposal"] = it }
         val json = claims.entries.joinToString(",", "{", "}") { (k, v) -> "\"$k\":" + if (v is String) "\"$v\"" else "$v" }
         val part = Base64.getUrlEncoder().withoutPadding().encodeToString(json.toByteArray(Charsets.UTF_8))
         return BoxChallenge.PREFIX + part + ".Xk2bYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXo"

@@ -25,12 +25,16 @@ class BoxProposalsClient(private val box: BoxLink, private val http: BoxHttp) {
     /// The box as its words name it.
     private val name: String get() = box.shortName
 
-    /// One proposal on the box, by id (strut lets a person token read any proposal by id).
+    /// One proposal on the box, by id (strut lets a person token read any proposal by id). On 200, [ProposalRead.Record.viewerAdmin]
+    /// is `viewer.admin` (defaulting to false on older struts that omit it); null on 403/404, which carry no viewer standing.
     suspend fun proposal(id: String): ProposalRead {
         require(ProposalRecord.isId(id)) { "not a proposal id" }
         val r = http.call("GET", "${box.url}/proposals/$id", null, box.token, LIMIT, 30)
         return when (r.status) {
-            200 -> ProposalRead.Record(checked(ProposalRecord.strut(r.body), id))
+            200 -> {
+                val fields = runCatching { JSONObject(r.body) }.getOrNull()
+                ProposalRead.Record(checked(ProposalRecord.strut(fields), id), viewerAdmin(fields))
+            }
             401 -> throw BoxTokenRefused(name)
             403 -> ProposalRead.Forbidden
             404 -> ProposalRead.Gone
@@ -39,10 +43,15 @@ class BoxProposalsClient(private val box: BoxLink, private val http: BoxHttp) {
     }
 
     /// Decides proposal [id] on the box as the person: an accept runs the step there and then, so this waits up to two minutes.
-    /// Never with an edit to the input: what the card showed is what runs.
-    suspend fun decide(id: String, accept: Boolean): ProposalDecided {
+    /// Never with an edit to the input: what the card showed is what runs. Accepting an admin-only proposal sends the fresh
+    /// proposal-bound [signature] (`GET /people/challenge?proposal=<id>`).
+    suspend fun decide(id: String, accept: Boolean, signature: ProposalSignature? = null): ProposalDecided {
         require(ProposalRecord.isId(id)) { "not a proposal id" }
-        val body = JSONObject().put("action", if (accept) "accept" else "reject").toString()
+        val body = JSONObject().put("action", if (accept) "accept" else "reject").apply {
+            signature?.let { s ->
+                put("signature", JSONObject().put("challenge", s.challenge).put("key", s.key).put("sig", s.sig))
+            }
+        }.toString()
         val r = http.call("POST", "${box.url}/proposals/$id/decide", body, box.token, LIMIT, DECIDE_SECONDS)
         val json = runCatching { JSONObject(r.body) }.getOrNull()
         val said = (json?.opt("error") as? String)?.let { TextLine.clean(it, 300) }?.ifEmpty { null }
@@ -50,12 +59,20 @@ class BoxProposalsClient(private val box: BoxLink, private val http: BoxHttp) {
             200 -> ProposalDecided.Decided(checked(ProposalRecord.strut(r.body), id))
             409 -> ProposalDecided.AlreadyDecided(ProposalRecord.strut(json?.optJSONObject("proposal"))?.takeIf { it.id == id }, said ?: "HTTP 409")
             401 -> throw BoxTokenRefused(name)
-            403 -> ProposalDecided.NotYours(adminOnly = said?.startsWith("admin_required:") == true)
+            403 -> when {
+                said?.startsWith("admin_signature_required:") == true -> ProposalDecided.AdminSignatureRequired
+                else -> ProposalDecided.NotYours(adminOnly = said?.startsWith("admin_required:") == true)
+            }
             400 -> ProposalDecided.Invalid(said ?: "HTTP 400")
             404 -> ProposalDecided.Gone
             else -> throw ProposalUnanswered(r.status)
         }
     }
+
+    /// Whether strut said the caller is an admin (`viewer.admin == true`); false when absent (older strut) or anything other than
+    /// JSON `true`.
+    private fun viewerAdmin(fields: JSONObject?): Boolean =
+        (fields?.opt("viewer") as? JSONObject)?.opt("admin") == true
 
     /// [record] when it is strut's record of [id]: an answer for another, or one that can't be read, is no answer.
     private fun checked(record: ProposalRecord?, id: String): ProposalRecord {
@@ -117,8 +134,15 @@ data class ProposalCardView(
         }
 
     companion object {
-        /// [kept] as a reader linked to [links] sees it, with a decision under way ([deciding], true for an accept) and [note].
-        fun of(kept: KeptProposal, links: List<BoxLink>, deciding: Boolean? = null, note: String? = null): ProposalCardView {
+        /// [kept] as a reader linked to [links] sees it, with a decision under way ([deciding], true for an accept), [note], and
+        /// whether a live read confirmed this linked reader is an admin on that box ([isAdmin]).
+        fun of(
+            kept: KeptProposal,
+            links: List<BoxLink>,
+            deciding: Boolean? = null,
+            note: String? = null,
+            isAdmin: Boolean = false,
+        ): ProposalCardView {
             val box = BoxProposals.linkOf(kept, links)
             val record = kept.record
             val decider = box != null && BoxProposals.decides(kept, box)
@@ -135,10 +159,11 @@ data class ProposalCardView(
             val waiting = state == State.WAITING
             val from = box?.let { "From ${it.shortName} · ${record.step}" }
                 ?: "${kept.box?.let { Seller.host(it) ?: it } ?: "This server"} isn't linked here"
-            val adminLine = box?.takeIf { waiting && record.adminOnly }?.let { ProposalWords.adminOnly(it.shortName) }
+            val blockedAdmin = waiting && record.adminOnly && !isAdmin
+            val adminLine = box?.takeIf { blockedAdmin }?.let { ProposalWords.adminOnly(it.shortName) }
             return ProposalCardView(
                 kept, state, from, note ?: adminLine,
-                canAccept = waiting && !record.adminOnly, canReject = waiting,
+                canAccept = waiting && !blockedAdmin, canReject = waiting,
             )
         }
     }
@@ -147,6 +172,7 @@ data class ProposalCardView(
 /// What a decision's answer says, in the Mac's words (peel's docs/box-proposals.md §2); [name] is the server's short name.
 object ProposalWords {
     fun adminOnly(name: String) = "Only an admin of $name can accept this."
+    fun adminSignatureRequired(name: String) = "$name requires your approval signature to accept this. Try again."
     const val NOT_YOURS = "You can't decide this one here."
     fun refused(name: String, words: String) = "$name refused: $words"
     fun gone(name: String) = "$name no longer has this proposal."
@@ -173,6 +199,12 @@ class BoxProposals(
     var deciding: Map<ProposalKey, Boolean> by mutableStateOf(emptyMap()); private set
     /// What the last decision said that the record does not, one line a card shows.
     var notes: Map<ProposalKey, String> by mutableStateOf(emptyMap()); private set
+    /// Whether this person is a live admin on each linked box (`ProposalSource.box`), from the latest `GET /proposals/:id`
+    /// `viewer.admin` read (absent/false until confirmed true; reset to false on `403 admin_required:` and cleared on [close]).
+    var boxAdmin: Map<String, Boolean> by mutableStateOf(emptyMap()); private set
+    /// The linked actor whose standing [boxAdmin] holds, so re-linking a box as another member fails closed until a live read
+    /// confirms them.
+    private var boxAdminActor: Map<String, String> by mutableStateOf(emptyMap())
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private var store: ProposalStore? = null
@@ -205,6 +237,8 @@ class BoxProposals(
         kept = emptyMap()
         deciding = emptyMap()
         notes = emptyMap()
+        boxAdmin = emptyMap()
+        boxAdminActor = emptyMap()
         filling.clear()
         unreadHere.clear()
     }
@@ -261,8 +295,31 @@ class BoxProposals(
     }
 
     /// The card as this reader sees it.
-    fun view(proposal: KeptProposal): ProposalCardView =
-        ProposalCardView.of(proposal, boxes.links, deciding[proposal.key], notes[proposal.key])
+    fun view(proposal: KeptProposal): ProposalCardView {
+        val box = linkOf(proposal, boxes.links)
+        return ProposalCardView.of(proposal, boxes.links, deciding[proposal.key], notes[proposal.key], isAdmin = isBoxAdmin(proposal.source, box))
+    }
+
+    /// Whether [source] confirmed [box]'s linked member is currently an admin there.
+    private fun isBoxAdmin(source: String, box: BoxLink?): Boolean {
+        box ?: return false
+        return boxAdmin[source] == true && boxAdminActor[source] == box.actor
+    }
+
+    /// Records the box's live `viewer.admin` for the currently linked member (ignored when the box was re-linked as another actor
+    /// while the read ran; cleared if the box is no longer linked).
+    private fun setBoxAdmin(admin: Boolean, source: String, expectedActor: String? = null) {
+        val address = ProposalSource.address(source) ?: return
+        val current = boxes.links.firstOrNull { it.url.trimEnd('/') == address.trimEnd('/') }
+        if (current == null) {
+            if (source in boxAdmin) boxAdmin = boxAdmin - source
+            if (source in boxAdminActor) boxAdminActor = boxAdminActor - source
+            return
+        }
+        if (expectedActor != null && expectedActor != current.actor) return
+        if (boxAdmin[source] != admin) boxAdmin = boxAdmin + (source to admin)
+        if (boxAdminActor[source] != current.actor) boxAdminActor = boxAdminActor + (source to current.actor)
+    }
 
     /// A card was opened (the second moment): it is read from the box again, even one the box did not fill before.
     fun opened(key: ProposalKey) {
@@ -275,22 +332,35 @@ class BoxProposals(
 
     /// Decides the proposal on its box as the person, with their token ([BoxesModel.asMember]: a 401 renewed once), never by a reply:
     /// only the reader whose link's actor is the record's `by.actor`, only while it waits, and an accept only where a person may give
-    /// one. strut is the gate; this is the courtesy. The answer moves the card or is said on it.
+    /// one (accepting an `approver: "admin"` proposal signs a fresh proposal-bound challenge via [BoxesModel.proposalSignature]).
+    /// strut is the gate; this is the courtesy. The answer moves the card or is said on it.
     suspend fun decideNow(key: ProposalKey, accept: Boolean) {
         val proposal = kept[key] ?: return
         val box = linkOf(proposal, boxes.links) ?: return
-        val shown = ProposalCardView.of(proposal, boxes.links, deciding[key])
+        val isAdmin = isBoxAdmin(proposal.source, box)
+        val shown = ProposalCardView.of(proposal, boxes.links, deciding[key], isAdmin = isAdmin)
         if (!(if (accept) shown.canAccept else shown.canReject)) return
+        val signAccept = accept && proposal.record.adminOnly
         val gen = generation
         deciding = deciding + (key to accept)
         notes = notes - key
         try {
-            val outcome = boxes.asMember(box) { clientFor(it).decide(key.id, accept) }
-            if (gen == generation) took(key, outcome, box.shortName)
+            val first = decideOnBox(box, key.id, accept, signed = signAccept)
+            // A step that gained `approver: "admin"` since the record was read: strut confirmed we are an admin
+            // (otherwise it answers `admin_required:`), so fetch and sign a fresh proposal challenge once.
+            val outcome = if (accept && !signAccept && first == ProposalDecided.AdminSignatureRequired) {
+                decideOnBox(box, key.id, accept = true, signed = true)
+            } else {
+                first
+            }
+            if (gen == generation) took(key, outcome, box.shortName, box.actor)
         } catch (e: CancellationException) {
             throw e
         } catch (e: BoxException) {
-            if (gen == generation) notes = notes + (key to (e.message ?: ProposalWords.unreachable(box.shortName)))
+            if (gen == generation) {
+                if (kept[key]?.let { linkOf(it, boxes.links) } == null) setBoxAdmin(false, key.source)
+                notes = notes + (key to (e.message ?: ProposalWords.unreachable(box.shortName)))
+            }
         } catch (e: Exception) {
             if (gen == generation) notes = notes + (key to ProposalWords.unreachable(box.shortName))
         } finally {
@@ -298,8 +368,15 @@ class BoxProposals(
         }
     }
 
+    private suspend fun decideOnBox(box: BoxLink, id: String, accept: Boolean, signed: Boolean): ProposalDecided =
+        boxes.asMember(box) { link ->
+            if (link.actor != box.actor) throw BoxException("Peel is no longer linked to ${box.shortName}.")
+            val signature = if (signed) boxes.proposalSignature(link, id) else null
+            clientFor(link).decide(id, accept, signature)
+        }
+
     /// What a decision answered, kept or said.
-    private fun took(key: ProposalKey, outcome: ProposalDecided, name: String) {
+    private fun took(key: ProposalKey, outcome: ProposalDecided, name: String, actor: String) {
         val current = kept[key] ?: return
         when (outcome) {
             is ProposalDecided.Decided -> take(current, outcome.record)
@@ -313,8 +390,12 @@ class BoxProposals(
                     take(current, record)
                 }
             }
-            is ProposalDecided.NotYours ->
+            ProposalDecided.AdminSignatureRequired ->
+                notes = notes + (key to ProposalWords.adminSignatureRequired(name))
+            is ProposalDecided.NotYours -> {
+                if (outcome.adminOnly) setBoxAdmin(false, key.source, expectedActor = actor)
                 notes = notes + (key to if (outcome.adminOnly) ProposalWords.adminOnly(name) else ProposalWords.NOT_YOURS)
+            }
             is ProposalDecided.Invalid -> notes = notes + (key to ProposalWords.refused(name, outcome.words))
             ProposalDecided.Gone -> {
                 notes = notes + (key to ProposalWords.gone(name))
@@ -344,13 +425,20 @@ class BoxProposals(
             try {
                 var failed = 0
                 while (true) {
+                    var actor = box.actor
                     val read: ProposalRead? = try {
-                        boxes.asMember(box) { clientFor(it).proposal(key.id) }
+                        boxes.asMember(box) { link ->
+                            actor = link.actor
+                            clientFor(link).proposal(key.id)
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: BoxException) {
                         // No longer linked, the link let go, or an answer that can't be read: nothing to try again.
-                        if (gen == generation) unreadHere += key
+                        if (gen == generation) {
+                            unreadHere += key
+                            if (kept[key]?.let { linkOf(it, boxes.links) } == null) setBoxAdmin(false, key.source)
+                        }
                         return@launch
                     } catch (e: Exception) {
                         null
@@ -359,6 +447,7 @@ class BoxProposals(
                     val current = kept[key] ?: return@launch
                     when (read) {
                         is ProposalRead.Record -> {
+                            setBoxAdmin(read.viewerAdmin, key.source, expectedActor = actor)
                             if (take(current, read.record)) unreadHere -= key else unreadHere += key
                             return@launch
                         }

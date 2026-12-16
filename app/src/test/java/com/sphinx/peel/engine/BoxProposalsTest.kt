@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,13 +34,19 @@ class BoxProposalsTest {
         store: MemoryProposalStore = MemoryProposalStore(),
         linked: Boolean = true,
         sleeps: MutableList<Long> = mutableListOf(),
+        onSign: ((BoxChallenge) -> Unit)? = null,
     ): Setup {
         val boxes = BoxesModel(
             clientFor = { url -> BoxClient(url, strut.http) },
             dispatcher = Dispatchers.Unconfined,
             now = { BoxFixture.now },
             sleep = { awaitCancellation() },
-        ).apply { sign = { VisitorSignature("02ab", "1f") } }
+        ).apply {
+            sign = { challenge ->
+                onSign?.invoke(challenge)
+                VisitorSignature("02ab", "1f")
+            }
+        }
         val kept = MemoryBoxStore()
         if (linked) BoxLink.write(listOf(box), kept)
         boxes.open(kept)
@@ -223,11 +230,186 @@ class BoxProposalsTest {
         val strut = ProposalStrut(box, approver = "admin")
         val s = setup(strut)
         s.proposals.noticed(listOf(post()))
+        assertEquals(false, s.proposals.boxAdmin[key.source])
         assertEquals("Only an admin of peel can accept this.", s.card().note)
         runBlocking { s.proposals.decideNow(key, accept = true) }
         assertTrue(strut.seen.none { it.startsWith("POST") })
         runBlocking { s.proposals.decideNow(key, accept = false) }
         assertEquals(ProposalCardView.State.REJECTED, s.card().state)
+    }
+
+    @Test fun `a live admin unlocks Accept and signs a fresh proposal challenge, leaving reject and non-admin unsigned`() {
+        val store = MemoryProposalStore()
+        val signedChallenges = mutableListOf<BoxChallenge>()
+        val strut = ProposalStrut(box, approver = "admin", viewerAdmin = true)
+        val s = setup(strut, store = store, onSign = { signedChallenges += it })
+
+        // Fail-closed before any live read.
+        assertTrue(s.proposals.boxAdmin.isEmpty())
+        s.proposals.noticed(listOf(post()))
+        assertEquals(true, s.proposals.boxAdmin[key.source])
+        assertTrue(s.card().canAccept)
+        assertNull(s.card().note)
+
+        // Close and reopen fails closed until a live read (opening the card) confirms viewer.admin again.
+        s.proposals.close()
+        assertTrue(s.proposals.boxAdmin.isEmpty())
+        s.proposals.open(store)
+        assertTrue(s.proposals.boxAdmin.isEmpty())
+        assertFalse(s.card().canAccept)
+        assertEquals("Only an admin of peel can accept this.", s.card().note)
+        s.proposals.opened(key)
+        assertEquals(true, s.proposals.boxAdmin[key.source])
+        assertTrue(s.card().canAccept)
+        assertNull(s.card().note)
+
+        // Accepting an admin-only proposal fetches and signs a proposal-bound challenge.
+        runBlocking { s.proposals.decideNow(key, accept = true) }
+        assertEquals(ProposalCardView.State.APPLIED, s.card().state)
+        assertEquals(1, signedChallenges.size)
+        val signed = signedChallenges.single()
+        assertEquals("p_3f9a", signed.proposal)
+        assertNull(signed.actor)
+        assertEquals(box.host, signed.host)
+        assertEquals(listOf(signed.text), strut.acceptedChallenges)
+
+        // Rejecting an admin-only proposal sends no signature.
+        val rejectSigns = mutableListOf<BoxChallenge>()
+        val rejectSetup = setup(ProposalStrut(box, approver = "admin", viewerAdmin = true), onSign = { rejectSigns += it })
+        rejectSetup.proposals.noticed(listOf(post()))
+        runBlocking { rejectSetup.proposals.decideNow(key, accept = false) }
+        assertEquals(ProposalCardView.State.REJECTED, rejectSetup.card().state)
+        assertTrue("reject must not sign a challenge", rejectSigns.isEmpty())
+
+        // Accepting a non-admin proposal sends no signature even when the reader is an admin.
+        val regularSigns = mutableListOf<BoxChallenge>()
+        val regularSetup = setup(ProposalStrut(box, approver = null, viewerAdmin = true), onSign = { regularSigns += it })
+        regularSetup.proposals.noticed(listOf(post()))
+        runBlocking { regularSetup.proposals.decideNow(key, accept = true) }
+        assertEquals(ProposalCardView.State.APPLIED, regularSetup.card().state)
+        assertTrue("non-admin accept must not sign a challenge", regularSigns.isEmpty())
+    }
+
+    @Test fun `bad proposal challenges are not signed and mid-session demotion resets boxAdmin`() {
+        val signedChallenges = mutableListOf<BoxChallenge>()
+        val strut = ProposalStrut(box, approver = "admin", viewerAdmin = true)
+        val s = setup(strut, onSign = { signedChallenges += it })
+        s.proposals.noticed(listOf(post()))
+        assertEquals(true, s.proposals.boxAdmin[key.source])
+        assertTrue(s.card().canAccept)
+
+        // Wrong host, wrong proposal, missing proposal, or actor present: refused before signing.
+        for (bad in listOf(
+            BoxFixture.challenge("evil.example.com", actor = null, name = null, exp = BoxFixture.LATER, proposal = "p_3f9a"),
+            BoxFixture.challenge(box.host, actor = null, name = null, exp = BoxFixture.LATER, proposal = "p_other"),
+            BoxFixture.challenge(box.host, actor = null, name = null, exp = BoxFixture.LATER, proposal = null),
+            BoxFixture.challenge(box.host, actor = "ada-3f9a", name = null, exp = BoxFixture.LATER, proposal = "p_3f9a"),
+        )) {
+            strut.badProposalChallenge = bad
+            runBlocking { s.proposals.decideNow(key, accept = true) }
+            assertTrue("bad challenge must never be signed", signedChallenges.isEmpty())
+            assertTrue(strut.seen.none { it.startsWith("POST") })
+            assertEquals(ProposalCardView.State.WAITING, s.card().state)
+            assertTrue("${s.proposals.notes[key]}", s.proposals.notes[key]!!.contains("didn't sign it"))
+        }
+        strut.badProposalChallenge = null
+
+        // Mid-session demotion: server returns 403 admin_required:, flipping boxAdmin back to false.
+        strut.viewerAdmin = false
+        runBlocking { s.proposals.decideNow(key, accept = true) }
+        assertEquals(1, signedChallenges.size)
+        assertEquals(false, s.proposals.boxAdmin[key.source])
+        assertFalse(s.card().canAccept)
+        assertEquals("Only an admin of peel can accept this.", s.card().note)
+        assertEquals(ProposalCardView.State.WAITING, s.card().state)
+
+        // Once reset to non-admin, Accept is blocked locally without signing again; Reject still goes unsigned.
+        runBlocking { s.proposals.decideNow(key, accept = true) }
+        assertEquals(1, signedChallenges.size)
+        runBlocking { s.proposals.decideNow(key, accept = false) }
+        assertEquals(1, signedChallenges.size)
+        assertEquals(ProposalCardView.State.REJECTED, s.card().state)
+    }
+
+    @Test fun `a step that gained admin approval retries once with a fresh signature on admin_signature_required`() {
+        val signedChallenges = mutableListOf<BoxChallenge>()
+        val strut = ProposalStrut(box, approver = null, viewerAdmin = true, requireAdmin = true)
+        val s = setup(strut, onSign = { signedChallenges += it })
+        s.proposals.noticed(listOf(post()))
+        assertFalse(s.card().kept.record.adminOnly)
+        assertEquals(true, s.proposals.boxAdmin[key.source])
+
+        runBlocking { s.proposals.decideNow(key, accept = true) }
+        assertEquals(ProposalCardView.State.APPLIED, s.card().state)
+        assertEquals(1, signedChallenges.size)
+        assertEquals("p_3f9a", signedChallenges.single().proposal)
+        assertEquals(listOf(signedChallenges.single().text), strut.acceptedChallenges)
+        val decideCalls = strut.calls.filter { it.method == "POST" }
+        assertEquals(2, decideCalls.size)
+        assertFalse(JSONObject(decideCalls[0].json!!).has("signature"))
+        assertTrue(JSONObject(decideCalls[1].json!!).has("signature"))
+    }
+
+    @Test fun `an admin accept renewing an expired token retries with a fresh proposal challenge`() {
+        val signedChallenges = mutableListOf<BoxChallenge>()
+        val strut = ProposalStrut(box, approver = "admin", viewerAdmin = true)
+        val s = setup(strut, onSign = { signedChallenges += it })
+        s.proposals.noticed(listOf(post()))
+        assertTrue(s.card().canAccept)
+
+        // Expire bearer token before accepting.
+        strut.token = "strut-person.moved"
+        runBlocking { s.proposals.decideNow(key, accept = true) }
+        assertEquals(ProposalCardView.State.APPLIED, s.card().state)
+        assertEquals("strut-person.renewed", s.boxes.links.single().token)
+        // 1st: proposal challenge for old token (401), 2nd: renewal challenge (no proposal), 3rd: fresh proposal challenge (200).
+        assertEquals(3, signedChallenges.size)
+        assertEquals("p_3f9a", signedChallenges[0].proposal)
+        assertNull(signedChallenges[1].proposal)
+        assertNull(signedChallenges[1].actor)
+        assertEquals("p_3f9a", signedChallenges[2].proposal)
+        assertNotEquals("retry after 401 must sign a fresh challenge", signedChallenges[0].nonce, signedChallenges[2].nonce)
+        assertEquals(listOf(signedChallenges[2].text), strut.acceptedChallenges)
+    }
+
+    @Test fun `re-linking a box as another actor fails closed until confirmed for the new actor`() {
+        val boxStore = MemoryBoxStore()
+        BoxLink.write(listOf(box), boxStore)
+        val bobBox = box.copy(actor = "bob-9c1d", name = "Bob", token = "strut-person.bob")
+        var activeStrut = ProposalStrut(box, approver = "admin", viewerAdmin = true)
+        val boxes = BoxesModel(
+            clientFor = { url -> BoxClient(url, activeStrut.http) },
+            dispatcher = Dispatchers.Unconfined,
+            now = { BoxFixture.now },
+            sleep = { awaitCancellation() },
+        ).apply { sign = { VisitorSignature("02ab", "1f") } }
+        boxes.open(boxStore)
+        val proposals = BoxProposals(
+            boxes,
+            clientFor = { BoxProposalsClient(it, activeStrut.http) },
+            dispatcher = Dispatchers.Unconfined,
+            writeDispatcher = Dispatchers.Unconfined,
+            sleep = {},
+        )
+        proposals.open(MemoryProposalStore())
+        proposals.noticed(listOf(post()))
+        assertEquals(true, proposals.boxAdmin[key.source])
+        assertTrue(proposals.view(proposals.kept.getValue(key)).canAccept)
+
+        // Re-link the same box address as Bob before any live read for Bob.
+        BoxLink.write(listOf(bobBox), boxStore)
+        boxes.open(boxStore)
+        val bobRecord = ProposalRecord.strut(ProposalStrut.record(bobBox, conversation, "pending", actor = "bob-9c1d", approver = "admin"))!!
+        val bobView = proposals.view(proposals.kept.getValue(key).takeRead(bobRecord))
+        assertFalse("Ada's admin standing must not carry over to Bob", bobView.canAccept)
+        assertTrue(bobView.canReject)
+        assertEquals("Only an admin of peel can accept this.", bobView.note)
+
+        // Once Bob reads live viewer.admin == true, Accept unlocks for Bob.
+        activeStrut = ProposalStrut(bobBox, actor = "bob-9c1d", approver = "admin", viewerAdmin = true)
+        proposals.opened(key)
+        assertTrue(proposals.view(proposals.kept.getValue(key)).canAccept)
+        assertNull(proposals.view(proposals.kept.getValue(key)).note)
     }
 
     @Test fun `each refusal is said in the plans words`() {
@@ -239,6 +421,7 @@ class BoxProposalsTest {
             return s
         }
         assertEquals("Only an admin of peel can accept this.", said(403, """{"error":"admin_required: an admin accepts this"}""").proposals.notes[key])
+        assertEquals("peel requires your approval signature to accept this. Try again.", said(403, """{"error":"admin_signature_required: fresh signature needed"}""").proposals.notes[key])
         assertEquals("You can't decide this one here.", said(403, """{"error":"not yours"}""").proposals.notes[key])
         assertEquals("peel refused: input no longer valid", said(400, """{"error":"input no longer valid"}""").proposals.notes[key])
         val gone = said(404, """{"error":"no such proposal"}""")
@@ -331,9 +514,10 @@ class MemoryProposalStore : ProposalStore {
     override fun keepProposal(proposal: KeptProposal) { kept[proposal.key] = proposal }
 }
 
-/// A stand-in box's strut for proposal `p_3f9a` (specs/API.md §12): `GET /proposals/:id` and `POST /proposals/:id/decide` with the
-/// person token, which only [actor]'s token decides and only an admin accepts with [approver] "admin"; a renewal's challenge and
-/// token; every call recorded.
+/// A stand-in box's strut for proposal `p_3f9a` (specs/API.md §12): `GET /proposals/:id` (with optional `viewer.admin`) and
+/// `POST /proposals/:id/decide` with the person token, which only [actor]'s token decides and only a live admin with a fresh
+/// proposal-bound signature accepts when [approver] is `"admin"` or [requireAdmin] is true; renewal and proposal challenges; every
+/// call recorded.
 class ProposalStrut(
     private val box: BoxLink,
     /// The token the box takes now; another is a 401.
@@ -343,15 +527,25 @@ class ProposalStrut(
     private val approver: String? = null,
     /// Whether a renewal gives [token] a new value.
     private val renews: Boolean = true,
+    /// `viewer.admin` on `GET /proposals/:id`; null omits `viewer` (older strut).
+    var viewerAdmin: Boolean? = null,
+    /// Server enforces admin approval even when the record carries no `approver`.
+    var requireAdmin: Boolean = false,
 ) {
     var status = "pending"
     /// `GET /proposals/:id`'s status, when not 200.
     var readStatus = 200
     /// `POST …/decide`'s answer, when set; else strut's own.
     var decideAnswer: Pair<Int, String>? = null
+    /// When set, `GET /people/challenge?proposal=...` answers with this challenge instead of a valid one.
+    var badProposalChallenge: String? = null
     /// No answer at all.
     var silent = false
     var renewals = 0
+    private var challengeSeq = 0
+    private val issuedChallenges = mutableMapOf<String, String>()
+    private val spentChallenges = mutableSetOf<String>()
+    val acceptedChallenges = mutableListOf<String>()
     /// Each proposal call, as "<method> <path> <bearer>".
     val seen = mutableListOf<String>()
     val calls = mutableListOf<FakeBox.Call>()
@@ -364,8 +558,24 @@ class ProposalStrut(
             seen += "$method $path $bearer"
         }
         when {
-            path == "/people/challenge" ->
-                BoxResponse(200, """{"challenge":"${BoxFixture.challenge(box.host, actor = null, name = null, exp = BoxFixture.LATER)}","exp":1}""")
+            path == "/people/challenge" -> {
+                val ch = BoxFixture.challenge(box.host, actor = null, name = null, exp = BoxFixture.LATER, nonce = "renew-${++challengeSeq}")
+                BoxResponse(200, """{"challenge":"$ch","exp":1}""")
+            }
+            path.startsWith("/people/challenge?proposal=") -> {
+                val proposalId = path.removePrefix("/people/challenge?proposal=")
+                val bad = badProposalChallenge
+                if (bad != null) {
+                    BoxResponse(200, """{"challenge":"$bad","exp":${BoxFixture.LATER}}""")
+                } else {
+                    val ch = BoxFixture.challenge(
+                        box.host, actor = null, name = null, exp = BoxFixture.LATER,
+                        proposal = proposalId, nonce = "prop-${++challengeSeq}",
+                    )
+                    issuedChallenges[ch] = proposalId
+                    BoxResponse(200, """{"challenge":"$ch","exp":${BoxFixture.LATER}}""")
+                }
+            }
             path == "/people/token" -> {
                 renewals++
                 val renewed = if (renews) "strut-person.renewed" else "strut-person.renewed-but-refused"
@@ -375,19 +585,35 @@ class ProposalStrut(
             bearer != token -> BoxResponse(401, """{"error":"unauthorized"}""")
             path == "/proposals/p_3f9a" && method == "GET" ->
                 if (readStatus != 200) BoxResponse(readStatus, """{"error":"no"}""")
-                else BoxResponse(200, record(box, conversation, status, actor, approver).toString())
+                else BoxResponse(200, record(box, conversation, status, actor, approver, viewerAdmin).toString())
             path == "/proposals/p_3f9a/decide" && method == "POST" -> {
                 decideAnswer?.let { (code, body) -> return@FakeBox BoxResponse(code, body) }
-                val accept = JSONObject(json!!).getString("action") == "accept"
-                when {
-                    box.actor != actor -> BoxResponse(403, """{"error":"not yours"}""")
-                    accept && approver == "admin" -> BoxResponse(403, """{"error":"admin_required: an admin accepts this"}""")
-                    status != "pending" -> BoxResponse(409, JSONObject().put("error", "already decided").put("proposal", record(box, conversation, status, actor, approver)).toString())
-                    else -> {
-                        status = if (accept) "applied" else "rejected"
-                        BoxResponse(200, record(box, conversation, status, actor, approver).toString())
-                    }
+                val body = JSONObject(json!!)
+                val accept = body.getString("action") == "accept"
+                if (box.actor != actor) return@FakeBox BoxResponse(403, """{"error":"not yours"}""")
+                if (status != "pending") {
+                    return@FakeBox BoxResponse(409, JSONObject().put("error", "already decided").put("proposal", record(box, conversation, status, actor, approver)).toString())
                 }
+                if (accept && (approver == "admin" || requireAdmin)) {
+                    if (viewerAdmin != true) return@FakeBox BoxResponse(403, """{"error":"admin_required: an admin accepts this"}""")
+                    val sig = body.optJSONObject("signature")
+                    val ch = sig?.opt("challenge") as? String
+                    val key = (sig?.opt("key") as? String)?.takeIf { it.isNotEmpty() }
+                    val s = (sig?.opt("sig") as? String)?.takeIf { it.isNotEmpty() }
+                    if (sig == null || ch.isNullOrEmpty() || key == null || s == null) {
+                        return@FakeBox BoxResponse(
+                            403,
+                            """{"error":"admin_signature_required: accepting this admin proposal with a person token requires a fresh Sphinx key signature"}""",
+                        )
+                    }
+                    if (issuedChallenges[ch] != "p_3f9a" || ch in spentChallenges) {
+                        return@FakeBox BoxResponse(401, """{"error":"unauthorized: invalid or already used proposal challenge"}""")
+                    }
+                    spentChallenges += ch
+                    acceptedChallenges += ch
+                }
+                status = if (accept) "applied" else "rejected"
+                BoxResponse(200, record(box, conversation, status, actor, approver).toString())
             }
             else -> BoxResponse(404, """{"error":"not found"}""")
         }
@@ -395,12 +621,18 @@ class ProposalStrut(
 
     companion object {
         /// strut's record of `p_3f9a`, made in [conversation] as [actor].
-        fun record(box: BoxLink, conversation: String, status: String, actor: String = box.actor, approver: String? = null): JSONObject =
+        fun record(
+            box: BoxLink, conversation: String, status: String, actor: String = box.actor,
+            approver: String? = null, viewerAdmin: Boolean? = null,
+        ): JSONObject =
             JSONObject().put("id", "p_3f9a").put("step", "app/grant").put("title", "Let Board read your calendar").put("status", status)
                 .put("by", JSONObject().put("workflow", "jamie").put("runId", "r_1").put("actor", actor).put("conversation", conversation))
                 .put("card", JSONObject().put("v", 1).put("title", "Grant Board your calendar")
                     .put("fields", JSONArray().put(JSONObject().put("label", "Scope").put("value", "calendar:read").put("danger", true)))
                     .put("actions", JSONObject().put("accept", "Grant").put("reject", "Don't grant")).put("full", true))
-                .apply { approver?.let { put("approver", it) } }
+                .apply {
+                    approver?.let { put("approver", it) }
+                    viewerAdmin?.let { put("viewer", JSONObject().put("admin", it)) }
+                }
     }
 }

@@ -23,8 +23,10 @@ import org.robolectric.RobolectricTestRunner
 /// vector needs the native core: `BoxLinkSigningInstrumentedTest`.
 @RunWith(RobolectricTestRunner::class)
 class BoxLinkTest {
-    private fun challenge(host: String, actor: String? = "ada-3f9a", name: String? = "Ada Lovelace", exp: Long = BoxFixture.NOW_MS + 600_000) =
-        BoxFixture.challenge(host, actor, name, exp)
+    private fun challenge(
+        host: String, actor: String? = "ada-3f9a", name: String? = "Ada Lovelace",
+        exp: Long = BoxFixture.NOW_MS + 600_000, proposal: String? = null,
+    ) = BoxFixture.challenge(host, actor, name, exp, proposal = proposal)
 
     /// The link strut's `accountsCapability` makes: both values with `encodeURIComponent`, which leaves `-_.!~*'()` as they are.
     private fun link(base: String, challenge: String): String {
@@ -92,29 +94,34 @@ class BoxLinkTest {
         assertNotNull(BoxLinkOffer.parse("PEEL://STRUT/link?challenge=$encoded&url=https%3A%2F%2Fbox.example.com"))
     }
 
-    /// A challenge's claims as strut reads them: an actor or a name that is there is a string; an end and a nonce are needed.
+    /// A challenge's claims as strut reads them: actor, name and proposal, when there, are strings; an end and a nonce are needed.
     @Test fun `a challenge reads only as strut writes one`() {
         fun of(claims: String) = BoxChallenge.parse(
             BoxChallenge.PREFIX + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(claims.toByteArray()) + ".c2ln",
         )
         assertNotNull(of("""{"host":"Box.Example.com","nonce":"n","exp":1795000600000.0}"""))
         assertEquals("box.example.com", of("""{"host":"Box.Example.com","nonce":"n","exp":1}""")!!.host)
+        assertEquals("p-admin-1234", of("""{"host":"b","nonce":"n","exp":1,"proposal":"p-admin-1234"}""")!!.proposal)
         assertNull(of("""{"host":"b","nonce":"n","exp":1,"actor":7}"""))
         assertNull(of("""{"host":"b","nonce":"n","exp":1,"name":null}"""))
+        assertNull(of("""{"host":"b","nonce":"n","exp":1,"proposal":42}"""))
+        assertNull(of("""{"host":"b","nonce":"n","exp":1,"proposal":true}"""))
+        assertNull(of("""{"host":"b","nonce":"n","exp":1,"proposal":null}"""))
         assertNull(of("""{"host":"b","nonce":"n","exp":0}"""))
         assertNull(of("""{"host":"b","exp":1}"""))
         assertNull(of("""{"nonce":"n","exp":1}"""))
         assertNull(of("""{"host":"b","nonce":"n","exp":1.5}"""))
         assertNull(of("""[1]"""))
         assertNull(BoxChallenge.parse(challenge("b") + "x".repeat(BoxChallenge.MAX_LENGTH)))
-        // An empty actor or name is none.
-        val blank = of("""{"host":"b","nonce":"n","exp":1,"actor":"","name":""}""")!!
+        // An empty actor, name or proposal is none.
+        val blank = of("""{"host":"b","nonce":"n","exp":1,"actor":"","name":"","proposal":""}""")!!
         assertNull(blank.actor)
         assertNull(blank.person)
+        assertNull(blank.proposal)
     }
 
-    /// What Peel will not sign, though it reads: another host's challenge, one run out, a renewal's (naming nobody), and this
-    /// device's address outside a debug build.
+    /// What Peel will not sign, though it reads: another host's challenge, one run out, a renewal's (naming nobody), a proposal-decision
+    /// challenge (with or without an actor), and this device's address outside a debug build.
     @Test fun `what Peel will not sign`() {
         fun offer(base: String, challenge: String) = BoxLinkOffer.of(base, challenge)!!
         val other = offer("https://box.example.com", challenge("evil.example.com"))
@@ -123,6 +130,11 @@ class BoxLinkTest {
         assertTrue(ended.problem(BoxFixture.NOW_MS, allowsLoopback = true)!!.contains("ran out"))
         val nobody = offer("https://box.example.com", challenge("box.example.com", actor = null, name = null))
         assertTrue(nobody.problem(BoxFixture.NOW_MS, allowsLoopback = true)!!.contains("doesn't name anyone"))
+        val proposalOnly = offer("https://box.example.com", challenge("box.example.com", actor = null, name = null, proposal = "p-admin-1234"))
+        assertEquals("p-admin-1234", proposalOnly.challenge.proposal)
+        assertTrue(proposalOnly.problem(BoxFixture.NOW_MS, allowsLoopback = true)!!.contains("isn't for linking"))
+        val proposalWithActor = offer("https://box.example.com", challenge("box.example.com", actor = "ada-3f9a", name = "Ada", proposal = "p-admin-1234"))
+        assertTrue(proposalWithActor.problem(BoxFixture.NOW_MS, allowsLoopback = true)!!.contains("isn't for linking"))
         for (local in listOf("http://127.0.0.1:3400", "https://localhost:3400", "http://[::1]:3400")) {
             val host = Seller.host(local)!!
             val o = offer(local, challenge(host))
@@ -361,10 +373,13 @@ class BoxLinkTest {
         assertEquals(BoxClient.Renewal.Unlinked, BoxClient(kept.url, box).renew(kept, later, sign))
     }
 
-    /// A renewal challenge for another host is never signed, nor one that is not a box's challenge.
-    @Test fun `a renewal challenge for another host is never signed`() = runBlocking {
+    /// A renewal challenge for another host, carrying a `proposal` claim, naming an `actor`, or not a box's challenge is never signed
+    /// (cross-protocol guard).
+    @Test fun `a renewal challenge for another host or purpose is never signed`() = runBlocking {
         for (answer in listOf(
             """{"challenge":"${challenge("evil.example.com", actor = null, name = null)}","exp":1}""",
+            """{"challenge":"${challenge("127.0.0.1", actor = null, name = null, proposal = "p-admin-1234")}","exp":1}""",
+            """{"challenge":"${challenge("127.0.0.1", actor = "ada-3f9a", name = "Ada")}","exp":1}""",
             """{"challenge":"strut-visitor.eyJ9.abc","exp":1}""",
             """{"exp":1}""",
         )) {
@@ -376,6 +391,70 @@ class BoxLinkTest {
             } catch (e: BoxException) {}
             assertEquals(0, signs)
             assertEquals(1, box.calls.size)
+        }
+    }
+
+    /// Fetching a proposal-bound challenge (`GET /people/challenge?proposal=<id>`) under a mount path sends no bearer, verifies host,
+    /// exact proposal ID, and no actor before returning it to sign, and refuses invalid IDs or mismatches.
+    @Test fun `a proposal challenge is verified for host, proposal and no actor`() = runBlocking {
+        var reply = BoxResponse(
+            200,
+            """{"challenge":"${challenge("127.0.0.1", actor = null, name = null, proposal = "p-admin-1234")}","exp":${BoxFixture.NOW_MS + 60_000}}""",
+        )
+        val box = FakeBox { _, _, _, _ -> reply }
+        val base = Seller.base("http://127.0.0.1:3400/lab")!!
+        val client = BoxClient(base, box)
+
+        val ok = client.proposalChallenge("p-admin-1234")
+        assertEquals("127.0.0.1", ok.host)
+        assertEquals("p-admin-1234", ok.proposal)
+        assertNull(ok.actor)
+        val first = box.calls.single()
+        assertEquals("GET", first.method)
+        assertEquals("http://127.0.0.1:3400/lab/people/challenge?proposal=p-admin-1234", first.url)
+        assertNull(first.bearer)
+        assertNull(first.json)
+
+        // Invalid proposal ID is refused locally without hitting the box.
+        for (badId in listOf("", "../bad", "p bad", "p&x=1")) {
+            val before = box.calls.size
+            try {
+                client.proposalChallenge(badId)
+                fail("accepted $badId")
+            } catch (e: BoxException) {}
+            assertEquals(before, box.calls.size)
+        }
+
+        // Wrong host, missing proposal, wrong proposal, actor present, or unreadable challenge are all refused.
+        for (bad in listOf(
+            """{"challenge":"${challenge("evil.example.com", actor = null, name = null, proposal = "p-admin-1234")}","exp":1}""",
+            """{"challenge":"${challenge("127.0.0.1", actor = null, name = null, proposal = null)}","exp":1}""",
+            """{"challenge":"${challenge("127.0.0.1", actor = null, name = null, proposal = "p-other-9999")}","exp":1}""",
+            """{"challenge":"${challenge("127.0.0.1", actor = "ada-3f9a", name = null, proposal = "p-admin-1234")}","exp":1}""",
+            """{"challenge":"strut-visitor.eyJ9.abc","exp":1}""",
+            """{"exp":1}""",
+        )) {
+            reply = BoxResponse(200, bad)
+            try {
+                client.proposalChallenge("p-admin-1234")
+                fail("accepted $bad")
+            } catch (e: BoxException) {}
+        }
+
+        // 429 and error statuses throw BoxException in plain words.
+        reply = BoxResponse(429, """{"error":"slow down"}""")
+        try {
+            client.proposalChallenge("p-admin-1234")
+            fail("accepted 429")
+        } catch (e: BoxException) {
+            assertTrue("${e.message}", e.message!!.contains("busy"))
+        }
+        reply = BoxResponse(500, """{"error":"boom"}""")
+        try {
+            client.proposalChallenge("p-admin-1234")
+            fail("accepted 500")
+        } catch (e: BoxException) {
+            assertTrue("${e.message}", e.message!!.contains("prepare the approval signature"))
         }
     }
 

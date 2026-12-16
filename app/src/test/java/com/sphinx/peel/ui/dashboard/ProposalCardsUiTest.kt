@@ -99,6 +99,22 @@ class ProposalCardsUiTest {
         rule.onNodeWithText("Grant").assertDoesNotExist()
     }
 
+    @Test fun `a live admin sees Grant on an admin-only card and accepts it with a signed challenge`() {
+        val strut = ProposalStrut(box, approver = "admin", viewerAdmin = true)
+        show(proposals(strut))
+        rule.onNodeWithText("Only an admin of peel can accept this.").assertDoesNotExist()
+        rule.onNodeWithText("Waiting on you").assertExists()
+        rule.onNodeWithText("Grant Board your calendar").performClick()
+        rule.onNodeWithText("Nothing changes until you accept.").assertExists()
+        rule.onNodeWithText("Grant").assertExists()
+        rule.onNodeWithText("Don't grant").assertExists()
+        rule.onNodeWithText("Grant").performClick()
+        rule.waitForIdle()
+        assertTrue(strut.acceptedChallenges.size == 1)
+        rule.onNodeWithText("Applied").assertExists()
+        rule.onNodeWithText("Done.").assertExists()
+    }
+
     @Test fun `someone else's card shows its badge and no buttons`() {
         show(proposals(ProposalStrut(box, actor = "grace-7c1e")))
         rule.onNodeWithText("Pending").assertExists()

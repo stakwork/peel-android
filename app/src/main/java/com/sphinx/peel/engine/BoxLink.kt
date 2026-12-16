@@ -44,21 +44,23 @@ object PeelLink {
     }
 }
 
-/// A box's link challenge (strut's `strut-link.<claims>.<hmac>`, claims `{ host, actor?, name?, nonce, exp }`; iOS `BoxChallenge`).
-/// Read, never verified: the HMAC is the box's to check. What it names is shown to the person before Peel signs it; it is the only
-/// thing Peel signs for a box.
+/// A box's link challenge (strut's `strut-link.<claims>.<hmac>`, claims `{ host, actor?, name?, proposal?, nonce, exp }`; iOS
+/// `BoxChallenge`). Read, never verified: the HMAC is the box's to check. What it names is shown to the person before Peel signs it;
+/// it is the only thing Peel signs for a box.
 data class BoxChallenge(
     /// The whole challenge, as signed: its UTF-8 bytes.
     val text: String,
     /// The box's host name, lower case, no port: where it may be signed for.
     val host: String,
-    /// The person it links; null for a renewal's, which names nobody.
+    /// The person it links; null for a renewal's or a proposal decision's, which name nobody.
     val actor: String?,
     /// Their name as the box shows it, for the question.
     val name: String?,
     val nonce: String,
     /// When it ends, unix MILLISECONDS.
     val expiresAtMs: Long,
+    /// The proposal an admin-only Accept signs for; null for linking or renewal.
+    val proposal: String? = null,
 ) {
     /// Who it links, as the person reads it: the name, else the actor.
     val person: String? get() = BoxLink.person(name, actor)
@@ -76,12 +78,18 @@ data class BoxChallenge(
             val host = (c.opt("host") as? String)?.takeIf { it.isNotEmpty() } ?: return null
             val nonce = (c.opt("nonce") as? String)?.takeIf { it.isNotEmpty() } ?: return null
             val exp = WalletProtocol.integer(c.opt("exp"))?.takeIf { it >= 1 } ?: return null
-            // As strut reads one: an actor or a name, when there, is a string.
+            // As strut reads one: actor, name and proposal, when there, are strings.
             if (c.has("actor") && c.opt("actor") !is String) return null
             if (c.has("name") && c.opt("name") !is String) return null
+            if (c.has("proposal") && c.opt("proposal") !is String) return null
             return BoxChallenge(
-                text, host.lowercase(), (c.opt("actor") as? String)?.ifEmpty { null }, (c.opt("name") as? String)?.ifEmpty { null },
-                nonce, exp,
+                text = text,
+                host = host.lowercase(),
+                actor = (c.opt("actor") as? String)?.ifEmpty { null },
+                name = (c.opt("name") as? String)?.ifEmpty { null },
+                nonce = nonce,
+                expiresAtMs = exp,
+                proposal = (c.opt("proposal") as? String)?.ifEmpty { null },
             )
         }
     }
@@ -99,10 +107,11 @@ data class BoxLinkOffer(
     /// The box's host as the person reads it, and as its challenge names it.
     val host: String get() = Seller.host(box) ?: ""
 
-    /// Why Peel will not sign it at [nowMs], in words; null when it may ask. It must link someone, be for this box's own host, not
-    /// have run out, and be at an address Peel sends a token to ([BoxLink.reachable]).
+    /// Why Peel will not sign it at [nowMs], in words; null when it may ask. It must link someone (not a proposal decision), be for
+    /// this box's own host, not have run out, and be at an address Peel sends a token to ([BoxLink.reachable]).
     fun problem(nowMs: Long = System.currentTimeMillis(), allowsLoopback: Boolean): String? {
         val host = host
+        if (challenge.proposal != null) return "This link isn't for linking Peel to $host, so Peel won't sign it."
         if (challenge.actor == null) return "This link doesn't name anyone to link Peel to. Choose Link Peel in Connect on $host again."
         if (challenge.host != host) return "This link is for ${TextLine.clean(challenge.host, 80)}, not $host, so Peel won't sign it."
         if (challenge.expired(nowMs)) return "This link ran out. Choose Link Peel in Connect on $host again."
@@ -316,9 +325,9 @@ class BoxClient(val box: String, private val http: BoxHttp = OkHttpBox()) {
         return BoxLink(box, answer.actor, answer.name, answer.token, answer.exp, linkedAt = now, renewedAt = now)
     }
 
-    /// A new token for [link]: a fresh challenge from the box (`GET /people/challenge`), for its own host, signed with [sign] (the
-    /// account's key) and posted (`POST /people/token`). Its end is the box's to check: it lives a minute, and this device's clock
-    /// may be off by more.
+    /// A new token for [link]: a fresh challenge from the box (`GET /people/challenge`), for its own host and naming no actor or
+    /// proposal, signed with [sign] (the account's key) and posted (`POST /people/token`). Its end is the box's to check: it lives a
+    /// minute, and this device's clock may be off by more.
     suspend fun renew(link: BoxLink, now: Instant = Instant.now(), sign: suspend (BoxChallenge) -> VisitorSignature): Renewal {
         val r = request("GET", "people/challenge", null)
         if (r.status != 200) throw failure(r.status, r.body, linking = false)
@@ -326,6 +335,9 @@ class BoxClient(val box: String, private val http: BoxHttp = OkHttpBox()) {
             ?: throw BoxException("$name's answer for renewing Peel's link could not be read.")
         if (challenge.host != host) {
             throw BoxException("$name gave a challenge for ${TextLine.clean(challenge.host, 80)}, so Peel didn't sign it.")
+        }
+        if (challenge.actor != null || challenge.proposal != null) {
+            throw BoxException("$name gave a challenge that isn't for renewing Peel's link, so Peel didn't sign it.")
         }
         val signed = sign(challenge)
         val renewed = request(
@@ -335,6 +347,28 @@ class BoxClient(val box: String, private val http: BoxHttp = OkHttpBox()) {
         if (renewed.status != 200) throw failure(renewed.status, renewed.body, linking = false)
         val answer = answer(renewed.body, now, name)
         return Renewal.Renewed(link.copy(actor = answer.actor, name = answer.name, token = answer.token, exp = answer.exp, renewedAt = now))
+    }
+
+    /// A fresh challenge bound to [proposalId] (`GET /people/challenge?proposal=<id>`, no bearer), for signing an admin-only
+    /// proposal Accept: verified for this box's own host, that exact proposal, and naming no person (`actor == null`) before
+    /// returning it to sign. Its end is the box's to check, as a renewal's is.
+    suspend fun proposalChallenge(proposalId: String): BoxChallenge {
+        if (!ProposalRecord.isId(proposalId)) throw BoxException("That is not a proposal id strut gives.")
+        val r = request("GET", "people/challenge?proposal=$proposalId", null)
+        if (r.status == 429) throw BoxException("$name is busy. Try again in a minute.")
+        if (r.status != 200) {
+            val said = (json(r.body)?.opt("error") as? String)?.let { TextLine.clean(it, 200) }?.ifEmpty { null }
+            throw BoxException("$name could not prepare the approval signature: ${said ?: "HTTP ${r.status}"}.")
+        }
+        val challenge = (json(r.body)?.opt("challenge") as? String)?.let(BoxChallenge::parse)
+            ?: throw BoxException("$name's approval challenge could not be read.")
+        if (challenge.host != host) {
+            throw BoxException("$name gave a challenge for ${TextLine.clean(challenge.host, 80)}, so Peel didn't sign it.")
+        }
+        if (challenge.proposal != proposalId || challenge.actor != null) {
+            throw BoxException("$name gave a challenge that isn't for this proposal, so Peel didn't sign it.")
+        }
+        return challenge
     }
 
     /// Whether the box takes [link]'s token: a read any member may make (`GET /apps`). False for a 401, which is the token no
