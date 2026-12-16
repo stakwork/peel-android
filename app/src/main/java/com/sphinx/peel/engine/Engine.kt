@@ -183,6 +183,8 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     val linkedTribes: LinkedTribeCache = LinkedTribeCache(
         ownHost = { storage.value(Setting.TRIBE_HOST)?.takeIf { it.isNotEmpty() } },
     )
+    /// Coalesced single-tribe registry refreshes triggered by live `TribeRecord` (type 35) signals.
+    private val tribeRefresher = TribeRefresher(scope) { chat -> refreshTribe(chat) }
     private var started = false
     /// A restore is paging right now (set while [restoreBody] runs, cleared in its `finally`).
     @Volatile private var restoreRunning = false
@@ -707,10 +709,13 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         if (rows.isNotEmpty()) {
             // Messages and the contacts they reveal in one transaction.
             storage.insertMessages(rows, rows.mapNotNull { contactHint(it) }, marksNewContacts = !restoreProgressFlow.value.restoring)
-            // Live signed TribeRecord (type 35) updates the tribe's pinned message immediately
-            // without waiting for a reconnect; skipped on history replay so older records never
-            // revert a newer pin.
-            applyLiveTribeRecordPins(rows, isLive = !restoreProgressFlow.value.restoring && result.msgsTotal == null, storage = storage)
+            // A live TribeRecord (type 35) is treated as a signal only, never as data: inside a
+            // tribe every message arrives under the tribe's key, so we refresh the tribe from the
+            // registry (source of truth) rather than trusting the record body. Skipped on history
+            // replay and own rows.
+            for (chat in liveTribeRecordChats(rows, isLive = !restoreProgressFlow.value.restoring && result.msgsTotal == null, storage = storage)) {
+                tribeRefresher.schedule(chat)
+            }
             // A received attachment starts downloading now (through the same auto-download gate a
             // showing row uses), not when its row is first composed. Never while a restore replays
             // history, and never for old messages a catch-up or history page brings in.
@@ -2411,13 +2416,15 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     /// restart). No tribe host recorded (offline on first run, or the
     /// config call failed) leaves every tribe showing by its pubkey, same
     /// as before this existed.
-    private suspend fun refreshTribeNames() {
+    /// Refreshes one known tribe's metadata (name, photo, prices, pin, privacy) from the
+    /// account's own tribes registry. Reused by both initial name backfill and live
+    /// `TribeRecord` (type 35) refresh signals.
+    internal suspend fun refreshTribe(chat: String): Boolean {
         // Only the account's own tribes host, never one a message names:
         // a stranger must not be able to make Peel fetch from a host of
         // their choosing (`Engine.discoveredTribe`'s same rule).
-        val host = storage.value(Setting.TRIBE_HOST)?.takeIf { it.isNotEmpty() } ?: return
-        val failed = mutableListOf<String>()
-        suspend fun attempt(chat: String): Boolean = try {
+        val host = storage.value(Setting.TRIBE_HOST)?.takeIf { it.isNotEmpty() } ?: return false
+        return try {
             val info = TribeInfo.fetch(chat, host)
             storage.updateTribeInfo(chat, info.name, info.img, info.pricePerMessageMsat, info.escrowMsat, pin = info.pin)
             info.isPrivate?.let { recordTribePrivacy(chat, it) }
@@ -2425,14 +2432,19 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         } catch (e: Exception) {
             false
         }
+    }
+
+    private suspend fun refreshTribeNames() {
+        val host = storage.value(Setting.TRIBE_HOST)?.takeIf { it.isNotEmpty() } ?: return
+        val failed = mutableListOf<String>()
         for (tribe in storage.conversations()) {
             if (!tribe.isTribe || tribe.alias != null) continue
-            if (!attempt(tribe.chat)) failed.add(tribe.chat)
+            if (!refreshTribe(tribe.chat)) failed.add(tribe.chat)
         }
         if (failed.isEmpty()) return
         delay(2_000)
         for (chat in failed) {
-            if (!attempt(chat)) Log.w("PeelTribes", "no tribe info for $chat from $host")
+            if (!refreshTribe(chat)) Log.w("PeelTribes", "no tribe info for $chat from $host")
         }
     }
 

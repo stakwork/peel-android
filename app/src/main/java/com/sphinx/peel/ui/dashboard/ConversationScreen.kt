@@ -516,7 +516,8 @@ fun ConversationScreen(
 
     // A tribe's registry entry: who owns it (the owner can pin) and which message is pinned.
     // The pinned uuid itself is persisted in SQLite (`contact.pin`) and kept in sync by
-    // registry fetches, `Engine.pinMessage`, and live `TribeRecord` (type 35) messages.
+    // registry fetches, `Engine.pinMessage`, and registry refreshes triggered by live
+    // `TribeRecord` (type 35) signals.
     val contactsVersion by storage.contactsVersion.collectAsState()
     val registry by produceState<TribeInfo?>(null, chat, isTribe) {
         value = if (isTribe) withContext(Dispatchers.IO) { runCatching { engine.tribeInfo(chat) }.getOrNull() } else null

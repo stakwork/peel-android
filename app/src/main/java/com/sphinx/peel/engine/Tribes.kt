@@ -3,6 +3,10 @@ package com.sphinx.peel.engine
 import com.sphinx.peel.storage.MessageRow
 import com.sphinx.peel.storage.Setting
 import com.sphinx.peel.storage.Storage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import uniffi.sphinxrs.createTribe as coreCreateTribe
 import uniffi.sphinxrs.deleteTribe as coreDeleteTribe
@@ -236,17 +240,46 @@ fun MessageRow.isPinnable(): Boolean {
     return !fromMe || serverIndex != null || status == SendStatus.DELIVERED.raw
 }
 
-/// Applies live incoming `TribeRecord` (type 35) pin updates to local tribe storage,
-/// matching PeelCore's `Engine.commit` rule: only on live arrival (never during history
-/// replay), never for `fromMe` rows, only for known tribes, and only when the signed
-/// record's `pubkey` matches the tribe.
-internal fun applyLiveTribeRecordPins(rows: List<MessageRow>, isLive: Boolean, storage: Storage) {
-    if (!isLive) return
+/// Picks out known tribe chats that received a live incoming `TribeRecord` (type 35)
+/// signal. Never reads or trusts any field from the record body: inside a tribe every
+/// message arrives under the tribe's key, so a member cannot tell a server-emitted
+/// record from one another member relayed. Replayed history and own rows are ignored.
+internal fun liveTribeRecordChats(rows: List<MessageRow>, isLive: Boolean, storage: Storage): List<String> {
+    if (!isLive) return emptyList()
+    val chats = LinkedHashSet<String>()
     for (row in rows) {
         if (row.fromMe || row.type != TRIBE_RECORD_MESSAGE_TYPE || row.chat == Engine.UNFILED_CHAT) continue
         if (storage.contact(row.chat)?.isTribe != true) continue
-        val info = TribeInfo.fromSignedRecordBody(row.body, row.chat) ?: continue
-        storage.updateTribePin(row.chat, info.pin)
+        chats.add(row.chat)
+    }
+    return chats.toList()
+}
+
+/// Coalesces per-tribe registry refreshes triggered by live `TribeRecord` signals so at
+/// most one refresh per tribe is in flight at a time.
+internal class TribeRefresher(
+    private val scope: CoroutineScope,
+    private val refresh: suspend (String) -> Unit,
+) {
+    private val inFlight = mutableSetOf<String>()
+
+    /// Schedules a refresh of [chat] if one is not already in flight. Returns the launched
+    /// [Job], or null when a refresh for [chat] is already in flight (coalesced).
+    fun schedule(chat: String): Job? {
+        synchronized(inFlight) {
+            if (!inFlight.add(chat)) return null
+        }
+        return scope.launch {
+            try {
+                refresh(chat)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best-effort refresh; failures leave the existing local metadata intact.
+            } finally {
+                synchronized(inFlight) { inFlight.remove(chat) }
+            }
+        }
     }
 }
 

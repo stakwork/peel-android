@@ -116,30 +116,4 @@ class TribeFormTest {
         assertNull(info.pin)
         assertNull(info.img)
     }
-
-    @Test
-    fun `signed TribeRecord decodes pin only for the matching tribe`() {
-        fun signedJson(recordJson: String, sig: String = "ab".repeat(65)): String {
-            val encoded = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(recordJson.toByteArray(Charsets.UTF_8))
-            return JSONObject().put("record", encoded).put("sig", sig).toString()
-        }
-
-        val withPin = signedJson("""{"pubkey":"02t1","name":"Club","pin":"msg-7"}""")
-        assertEquals("msg-7", TribeInfo.fromSignedRecord(withPin, "02t1")?.pin)
-        // Case-insensitive pubkey match.
-        assertEquals("msg-7", TribeInfo.fromSignedRecord(withPin, "02T1")?.pin)
-        // Wrong tribe pubkey is ignored.
-        assertNull(TribeInfo.fromSignedRecord(withPin, "02other"))
-        // Unpinned (pin: null) decodes with pin == null.
-        val unpinned = signedJson("""{"pubkey":"02t1","name":"Club","pin":null}""")
-        val parsedUnpinned = TribeInfo.fromSignedRecord(unpinned, "02t1")
-        assertEquals("02t1", parsedUnpinned?.pubkey)
-        assertNull(parsedUnpinned?.pin)
-        // Malformed record or missing sig is ignored.
-        assertNull(TribeInfo.fromSignedRecord("""{"record":"not-json","sig":"aa"}""", "02t1"))
-        assertNull(TribeInfo.fromSignedRecord(signedJson("""{"pubkey":"02t1","name":"Club"}""", sig = ""), "02t1"))
-        // Body wrapper delegates to fromSignedRecord.
-        val body = JSONObject().put("content", withPin).toString()
-        assertEquals("msg-7", TribeInfo.fromSignedRecordBody(body, "02t1")?.pin)
-    }
 }

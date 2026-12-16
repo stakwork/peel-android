@@ -1400,9 +1400,9 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         contactsVersionFlow.value += 1
     }
 
-    /// Updates only the pinned message uuid on a known tribe (from a registry refresh or a live
-    /// signed `TribeRecord`), leaving its name, photo and prices untouched. No-op for direct
-    /// contacts or when the pin is unchanged.
+    /// Updates only the pinned message uuid on a known tribe (from a registry refresh),
+    /// leaving its name, photo and prices untouched. No-op for direct contacts or when
+    /// the pin is unchanged.
     fun updateTribePin(pubkey: String, pin: String?) {
         val db = helper.writableDatabase
         val existing = readContact(db, pubkey) ?: return
