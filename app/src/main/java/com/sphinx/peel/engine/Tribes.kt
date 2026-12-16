@@ -58,7 +58,7 @@ suspend fun Engine.tribeInfo(chat: String): TribeInfo {
 /// Remembers a tribe's registry entry locally: it is a conversation now, named and priced.
 private fun Engine.rememberTribe(info: TribeInfo) {
     storage.upsertContact(info.pubkey, null, null, isTribe = true, ready = true)
-    storage.updateTribeInfo(info.pubkey, info.name, info.img, info.pricePerMessageMsat, info.escrowMsat)
+    storage.updateTribeInfo(info.pubkey, info.name, info.img, info.pricePerMessageMsat, info.escrowMsat, pin = info.pin)
     info.isPrivate?.let { recordTribePrivacy(info.pubkey, it) }
 }
 
@@ -137,7 +137,14 @@ suspend fun Engine.updateTribe(chat: String, form: TribeForm) {
     val json = form.copy(pubkey = chat).toJson()
     val seed = seed
     run { time, state -> coreUpdateTribe(seed, time, state, coreGetDefaultTribeServer(state), json) }
-    storage.updateTribeInfo(chat, form.name.trim(), form.img, form.pricePerMessageSat * 1_000L, form.escrowSat * 1_000L)
+    storage.updateTribeInfo(
+        chat,
+        form.name.trim(),
+        form.img,
+        form.pricePerMessageSat * 1_000L,
+        form.escrowSat * 1_000L,
+        pin = form.pin?.trim()?.takeIf { it.isNotEmpty() },
+    )
     recordTribePrivacy(chat, form.approvalRequired)
 }
 
@@ -218,11 +225,37 @@ suspend fun Engine.kickMember(chat: String, memberPubkey: String) {
 
 // MARK: - Pin
 
+/// Whether this message can be pinned to the top of a tribe (PeelCore's
+/// `Message.isPinnable`): any delivered user message — text (including GIFs),
+/// attachment (image, video, audio, PDF or file), or call — excluding deleted
+/// messages, membership/system notes, payments, boosts, requests, and own
+/// messages the tribe has not yet delivered.
+fun MessageRow.isPinnable(): Boolean {
+    if (uuid.isNullOrBlank() || deleted) return false
+    if (type != 0 && type != ATTACHMENT_MESSAGE_TYPE && type != CALL_MESSAGE_TYPE) return false
+    return !fromMe || serverIndex != null || status == SendStatus.DELIVERED.raw
+}
+
+/// Applies live incoming `TribeRecord` (type 35) pin updates to local tribe storage,
+/// matching PeelCore's `Engine.commit` rule: only on live arrival (never during history
+/// replay), never for `fromMe` rows, only for known tribes, and only when the signed
+/// record's `pubkey` matches the tribe.
+internal fun applyLiveTribeRecordPins(rows: List<MessageRow>, isLive: Boolean, storage: Storage) {
+    if (!isLive) return
+    for (row in rows) {
+        if (row.fromMe || row.type != TRIBE_RECORD_MESSAGE_TYPE || row.chat == Engine.UNFILED_CHAT) continue
+        if (storage.contact(row.chat)?.isTribe != true) continue
+        val info = TribeInfo.fromSignedRecordBody(row.body, row.chat) ?: continue
+        storage.updateTribePin(row.chat, info.pin)
+    }
+}
+
 /// Pins the message [uuid] in a tribe this account owns, or unpins with null: the registry's `pin`
 /// field, set through `update_tribe` with everything else the tribe has now left as it is.
 suspend fun Engine.pinMessage(chat: String, uuid: String?) {
+    val normalized = uuid?.trim()?.takeIf { it.isNotEmpty() }
     val current = tribeInfo(chat)
-    updateTribe(chat, TribeForm.from(current).copy(pin = uuid ?: ""))
+    updateTribe(chat, TribeForm.from(current).copy(pin = normalized))
 }
 
 // MARK: - Sending a tribe command

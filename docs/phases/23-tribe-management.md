@@ -27,8 +27,13 @@ core before trusting any of it.
 - **Approve / reject / kick**: type 20 / 21 / 16 messages sent to the tribe with `send` (the core has no dedicated call),
   bodies from `TribeMembers.answerBody` / `kickBody`. Approve/reject rows are stored so the request clears at once.
 - **Pin / unpin** (owner): the registry's `pin` (message uuid) set through `update_tribe` with the rest of the tribe
-  unchanged (`Engine.pinMessage`). The message menu offers Pin/Unpin; the chat shows a "Pinned: …" line under the header
-  (when the message is among those loaded) with Unpin for the owner. Not shown in a thread view.
+  unchanged (`Engine.pinMessage`; unpinning sends JSON `null` via `TribeForm.toJson()`). Persisted locally in SQLite
+  (`contact.pin`, `Storage` v23; updated by `updateTribeInfo`, `updateTribePin`, and live `TribeRecord` type 35 messages).
+  Any delivered user message (`MessageRow.isPinnable`: text, attachments — PDFs/images/files/audio/video — GIFs, calls;
+  excluding deleted, system/membership notes, and undelivered own messages) can be pinned. The pinned bar loads from
+  SQLite (`storage.messageByUuid`) so older pins stay visible, formats previews cleanly for every message type
+  (`ConversationPreview.messageText`), and is tappable to jump to the pinned message (with Unpin for the owner). Not
+  shown in a thread view.
 
 ## Assumed (unverified)
 - `create_tribe`/`update_tribe` JSON field names (the registry's: `name, description, tags, img, price_to_join,
@@ -50,8 +55,10 @@ core before trusting any of it.
 - Local pending state while a private tribe's request waits (the tribe shows in the list at once).
 
 ## Tests
-`TribeLinkTest`, `TribeFormTest` (body builder, validation, registry parse), `TribeMembersTest` (members parse, pending
-requests, message bodies, ownership), `StorageRemoveChatTest`.
+`TribeLinkTest`, `TribeFormTest` (body builder, pin/unpin JSON null, validation, registry & `TribeRecord` parse),
+`TribePinTest` (`MessageRow.isPinnable` across all message types/states, live `TribeRecord` pin updates),
+`TribeMembersTest` (members parse, pending requests, message bodies, ownership), `StorageTest` (`contact.pin`
+persistence, `updateTribePin`, `messageByUuid`), `ConversationPreviewTest` (`messageText`), `StorageRemoveChatTest`.
 
 
 ## Tribe links (journal)

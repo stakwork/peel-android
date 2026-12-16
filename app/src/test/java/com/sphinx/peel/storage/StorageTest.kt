@@ -286,6 +286,50 @@ class StorageTest {
     }
 
     @Test
+    fun `updateTribeInfo persists pin and later messages preserve it`() {
+        val storage = newStorage()
+        storage.upsertContact("tribe1", alias = null, photoUrl = null, isTribe = true, ready = true)
+        storage.updateTribeInfo("tribe1", "The Watercooler", null, pricePerMessageMsat = 1_000, escrowMsat = 0, pin = "msg-42")
+
+        assertEquals("msg-42", storage.contact("tribe1")?.pin)
+
+        // CONFLICT_REPLACE in upsertContact must keep the stored pin.
+        storage.upsertContact("tribe1", alias = "Someone", photoUrl = null, isTribe = true)
+        assertEquals("msg-42", storage.contact("tribe1")?.pin)
+
+        // updateTribePin updates and clears only the pin without touching other fields.
+        storage.updateTribePin("tribe1", "msg-99")
+        assertEquals("msg-99", storage.contact("tribe1")?.pin)
+        assertEquals("The Watercooler", storage.contact("tribe1")?.alias)
+
+        storage.updateTribePin("tribe1", null)
+        assertNull(storage.contact("tribe1")?.pin)
+    }
+
+    @Test
+    fun `messageByUuid finds an older pinned attachment by chat and uuid`() {
+        val storage = newStorage()
+        storage.upsertContact("tribe1", alias = null, photoUrl = null, isTribe = true, ready = true)
+        val older = MessageRow(
+            uuid = "pdf-1", serverIndex = 1, type = 6, chat = "tribe1", fromMe = false, sender = null,
+            body = """{"mediaType":"application/pdf"}""", msat = null, timestamp = 1_000, tag = null, paymentHash = null,
+        )
+        val newer = (2..60).map { i ->
+            MessageRow(
+                uuid = "m-$i", serverIndex = i.toLong(), type = 0, chat = "tribe1", fromMe = false, sender = null,
+                body = """{"content":"msg $i"}""", msat = null, timestamp = 1_000L + i, tag = null, paymentHash = null,
+            )
+        }
+        storage.insertMessages(listOf(older) + newer)
+
+        val found = storage.messageByUuid("tribe1", "pdf-1")
+        assertEquals("pdf-1", found?.uuid)
+        assertEquals(6, found?.type)
+        assertNull(storage.messageByUuid("other-chat", "pdf-1"))
+        assertNull(storage.messageByUuid("tribe1", "missing"))
+    }
+
+    @Test
     fun `a tribe's stale name is wiped the moment a later message reveals it's a tribe`() {
         // The actual order a real restore hit: a `host`-less message for
         // the chat processed first (looking exactly like a direct

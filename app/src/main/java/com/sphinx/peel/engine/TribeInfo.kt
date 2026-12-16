@@ -68,11 +68,12 @@ data class TribeInfo(
         /// A registry answer read: `GET /tribes/<pubkey or uuid>`'s body.
         fun parse(body: String): TribeInfo {
             val root = JSONObject(body)
-            fun text(key: String): String? = root.optString(key).trim().takeIf { it.isNotEmpty() }
+            fun text(key: String): String? =
+                if (root.isNull(key)) null else root.optString(key).trim().takeIf { it.isNotEmpty() }
             return TribeInfo(
                 pubkey = root.getString("pubkey"),
                 name = root.getString("name"),
-                img = root.optString("img").takeIf { it.isNotEmpty() },
+                img = if (root.isNull("img")) null else root.optString("img").takeIf { it.isNotEmpty() },
                 pricePerMessageMsat = root.optLong("price_per_message", 0L).coerceAtLeast(0L),
                 escrowMsat = root.optLong("escrow_amount", 0L).coerceAtLeast(0L),
                 description = text("description"),
@@ -120,6 +121,35 @@ data class TribeInfo(
             val info = parse(body)
             if (info.pubkey != pubkey) throw MismatchException(pubkey)
             info
+        }
+
+        /// Reads a signed `TribeRecord` (type 35) message's content for [tribePubkey], as
+        /// `sphinx/src/tribes/record.rs` (`SignedTribe`) serializes it (`{"record":"<b64url>","sig":"<hex>"}`).
+        /// Returns null when the JSON is malformed, incomplete, or names a different tribe pubkey.
+        fun fromSignedRecord(content: String?, tribePubkey: String): TribeInfo? {
+            if (content.isNullOrBlank()) return null
+            val signed = runCatching { JSONObject(content) }.getOrNull() ?: return null
+            if (signed.isNull("record") || signed.isNull("sig")) return null
+            val record = signed.optString("record").takeIf { it.isNotEmpty() } ?: return null
+            val sig = signed.optString("sig").takeIf { it.isNotEmpty() } ?: return null
+            val bytes = base64UrlDecode(record) ?: return null
+            val info = runCatching { parse(String(bytes, Charsets.UTF_8)) }.getOrNull() ?: return null
+            if (!info.pubkey.equals(tribePubkey, ignoreCase = true)) return null
+            return info
+        }
+
+        /// Reads a signed `TribeRecord` (type 35) from a stored `MessageRow.body` JSON
+        /// (`{"content":"{\"record\":...,\"sig\":...}"}`) for [tribePubkey].
+        fun fromSignedRecordBody(body: String?, tribePubkey: String): TribeInfo? {
+            if (body.isNullOrBlank()) return null
+            val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+            if (root.isNull("content")) return null
+            return fromSignedRecord(root.optString("content"), tribePubkey)
+        }
+
+        private fun base64UrlDecode(text: String): ByteArray? {
+            val padded = text.replace('-', '+').replace('_', '/').let { it + "=".repeat((4 - it.length % 4) % 4) }
+            return runCatching { java.util.Base64.getDecoder().decode(padded) }.getOrNull()
         }
     }
 }

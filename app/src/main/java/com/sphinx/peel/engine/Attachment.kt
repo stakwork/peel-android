@@ -35,6 +35,10 @@ const val MEMBER_APPROVE_MESSAGE_TYPE = 20
 /// `Storage.insertMessages`'s own apply-on-receipt step both need it.
 const val DELETE_MESSAGE_TYPE = 17
 
+/// A tribes server's signed tribe record (`MessageType.tribeRecord`),
+/// broadcast on join and on every tribe change (including pin/unpin).
+const val TRIBE_RECORD_MESSAGE_TYPE = 35
+
 /// What a one-tap boost sends before anyone has ever chosen their own
 /// amount, in msat — 10 sats, this port's own default (PeelCore's own
 /// `defaultBoostAmountMsat` is 100 sats; the user explicitly chose a

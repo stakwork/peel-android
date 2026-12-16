@@ -85,6 +85,8 @@ data class ContactRow(
     val isNew: Boolean = false,
     /// When this contact was added (ms): where a chat with no message yet sorts, until a message gives it a time.
     val addedAt: Long? = null,
+    /// The uuid of the message pinned at the top of a tribe (`TribeInfo.pin`, `Storage.v23`). Always null for a direct contact.
+    val pin: String? = null,
 )
 
 /// The message types that count as unread (and that "Mark unread" can sit
@@ -760,6 +762,11 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
 
     fun messages(chat: String): List<MessageRow> = readMessages("chat = ?", arrayOf(chat), "timestamp ASC, id ASC")
 
+    /// One stored message in [chat] by its server [uuid], regardless of whether it sits in a
+    /// loaded page of messages (used for pinned messages so older pins stay visible).
+    fun messageByUuid(chat: String, uuid: String): MessageRow? =
+        readMessages("chat = ? AND uuid = ?", arrayOf(chat, uuid), "id DESC", "1").firstOrNull()
+
     /// A chat's messages matching [query], newest first (`timestamp DESC, id DESC`), at most [limit], deleted
     /// ones never, thread messages included — the whole stored history, not a page of it (iOS `searchMessages`).
     /// Every term must be in the message's text or caption, in any order: through the FTS5 index `messageText`
@@ -1354,6 +1361,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             put("pricePerMessageMsat", existing?.pricePerMessageMsat ?: 0)
             put("escrowMsat", existing?.escrowMsat ?: 0)
             put("isNew", if (existing?.isNew == true) 1 else 0)
+            put("pin", existing?.pin)
         }
         db.insertWithOnConflict("contact", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         contactsVersionFlow.value += 1
@@ -1365,7 +1373,14 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
     /// No-op for a pubkey not already known as a tribe: this never turns
     /// a direct contact into one, only fills in what a known tribe's
     /// `contactHint` could never have, by design.
-    fun updateTribeInfo(pubkey: String, name: String, photoUrl: String?, pricePerMessageMsat: Long = 0, escrowMsat: Long = 0) {
+    fun updateTribeInfo(
+        pubkey: String,
+        name: String,
+        photoUrl: String?,
+        pricePerMessageMsat: Long = 0,
+        escrowMsat: Long = 0,
+        pin: String? = null,
+    ) {
         val db = helper.writableDatabase
         val existing = readContact(db, pubkey) ?: return
         if (!existing.isTribe) return
@@ -1379,8 +1394,25 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             put("pricePerMessageMsat", pricePerMessageMsat)
             put("escrowMsat", escrowMsat)
             put("isNew", if (existing.isNew) 1 else 0)
+            put("pin", pin?.trim()?.takeIf { it.isNotEmpty() })
         }
         db.insertWithOnConflict("contact", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        contactsVersionFlow.value += 1
+    }
+
+    /// Updates only the pinned message uuid on a known tribe (from a registry refresh or a live
+    /// signed `TribeRecord`), leaving its name, photo and prices untouched. No-op for direct
+    /// contacts or when the pin is unchanged.
+    fun updateTribePin(pubkey: String, pin: String?) {
+        val db = helper.writableDatabase
+        val existing = readContact(db, pubkey) ?: return
+        if (!existing.isTribe) return
+        val normalized = pin?.trim()?.takeIf { it.isNotEmpty() }
+        if (existing.pin == normalized) return
+        val values = ContentValues().apply {
+            if (normalized != null) put("pin", normalized) else putNull("pin")
+        }
+        db.update("contact", values, "pubkey = ? AND isTribe = 1", arrayOf(pubkey))
         contactsVersionFlow.value += 1
     }
 
@@ -1413,6 +1445,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                     put("pricePerMessageMsat", existing?.pricePerMessageMsat ?: 0)
                     put("escrowMsat", existing?.escrowMsat ?: 0)
                     put("isNew", if (existing?.isNew == true) 1 else 0)
+                    put("pin", existing?.pin)
                 }
                 db.insertWithOnConflict("contact", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         contactsVersionFlow.value += 1
@@ -1575,7 +1608,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
 
     private fun readContact(db: SQLiteDatabase, pubkey: String): ContactRow? {
         db.query(
-            "contact", arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt"),
+            "contact", arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt", "pin"),
             "pubkey = ?", arrayOf(pubkey), null, null, null,
         ).use { cursor ->
             if (!cursor.moveToFirst()) return null
@@ -1589,6 +1622,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                 escrowMsat = cursor.getLong(6),
                 isNew = cursor.getInt(7) != 0,
                 addedAt = if (cursor.isNull(8)) null else cursor.getLong(8),
+                pin = if (cursor.isNull(9)) null else cursor.getString(9)?.takeIf { it.isNotEmpty() },
             )
         }
     }
@@ -2333,7 +2367,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
 
     companion object {
         /// The schema version the app's database is at (a seam: tests assert it rather than a number of their own).
-        const val VERSION = 22
+        const val VERSION = 23
     }
 
     fun deleteAccount() {
@@ -2372,6 +2406,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             v20(db)
             v21(db)
             v22(db)
+            v23(db)
         }
 
         // Append only, same rule PeelCore's migrator follows: a new version
@@ -2399,6 +2434,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             if (oldVersion < 20) v20(db)
             if (oldVersion < 21) v21(db)
             if (oldVersion < 22) v22(db)
+            if (oldVersion < 23) v23(db)
         }
 
         private fun v1(db: SQLiteDatabase) {
@@ -2423,6 +2459,11 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             }
             if (!hasTimes) return
             db.execSQL("UPDATE contact SET addedAt = (SELECT MIN(timestamp) FROM message WHERE chat = contact.pubkey) WHERE addedAt IS NULL")
+        }
+
+        // `contact.pin`: the uuid of the message pinned at the top of a tribe (always null for direct contacts).
+        private fun v23(db: SQLiteDatabase) {
+            db.execSQL("ALTER TABLE contact ADD COLUMN pin TEXT")
         }
 
         private fun v2(db: SQLiteDatabase) {

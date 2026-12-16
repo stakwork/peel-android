@@ -707,6 +707,10 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         if (rows.isNotEmpty()) {
             // Messages and the contacts they reveal in one transaction.
             storage.insertMessages(rows, rows.mapNotNull { contactHint(it) }, marksNewContacts = !restoreProgressFlow.value.restoring)
+            // Live signed TribeRecord (type 35) updates the tribe's pinned message immediately
+            // without waiting for a reconnect; skipped on history replay so older records never
+            // revert a newer pin.
+            applyLiveTribeRecordPins(rows, isLive = !restoreProgressFlow.value.restoring && result.msgsTotal == null, storage = storage)
             // A received attachment starts downloading now (through the same auto-download gate a
             // showing row uses), not when its row is first composed. Never while a restore replays
             // history, and never for old messages a catch-up or history page brings in.
@@ -2415,7 +2419,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         val failed = mutableListOf<String>()
         suspend fun attempt(chat: String): Boolean = try {
             val info = TribeInfo.fetch(chat, host)
-            storage.updateTribeInfo(chat, info.name, info.img, info.pricePerMessageMsat, info.escrowMsat)
+            storage.updateTribeInfo(chat, info.name, info.img, info.pricePerMessageMsat, info.escrowMsat, pin = info.pin)
             info.isPrivate?.let { recordTribePrivacy(chat, it) }
             true
         } catch (e: Exception) {
