@@ -151,8 +151,8 @@ sections for code that isn't written yet.
     `CallSession.showGrid`/`gridScreens`, `CallScreen`'s `livePage` (`OrgPageScreen(bare = true)` from `MainTabs`) — Jamie's screen as the
     live app (`docs/phases/57-live-canvas-tile.md`): the app its `screen` attribute names, opened in the big tile on a linked box with the
     person's token; the people above the big tile; a button back to the grid; "Record on the canvas" only when the box says `record`.
-  - `engine/AppsListing.kt` + the Apps tab (`MainTab.APPS`; replaced the former Tasks tab, `TasksTab`/`TasksList` removed) — Apps
-    (`docs/phases/48-tasks-tab.md`): first in the bar once a `strut/worker` page was opened, its page kept alive (composed, not placed) behind the other tabs; Apps lists the other public apps.
+  - `engine/AppsListing.kt` + `engine/KeptApps.kt` (`KeptAppKey`, `KeptAppEntry`, `KeptAppStore`, JVM-tested) + `ui/dashboard/KeptPage.kt` (`KeptPage`, `KeptAppPages`, Robolectric-tested) + the Apps tab (`MainTab.APPS`; replaced the former Tasks tab) — Apps
+    (`docs/phases/48-tasks-tab.md`): lists linked boxes' apps and opened public apps; up to 3 apps opened inside Apps stay composed (unplaced and paused via `KeptPage` / `OrgPageScreen(shown = false)`) across leaves and section switches so switching to Chats and returning to an app never reloads its WebView.
   - `ui/dashboard/ChatsScreen.kt`, `ChatSections.kt` (`ChatSections.items`/`latest`, `ChatsPage`), `SidebarLayout.kt` (`pinnedPages`,
     `recentApps`, `withPagePinned`, `withOpened`, `recent`; `pinnedApps` read only), `ui/components/CapsuleChip.kt`, Recent in
     `ui/apps/AppsScreen.kt` — Chats as one list (`docs/phases/64-chats-one-list.md`, port of the iPhone's 2026-11-27 change): invites,
