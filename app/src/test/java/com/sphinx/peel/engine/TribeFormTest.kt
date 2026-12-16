@@ -44,8 +44,26 @@ class TribeFormTest {
         assertFalse(json.has("feed_url"))
         assertEquals("k", json.getString("pubkey"))
         assertEquals("u", json.getString("uuid"))
-        assertEquals("", json.getString("pin"))
+        assertTrue(json.has("pin"))
+        assertTrue(json.isNull("pin"))
         assertEquals(0L, json.getLong("price_to_join"))
+    }
+
+    @Test
+    fun `pinning writes the uuid and unpinning writes JSON null`() {
+        val pinned = JSONObject(TribeForm(name = "a", pubkey = "k", pin = "msg-42").toJson())
+        assertEquals("msg-42", pinned.getString("pin"))
+
+        val unpinnedNull = JSONObject(TribeForm(name = "a", pubkey = "k", pin = null).toJson())
+        assertTrue(unpinnedNull.has("pin"))
+        assertTrue(unpinnedNull.isNull("pin"))
+
+        val unpinnedBlank = JSONObject(TribeForm(name = "a", pubkey = "k", pin = "   ").toJson())
+        assertTrue(unpinnedBlank.has("pin"))
+        assertTrue(unpinnedBlank.isNull("pin"))
+
+        val created = JSONObject(TribeForm(name = "a", pubkey = null, pin = null).toJson())
+        assertFalse(created.has("pin"))
     }
 
     @Test
@@ -90,5 +108,12 @@ class TribeFormTest {
         assertEquals("p", info.pin)
         assertEquals("o", info.ownerPubkey)
         assertEquals("03aa_1", info.ownerRouteHint)
+    }
+
+    @Test
+    fun `a registry answer with null pin decodes as null, not the string null`() {
+        val info = TribeInfo.parse("""{"pubkey":"k","name":"Peel","pin":null,"img":null}""")
+        assertNull(info.pin)
+        assertNull(info.img)
     }
 }

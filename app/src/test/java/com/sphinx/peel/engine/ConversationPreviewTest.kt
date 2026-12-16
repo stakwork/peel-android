@@ -77,4 +77,24 @@ class ConversationPreviewTest {
         assertNull(ConversationPreview.line(null, null, false, null, true, null))
         assertNull(line(0, ""))
     }
+
+    @Test
+    fun `messageText formats every pinnable message type cleanly`() {
+        assertEquals("Read this", ConversationPreview.messageText(0, body("Read **this**"), false))
+        assertEquals("Photo", ConversationPreview.messageText(ATTACHMENT_MESSAGE_TYPE, body(mediaType = "image/png"), false))
+        assertEquals("Video", ConversationPreview.messageText(ATTACHMENT_MESSAGE_TYPE, body(mediaType = "video/mp4"), false))
+        assertEquals("Voice message", ConversationPreview.messageText(ATTACHMENT_MESSAGE_TYPE, body(mediaType = "audio/wav"), false))
+        assertEquals("File", ConversationPreview.messageText(ATTACHMENT_MESSAGE_TYPE, body(mediaType = "application/pdf"), false))
+        assertEquals("File: handbook.pdf", ConversationPreview.messageText(ATTACHMENT_MESSAGE_TYPE, body(mediaType = "application/pdf"), false, fileName = "handbook.pdf"))
+        val bodyWithFileName = JSONObject().put("mediaType", "application/pdf").put("fileName", "guide.pdf").toString()
+        assertEquals("File: guide.pdf", ConversationPreview.messageText(ATTACHMENT_MESSAGE_TYPE, bodyWithFileName, false))
+        assertEquals("See attached", ConversationPreview.messageText(ATTACHMENT_MESSAGE_TYPE, body("See attached", "application/pdf"), false, fileName = "guide.pdf"))
+        val audioCall = """{"content":"call::{\"link\":\"https://meet.example/rooms/sphinx.call.1?startAudioOnly=true\"}"}"""
+        val videoCall = """{"content":"call::{\"link\":\"https://meet.example/rooms/sphinx.call.1\"}"}"""
+        assertEquals("Audio call", ConversationPreview.messageText(CALL_MESSAGE_TYPE, audioCall, false))
+        assertEquals("Video call", ConversationPreview.messageText(CALL_MESSAGE_TYPE, videoCall, false))
+        assertEquals("Call", ConversationPreview.messageText(CALL_MESSAGE_TYPE, null, false))
+        assertEquals("Call", ConversationPreview.messageText(CALL_MESSAGE_TYPE, """{"content":"   "}""", false))
+        assertEquals("Message deleted", ConversationPreview.messageText(ATTACHMENT_MESSAGE_TYPE, body("handbook"), true))
+    }
 }

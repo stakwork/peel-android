@@ -55,7 +55,14 @@ data class TribeForm(
         feedUrl.trim().takeIf { it.isNotEmpty() }?.let { root.put("feed_url", it) }
         pubkey?.let { root.put("pubkey", it) }
         uuid?.let { root.put("uuid", it) }
-        pin?.let { root.put("pin", it) }
+        val normalizedPin = pin?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalizedPin != null) {
+            root.put("pin", normalizedPin)
+        } else if (pubkey != null) {
+            // Editing/unpinning an existing tribe: send explicit JSON null so the tribes
+            // server clears `Tribe.pin` to `None` rather than storing an empty string.
+            root.put("pin", JSONObject.NULL)
+        }
         return root.toString()
     }
 

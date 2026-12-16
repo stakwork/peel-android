@@ -65,6 +65,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -117,13 +118,17 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import coil3.compose.AsyncImage
 import com.sphinx.peel.engine.ATTACHMENT_MESSAGE_TYPE
+import com.sphinx.peel.engine.AttachmentCache
+import com.sphinx.peel.engine.AttachmentFields
 import com.sphinx.peel.engine.AttachmentKind
 import com.sphinx.peel.engine.attachmentKind
 import com.sphinx.peel.engine.BOOST_MESSAGE_TYPE
+import com.sphinx.peel.engine.ConversationPreview
 import com.sphinx.peel.engine.declaredAmountMsat
 import com.sphinx.peel.engine.CALL_MESSAGE_TYPE
 import com.sphinx.peel.engine.CallLink
 import com.sphinx.peel.engine.Boxes
+import com.sphinx.peel.engine.MediaToken
 import com.sphinx.peel.engine.TalkHome
 import com.sphinx.peel.call.CallController
 import com.sphinx.peel.engine.DELETE_MESSAGE_TYPE
@@ -142,6 +147,7 @@ import kotlinx.coroutines.flow.map
 import com.sphinx.peel.engine.Engine
 import com.sphinx.peel.engine.TimeZones
 import com.sphinx.peel.engine.TribeInfo
+import com.sphinx.peel.engine.isPinnable
 import com.sphinx.peel.engine.ownsTribe
 import com.sphinx.peel.engine.pinMessage
 import com.sphinx.peel.engine.tribeInfo
@@ -509,18 +515,36 @@ fun ConversationScreen(
     }
 
     // A tribe's registry entry: who owns it (the owner can pin) and which message is pinned.
+    // The pinned uuid itself is persisted in SQLite (`contact.pin`) and kept in sync by
+    // registry fetches, `Engine.pinMessage`, and registry refreshes triggered by live
+    // `TribeRecord` (type 35) signals.
+    val contactsVersion by storage.contactsVersion.collectAsState()
     val registry by produceState<TribeInfo?>(null, chat, isTribe) {
         value = if (isTribe) withContext(Dispatchers.IO) { runCatching { engine.tribeInfo(chat) }.getOrNull() } else null
     }
     val isTribeOwner = isTribe && engine.ownsTribe(chat, registry)
-    var pinned by remember(chat) { mutableStateOf<String?>(null) }
-    LaunchedEffect(registry) { registry?.let { pinned = it.pin } }
+    val pinned by produceState<String?>(null, chat, isTribe, contactsVersion) {
+        value = if (isTribe) withContext(Dispatchers.Default) { storage.contact(chat)?.pin } else null
+    }
+    LaunchedEffect(registry) {
+        registry?.let { info ->
+            withContext(Dispatchers.Default) { storage.updateTribePin(chat, info.pin) }
+        }
+    }
+    val pinnedEntry by produceState<Pair<MessageRow, String?>?>(null, chat, pinned, messages.size) {
+        value = pinned?.takeIf { it.isNotEmpty() }?.let { uuid ->
+            withContext(Dispatchers.Default) {
+                val row = storage.messageByUuid(chat, uuid)?.takeIf { !it.deleted } ?: return@withContext null
+                val cachedName = if (row.type == ATTACHMENT_MESSAGE_TYPE) cachedAttachmentName(storage, row.body) else null
+                row to cachedName
+            }
+        }
+    }
     fun setPin(uuid: String?) {
         scope.launch {
             error = null
             try {
                 engine.pinMessage(chat, uuid)
-                pinned = uuid
             } catch (e: Exception) {
                 error = e.message ?: context.str(R.string.conv_err_pin)
             }
@@ -633,24 +657,75 @@ fun ConversationScreen(
             )
         }
 
-        // A tribe's pinned message, when it is among the messages loaded here.
-        val pinnedRow = pinned?.takeIf { it.isNotEmpty() }?.let { uuid -> messages.firstOrNull { it.uuid == uuid && !it.deleted } }
-        if (pinnedRow != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        // A tribe's pinned message, loaded from SQLite so older pins outside any loaded page stay
+        // visible; tapping jumps to the message (loading older history if needed).
+        pinnedEntry?.let { (pinnedRow, pinnedFileName) ->
+            val pinnedSender = senderDisplay(pinnedRow, myAlias, myPhotoUrl, isTribe).first
+            val pinnedPreview = ConversationPreview.messageText(
+                pinnedRow.type,
+                pinnedRow.body,
+                pinnedRow.deleted,
+                pinnedFileName,
+            ).ifBlank { stringResource(R.string.conv_message_word) }
+            val pinnedDescription = stringResource(R.string.conv_pinned, "$pinnedSender: $pinnedPreview")
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Theme.colors.fieldFill),
             ) {
-                Text(
-                    stringResource(R.string.conv_pinned, previewContent(pinnedRow).ifBlank { stringResource(R.string.conv_message_word) }),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Theme.colors.secondaryText,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (isTribeOwner) {
-                    TextButton(onClick = { setPin(null) }) { Text(stringResource(R.string.conv_unpin), color = Theme.colors.accent) }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .clickable {
+                                scope.launch {
+                                    if (messages.none { it.uuid == pinnedRow.uuid }) {
+                                        messages = withContext(Dispatchers.Default) { storage.messages(chat) }
+                                    }
+                                    searchJump = pinnedRow
+                                }
+                            }
+                            .semantics { contentDescription = pinnedDescription }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.PushPin,
+                            contentDescription = null,
+                            tint = Theme.colors.secondaryText,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                pinnedSender,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Theme.colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                pinnedPreview,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Theme.colors.secondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (isTribeOwner) {
+                        TextButton(onClick = { setPin(null) }) {
+                            Text(stringResource(R.string.conv_unpin), color = Theme.colors.accent)
+                        }
+                    }
                 }
+                HorizontalDivider(color = Theme.colors.divider)
             }
         }
 
@@ -800,7 +875,7 @@ fun ConversationScreen(
                     onJoinCall = { link -> onJoinCall(chat, title, link, false) },
                     onDelete = { deleteMessage(row) },
                     pinned = row.uuid != null && row.uuid == pinned,
-                    onPin = if (isTribeOwner && row.type == 0) ({ setPin(if (row.uuid == pinned) null else row.uuid) }) else null,
+                    onPin = if (isTribeOwner && row.isPinnable()) ({ setPin(if (row.uuid == pinned) null else row.uuid) }) else null,
                     onMoneyError = { error = it },
                     highlight = highlight.alphaFor(row.uuid),
                 )
@@ -1319,6 +1394,17 @@ internal fun senderDisplay(row: MessageRow, myAlias: String, myPhotoUrl: String?
 /// `Engine.sendMessage` writes, and the one `mapMessage` stores as is.
 internal fun previewContent(row: MessageRow): String =
     row.body?.let { runCatching { JSONObject(it).optString("content") }.getOrNull() }.orEmpty()
+
+/// Reads the cached `.name` sidecar for an attachment message when already downloaded
+/// (or sent from this device), so the pinned bar can show `"File: <name>"`.
+private fun cachedAttachmentName(storage: Storage, body: String?): String? {
+    val fields = AttachmentFields.decode(body) ?: return null
+    val muid = fields.mediaToken?.let(MediaToken::parse)?.muid ?: return null
+    val key = fields.ownKey ?: return null
+    val nameFile = AttachmentCache.nameFile(storage.attachmentCacheDir(), muid, key)
+    if (!nameFile.isFile) return null
+    return runCatching { AttachmentCache.sanitizedName(nameFile.readText()) }.getOrNull()
+}
 
 /// Whether `row` counts toward a thread at all — PeelCore's own
 /// `threadMessage` SQL filter (`type IN contentSQL AND noWords = 0`),

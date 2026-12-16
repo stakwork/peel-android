@@ -68,11 +68,12 @@ data class TribeInfo(
         /// A registry answer read: `GET /tribes/<pubkey or uuid>`'s body.
         fun parse(body: String): TribeInfo {
             val root = JSONObject(body)
-            fun text(key: String): String? = root.optString(key).trim().takeIf { it.isNotEmpty() }
+            fun text(key: String): String? =
+                if (root.isNull(key)) null else root.optString(key).trim().takeIf { it.isNotEmpty() }
             return TribeInfo(
                 pubkey = root.getString("pubkey"),
                 name = root.getString("name"),
-                img = root.optString("img").takeIf { it.isNotEmpty() },
+                img = if (root.isNull("img")) null else root.optString("img").takeIf { it.isNotEmpty() },
                 pricePerMessageMsat = root.optLong("price_per_message", 0L).coerceAtLeast(0L),
                 escrowMsat = root.optLong("escrow_amount", 0L).coerceAtLeast(0L),
                 description = text("description"),
