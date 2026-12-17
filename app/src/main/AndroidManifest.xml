@@ -114,6 +114,15 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="peel" android:host="strut" />
             </intent-filter>
+            <!-- A Stadeum sign-in link, peel://stadeum/signin?url=<stadeumOrigin>&challenge=<strut-visitor.…>.
+                 Read strictly by StadeumSignInOffer; opening one only asks "Sign in to <host>?": nothing is
+                 signed or sent without the person's explicit tap on Sign in. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="peel" android:host="stadeum" />
+            </intent-filter>
             <!-- Standard 2FA authenticator setup link, otpauth://totp/<label>?secret=… (Phase 1 Authenticator).
                  Offered alongside Google Authenticator; always opens Peel's biometric gate and explicit
                  confirmation dialog before anything is saved. -->

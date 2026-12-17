@@ -57,6 +57,7 @@ class ScanLabelTest {
     fun `routes`() {
         assertEquals(ScanRoute.InApp, ScanRoute.of("peel://open?url=https%3A%2F%2Fx.com"))
         assertEquals(ScanRoute.InApp, ScanRoute.of("peel://strut/link?url=x&challenge=y"))
+        assertEquals(ScanRoute.InApp, ScanRoute.of("peel://stadeum/signin?url=https%3A%2F%2Fbox.example.com&challenge=y"))
         assertEquals(ScanRoute.InApp, ScanRoute.of("sphinx.chat://?action=i&d=abc"))
         assertEquals(ScanRoute.External, ScanRoute.of("https://example.com/x"))
         assertEquals(ScanRoute.External, ScanRoute.of("lightning:lnurl1abc"))

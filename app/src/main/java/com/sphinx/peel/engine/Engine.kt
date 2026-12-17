@@ -1002,6 +1002,9 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     /// a message a page chose; the caller checked whom it names and where it is for.
     suspend fun signBoxLink(challenge: BoxChallenge): VisitorSignature = signWithAccountKey(challenge.text.toByteArray(Charsets.UTF_8))
 
+    /// Signs a Stadeum sign-in challenge (`peel://stadeum/signin`): its UTF-8 bytes with the account's own root key as a Lightning Signed Message.
+    suspend fun signStadeumSignIn(challenge: VisitorChallenge): VisitorSignature = signWithAccountKey(challenge.text.toByteArray(Charsets.UTF_8))
+
     val visitorSigner: VisitorSigner = VisitorSigner { challenge, key -> signVisitor(challenge, key) }
 
     /// The account's own Sphinx address for a sign-in with its key (iOS `Engine.signInAddress`): the contact info the core
