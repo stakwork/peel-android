@@ -24,12 +24,15 @@ class ScanWords(
     val invoiceAmount: (String) -> String,
     val authenticator: String = "Authenticator",
     val authenticatorIssuer: (String) -> String = { "Authenticator · $it" },
+    val signInStadeum: String = "Sign in to Stadeum",
+    val signInHost: (String) -> String = { "Sign in to $it" },
 ) {
     companion object {
         val English = ScanWords(
             "Open in Peel", { "Open $it in Peel" }, "Link a Stadeum server", "Peel invite", "Contact", "Tribe",
             "Lightning invoice", { "Lightning invoice · $it" },
             "Authenticator", { "Authenticator · $it" },
+            "Sign in to Stadeum", { "Sign in to $it" },
         )
     }
 }
@@ -56,6 +59,10 @@ object ScanLabel {
             return if (host == null) words.openInPeel else words.openHostInPeel(host)
         }
         if (lower.startsWith("peel://strut")) return words.linkBox
+        if (lower.startsWith("peel://stadeum")) {
+            val host = param(text, "url")?.let { Seller.host(it) ?: web(it) }?.removePrefix("www.")
+            return if (host == null) words.signInStadeum else words.signInHost(host)
+        }
         if (InviteLink.fromDeepLink(scheme(text), param(text, "action"), text) != null) return words.invite
         web(text)?.let { return it }
         invoice(text, locale, words)?.let { return it }
@@ -136,7 +143,7 @@ sealed class ScanRoute {
             val lower = text.lowercase()
             if (lower.startsWith("otpauth://totp/") || lower.startsWith("otpauth://totp?")) return InApp
             if (lower.startsWith("otpauth://") || lower.startsWith("otpauth-migration://")) return Refuse
-            if (lower.startsWith("peel://open") || lower.startsWith("peel://strut")) return InApp
+            if (lower.startsWith("peel://open") || lower.startsWith("peel://strut") || lower.startsWith("peel://stadeum")) return InApp
             if (InviteLink.fromDeepLink(ScanLabel.scheme(text), ScanLabel.param(text, "action"), text) != null) return InApp
             // A tribe's own link opens Peel's join form (`MainActivity.takeTribeLink`).
             if (lower.startsWith("peel://tribe") && runCatching { TribeLink.parse(text) }.isSuccess) return InApp

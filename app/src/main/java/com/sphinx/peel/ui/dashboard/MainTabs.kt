@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -286,6 +287,57 @@ fun MainTabs(
             confirmButton = { TextButton(onClick = { boxes.accept() }) { Text(androidx.compose.ui.res.stringResource(com.sphinx.peel.R.string.box_link)) } },
             dismissButton = { TextButton(onClick = { boxes.decline() }) { Text(androidx.compose.ui.res.stringResource(com.sphinx.peel.R.string.common_cancel)) } },
         )
+    }
+
+    // A Stadeum sign-in request (`StadeumSignIn.model`): explicit approval before signing,
+    // progress while verifying, and clear success or Stadeum error feedback afterwards.
+    val stadeumSignIn = com.sphinx.peel.engine.StadeumSignIn.model
+    stadeumSignIn.asking?.let { offer ->
+        AlertDialog(
+            onDismissRequest = {},
+            properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            title = { Text("Sign in to ${offer.host}?") },
+            text = { Text("Approve signing in to ${offer.host} with your Peel account.") },
+            confirmButton = { TextButton(onClick = { stadeumSignIn.accept() }) { Text("Sign in") } },
+            dismissButton = { TextButton(onClick = { stadeumSignIn.decline() }) { Text(androidx.compose.ui.res.stringResource(com.sphinx.peel.R.string.common_cancel)) } },
+        )
+    }
+    stadeumSignIn.signing?.let { offer ->
+        AlertDialog(
+            onDismissRequest = {},
+            properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            title = { Text("Signing in to ${offer.host}…") },
+            text = {
+                androidx.compose.foundation.layout.Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("Verifying with ${offer.host}…")
+                }
+            },
+            confirmButton = {},
+        )
+    }
+    stadeumSignIn.result?.let { outcome ->
+        when (outcome) {
+            is com.sphinx.peel.engine.StadeumSignInResult.SignedIn -> {
+                AlertDialog(
+                    onDismissRequest = { stadeumSignIn.dismissResult() },
+                    title = { Text("Signed in to ${outcome.host}") },
+                    text = { Text("You can return to your browser.") },
+                    confirmButton = { TextButton(onClick = { stadeumSignIn.dismissResult() }) { Text("Done") } },
+                )
+            }
+            is com.sphinx.peel.engine.StadeumSignInResult.Failed -> {
+                AlertDialog(
+                    onDismissRequest = { stadeumSignIn.dismissResult() },
+                    title = { Text("Sign-in failed") },
+                    text = { Text(outcome.message) },
+                    confirmButton = { TextButton(onClick = { stadeumSignIn.dismissResult() }) { Text("Done") } },
+                )
+            }
+        }
     }
 
     // The call being joined is on another device of this account too: asked before anything connects (iOS wording).

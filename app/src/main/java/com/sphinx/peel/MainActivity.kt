@@ -98,6 +98,7 @@ class MainActivity : FragmentActivity() {
         takeInviteLink(intent)
         takePublicLink(intent)
         takeBoxLink(intent)
+        takeStadeumSignInLink(intent)
         takeTribeLink(intent)
         takeAuthenticatorLink(intent)
     }
@@ -144,6 +145,15 @@ class MainActivity : FragmentActivity() {
         val offer = com.sphinx.peel.engine.BoxLinkOffer.parse(data.toString())
         if (offer != null) com.sphinx.peel.engine.Boxes.model.take(offer) else com.sphinx.peel.engine.Boxes.model.takeBroken()
         deepLink = DeepLink.YOU
+    }
+
+    /// A Stadeum sign-in link, `peel://stadeum/signin?url=…&challenge=…`: asks "Sign in to <host>?"
+    /// over the tabs once unlocked, signs on approval, and posts to `/api/signin/peel/verify`.
+    private fun takeStadeumSignInLink(intent: Intent?) {
+        val data = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data ?: return
+        if (data.scheme?.lowercase() != "peel" || data.host?.lowercase() != "stadeum") return
+        val offer = com.sphinx.peel.engine.StadeumSignInOffer.parse(data.toString())
+        if (offer != null) com.sphinx.peel.engine.StadeumSignIn.model.take(offer) else com.sphinx.peel.engine.StadeumSignIn.model.takeBroken()
     }
 
     /// Only a strictly well-formed `peel://open?url=…`; anything else is ignored. Held in memory only.
@@ -214,7 +224,7 @@ class MainActivity : FragmentActivity() {
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         deepLink = DeepLink.from(intent)
-        if (savedInstanceState == null) { takeBoxLink(intent); takeTribeLink(intent); takeAuthenticatorLink(intent) }
+        if (savedInstanceState == null) { takeBoxLink(intent); takeStadeumSignInLink(intent); takeTribeLink(intent); takeAuthenticatorLink(intent) }
         secretStore = FileSecretStore(applicationContext)
         val storage = Storage(applicationContext)
         setContent {
@@ -489,9 +499,12 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(engine, lifecycleOwner) {
         val model = com.sphinx.peel.engine.Boxes.model
+        val stadeumSignIn = com.sphinx.peel.engine.StadeumSignIn.model
         // Signing off the main thread: the native core's work, not the screen's.
         model.sign = { challenge -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { engine.signBoxLink(challenge) } }
         model.accountName = { storage.value(com.sphinx.peel.storage.Setting.ALIAS)?.takeIf { it.isNotBlank() } }
+        stadeumSignIn.sign = { challenge -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { engine.signStadeumSignIn(challenge) } }
+        stadeumSignIn.accountName = { storage.value(com.sphinx.peel.storage.Setting.ALIAS)?.takeIf { it.isNotBlank() } }
         model.open(com.sphinx.peel.account.KeystoreBoxStore(context.applicationContext))
         // The proposal cards kept for this account's tribes (docs/phases/61-box-proposal-cards.md).
         com.sphinx.peel.engine.Boxes.proposals.open(storage)
@@ -512,6 +525,9 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
             com.sphinx.peel.engine.Boxes.calls.close()
             model.sign = null
             model.accountName = null
+            stadeumSignIn.close()
+            stadeumSignIn.sign = null
+            stadeumSignIn.accountName = null
         }
     }
     // A request to join a tribe this account owns: approved when it is the Jamie of a box the person linked the tribe on
