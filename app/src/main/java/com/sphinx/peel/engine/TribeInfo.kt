@@ -54,6 +54,12 @@ data class TribeInfo(
     val ownerRouteHint: String? = null,
     val deleted: Boolean = false,
 ) {
+    /// The registry answered without the tribe (PeelCore's `TribeInfo.NotServed`).
+    /// A deleted or unknown tribe is answered with 404, or 500 by the current tribes server.
+    class NotServedException(val status: Int) : Exception("the tribes server does not know this tribe (HTTP $status)") {
+        val isGone: Boolean get() = status == 404 || status == 500
+    }
+
     companion object {
         /// `pubkey` doesn't match what the registry actually answered —
         /// PeelCore's own `Engine.Failure.tribeServerMismatch`. Caught
@@ -64,12 +70,6 @@ data class TribeInfo(
         /// photo and — since this phase — *price* onto a different
         /// tribe's own row, charging every later send to it accordingly.
         class MismatchException(pubkey: String) : Exception("the tribes registry answered for a different tribe than $pubkey")
-
-        /// The registry answered without the tribe (PeelCore's `TribeInfo.NotServed`).
-        /// A deleted or unknown tribe is answered with 404, or 500 by the current tribes server.
-        class NotServedException(val status: Int) : Exception("the tribes server does not know this tribe (HTTP $status)") {
-            val isGone: Boolean get() = status == 404 || status == 500
-        }
 
         /// A registry answer read: `GET /tribes/<pubkey or uuid>`'s body.
         fun parse(body: String): TribeInfo {
