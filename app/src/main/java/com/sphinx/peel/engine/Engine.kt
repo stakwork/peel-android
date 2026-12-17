@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -39,7 +40,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -893,8 +896,8 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
                 !restoring
             ) markPeopleReady()
         }
-        if (batch.discoveredTribes && !restoring) {
-            scope.launch { runCatching { refreshTribeNames() } }
+        if (batch.discoveredTribes) {
+            refreshTribesInBackground()
         }
         if (batch.confirmTribes) {
             confirmTribesInBackground()
@@ -2475,6 +2478,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         // Payments held for this account while it was away: the server passes their pings on
         // again, and each is answered as it comes (`publishHandled`). First, as PeelCore's
         // `cameOnlineSteps`; never fails what follows.
+        refreshTribesInBackground()
         if (heldTribes.hasPendingHosts()) confirmTribesInBackground()
         runCatching { run { time, stateBytes -> coreFetchPings(seed, time, stateBytes) } }
             .onFailure { Log.w("PeelEngine", "asking for pings failed", it) }
@@ -2672,17 +2676,78 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         }
     }
 
+    private val tribeRefreshLock = Any()
+    private var tribeRefreshJob: Job? = null
+    private var tribeRefreshNeeded = false
+
+    /// Coalesced background refresh of unnamed tribes (PeelCore's `refreshTribesInBackground`).
+    /// Calling again while a pass is in flight queues one more pass instead of starting duplicate
+    /// tasks, so tribes discovered across restore pages get named promptly without blocking restore.
+    private fun refreshTribesInBackground() {
+        synchronized(tribeRefreshLock) {
+            tribeRefreshNeeded = true
+            if (tribeRefreshJob?.isActive == true) return
+            tribeRefreshJob = scope.launch {
+                try {
+                    while (true) {
+                        val shouldRun = synchronized(tribeRefreshLock) {
+                            if (tribeRefreshNeeded) {
+                                tribeRefreshNeeded = false
+                                true
+                            } else {
+                                tribeRefreshJob = null
+                                false
+                            }
+                        }
+                        if (!shouldRun) break
+                        runCatching { refreshTribeNames() }
+                            .onFailure { Log.w("PeelTribes", "refreshing tribes failed", it) }
+                    }
+                } finally {
+                    synchronized(tribeRefreshLock) {
+                        if (tribeRefreshJob == coroutineContext[Job]) tribeRefreshJob = null
+                    }
+                }
+            }
+        }
+    }
+
+    /// Backfills `Setting.TRIBE_HOST` from the public config when missing on a non-loopback server
+    /// (PeelCore's `Engine.recordConfiguredTribeHost`).
+    private suspend fun ensureTribeHost(): String? {
+        storage.value(Setting.TRIBE_HOST)?.takeIf { it.isNotEmpty() }?.let { return it }
+        val serverHost = storage.value(Setting.SERVER)?.let { ServerAddress.parse(it)?.host }
+        if (serverHost != null && ServerAddress.isLoopback(serverHost)) return null
+        val host = runCatching { ServerConfig.fetch(network).tribeHost }.getOrNull()
+            ?.takeIf { it.isNotEmpty() } ?: return null
+        storage.apply(Storage.Commit(settings = mapOf(Setting.TRIBE_HOST to host)))
+        return host
+    }
+
     private suspend fun refreshTribeNames() {
-        val host = storage.value(Setting.TRIBE_HOST)?.takeIf { it.isNotEmpty() } ?: return
-        val failed = mutableListOf<String>()
-        for (tribe in storage.conversations()) {
-            if (!tribe.isTribe || tribe.alias != null) continue
-            if (!refreshTribe(tribe.chat)) failed.add(tribe.chat)
+        val host = ensureTribeHost() ?: return
+        val unnamed = storage.tribes().values
+            .filter { it.ready && !it.left && it.alias.isNullOrBlank() }
+            .map { it.pubkey }
+        if (unnamed.isEmpty()) return
+        val gate = Semaphore(4)
+        val failed = coroutineScope {
+            unnamed.map { chat ->
+                async {
+                    gate.withPermit { if (refreshTribe(chat)) null else chat }
+                }
+            }.awaitAll().filterNotNull()
         }
         if (failed.isEmpty()) return
         delay(2_000)
-        for (chat in failed) {
-            if (!refreshTribe(chat)) Log.w("PeelTribes", "no tribe info for $chat from $host")
+        coroutineScope {
+            failed.map { chat ->
+                async {
+                    gate.withPermit {
+                        if (!refreshTribe(chat)) Log.w("PeelTribes", "no tribe info for $chat from $host")
+                    }
+                }
+            }.awaitAll()
         }
     }
 
@@ -2730,6 +2795,9 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             return false
         }
         if (finished) {
+            // Start refreshing any remaining unnamed tribes right away without waiting on
+            // read/mute/tag asks (PeelCore refreshes tribes in the background on discovery).
+            refreshTribesInBackground()
             // History is stored: the account's own name/photo first (best
             // effort), then the reads pass, which needs the rebuilt contacts.
             runCatching { recoverOwnProfile() }.onFailure { Log.w("PeelHistory", "recovering own profile failed", it) }
@@ -2740,7 +2808,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             if (heldTribes.hasPendingHosts()) {
                 runCatching { confirmTribes() }.onFailure { Log.w("PeelTribes", "confirming restored tribes failed", it) }
             }
-            runCatching { refreshTribeNames() }.onFailure { Log.w("PeelHistory", "refreshing tribes failed", it) }
+            refreshTribesInBackground()
         }
         return finished
     }
@@ -3220,12 +3288,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         )
     }
 
-    private fun parseContactPubkeys(json: String): List<String> {
-        val array = JSONArray(json)
-        return (0 until array.length()).mapNotNull { i ->
-            array.optJSONObject(i)?.optString("pubkey")?.takeIf { it.isNotEmpty() }
-        }
-    }
+    private fun parseContactPubkeys(json: String): List<String> = TribeMembership.parsePeoplePubkeys(json)
 
     companion object {
         /// The chat a message is kept under when none can be resolved for it (see `mapMessage`).
