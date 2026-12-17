@@ -315,6 +315,14 @@ class OrgPageTest {
         assertEquals(OrgNavigation.Decision(false), decide(url, gesture = true, touch = 10_500))
         // Other schemes never go out, tap or not.
         assertEquals(OrgNavigation.Decision(false), decide("tel:1", gesture = true, touch = 9_500))
+        // Authenticator links route to Peel Authenticator only on a main-frame user tap.
+        val totp = "otpauth://totp/Stadeum:tom?secret=JBSWY3DPEHPK3PXP"
+        val migration = "otpauth-migration://offline?data=CjEKCkhlbGxv"
+        assertEquals(OrgNavigation.Decision(false, openAuthenticator = true), decide(totp, gesture = true, touch = 9_500))
+        assertEquals(OrgNavigation.Decision(false, openAuthenticator = true), decide(migration, gesture = true, touch = 9_500))
+        assertEquals(OrgNavigation.Decision(false), decide(totp, gesture = false, touch = 9_500))
+        assertEquals(OrgNavigation.Decision(false), decide(totp, gesture = true, touch = null))
+        assertEquals(OrgNavigation.Decision(false), decide(totp, main = false, gesture = true, touch = 9_500))
     }
 
     @Test fun `a new window is never a window`() {
@@ -338,6 +346,9 @@ class OrgPageTest {
         // A link elsewhere goes out as a link does, on a tap; never another scheme.
         assertEquals(OrgNavigation.Window.Outside("https://example.com/"), OrgNavigation.window(strut, "https://example.com/", from, true))
         assertEquals(OrgNavigation.Window.Nothing, OrgNavigation.window(strut, "https://example.com/", from, false))
+        val totp = "otpauth://totp/Stadeum:tom?secret=JBSWY3DPEHPK3PXP"
+        assertEquals(OrgNavigation.Window.Authenticator(totp), OrgNavigation.window(strut, totp, from, true))
+        assertEquals(OrgNavigation.Window.Nothing, OrgNavigation.window(strut, totp, from, false))
         assertEquals(OrgNavigation.Window.Nothing, OrgNavigation.window(strut, "javascript:alert(1)", from, true))
         assertEquals(OrgNavigation.Window.Nothing, OrgNavigation.window(strut, "intent://x#Intent;end", from, true))
         assertEquals(OrgNavigation.Window.Nothing, OrgNavigation.window(strut, "not a url", from, true))

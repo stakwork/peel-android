@@ -140,6 +140,10 @@ class MemesServer(private val host: String) {
     /// Where an image uploaded to `/public` is served.
     fun publicUrl(muid: String): String = "https://$host/public/$muid"
 
+    /// Response from `GET /preferences` along with the parsed HTTP `Date` header
+    /// so `Engine` can passively detect device clock skew for TOTP codes.
+    data class PreferencesResponse(val body: String?, val serverEpochSeconds: Long?)
+
     /// `GET /preferences`: the account's encrypted preferences file, as
     /// base64 text — PeelCore's own `preferences`, including its exact
     /// "not found" shape: a JSON `{"success": false, "error":
@@ -147,7 +151,11 @@ class MemesServer(private val host: String) {
     /// read by content here, not status) means no file yet, returned as
     /// null; anything else that parses as JSON is a refusal; anything
     /// else (plain text, status 200) is the file itself.
-    suspend fun preferences(token: Token): String? = withContext(Dispatchers.IO) {
+    suspend fun preferences(token: Token): String? = preferencesWithDate(token).body
+
+    /// Same as [preferences], also returning the parsed HTTP `Date` header (epoch seconds)
+    /// when present so `Engine` can detect clock skew for TOTP without an extra request.
+    suspend fun preferencesWithDate(token: Token): PreferencesResponse = withContext(Dispatchers.IO) {
         val connection = (URL("https://$host/preferences").openConnection() as HttpURLConnection).apply {
             setRequestProperty("Authorization", "Bearer ${token.value}")
             instanceFollowRedirects = false
@@ -160,6 +168,7 @@ class MemesServer(private val host: String) {
             throw RefusedException(status, "the preferences file")
         }
         requireSameHost(connection)
+        val serverEpochSeconds = TotpGenerator.parseHttpDateEpochSeconds(connection.getHeaderField("Date"))
         val body = try {
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             stream?.bufferedReader()?.use { it.readText() } ?: ""
@@ -168,11 +177,13 @@ class MemesServer(private val host: String) {
         }
         val json = runCatching { JSONObject(body) }.getOrNull()
         if (json != null) {
-            if (jsonSuccess(json) == false && json.optString("error") == "Preferences not found") return@withContext null
+            if (jsonSuccess(json) == false && json.optString("error") == "Preferences not found") {
+                return@withContext PreferencesResponse(null, serverEpochSeconds)
+            }
             throw RefusedException(status, "the preferences file")
         }
         if (status != 200 || body.isEmpty()) throw RefusedException(status, "the preferences file")
-        body
+        PreferencesResponse(body, serverEpochSeconds)
     }
 
     /// `POST /preferences`: the whole encrypted file (already base64

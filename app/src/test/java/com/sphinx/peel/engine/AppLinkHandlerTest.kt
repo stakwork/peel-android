@@ -16,6 +16,21 @@ class AppLinkHandlerTest {
         assertEquals(listOf("https://example.com/", "https://hive.sphinx.chat/w/acme/apps/board"), system)
     }
 
+    @Test fun `otpauth and otpauth migration links are routed to authenticator and never system`() {
+        val system = mutableListOf<String>()
+        val auth = mutableListOf<String>()
+        val handler = AppLinkHandler(
+            system = { system += it },
+            authenticator = { auth += it; true },
+        )
+        val totp = "otpauth://totp/Stadeum:tom?secret=JBSWY3DPEHPK3PXP"
+        val migration = "otpauth-migration://offline?data=CjEKCkhlbGxv"
+        handler.open(totp)
+        handler.open(migration)
+        assertEquals(listOf(totp, migration), auth)
+        assertEquals(emptyList<String>(), system)
+    }
+
     // MARK: An artifact's line
 
     private fun artifact(handle: AgentHandle? = null, url: String? = null) = AgentArtifact("a", "Plan", handle = handle, url = url)

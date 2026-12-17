@@ -398,12 +398,17 @@ object OrgNavigation {
     /// Whether the person touched the page within [TAP_WINDOW_MS] before `now` (a script cannot make a touch).
     fun personActed(lastTouchAt: Long?, now: Long): Boolean = lastTouchAt != null && now - lastTouchAt in 0 until TAP_WINDOW_MS
 
-    /// What to do with a navigation: load it here, and/or hand it to the system browser.
-    data class Decision(val load: Boolean, val openOutside: Boolean = false)
+    /// What to do with a navigation: load it here, hand it to the system browser, or open Peel Authenticator.
+    data class Decision(
+        val load: Boolean,
+        val openOutside: Boolean = false,
+        val openAuthenticator: Boolean = false,
+    )
 
     /// The page's navigation policy: anywhere in the org's strut's UI ([OrgPageRequest.serves]); its own frames (`about:`, and a
     /// data or blob frame, never as the whole page); a link elsewhere out to the system, only from the main frame and only on
-    /// the person's own tap (`linkActivated`: a gesture, within a second of a touch); and no other scheme.
+    /// the person's own tap (`linkActivated`: a gesture, within a second of a touch); `otpauth://` / `otpauth-migration://` to
+    /// Peel Authenticator on the person's own main-frame tap; and no other scheme.
     fun decide(page: PhonePage, url: String, isMainFrame: Boolean, hasGesture: Boolean, lastTouchAt: Long?, now: Long): Decision {
         val parts = UrlParts.parse(url) ?: return Decision(false)
         if (page.serves(url)) return Decision(true)
@@ -411,6 +416,7 @@ object OrgNavigation {
             "about" -> Decision(true)
             "data", "blob" -> Decision(!isMainFrame)
             "http", "https" -> Decision(false, openOutside = isMainFrame && hasGesture && personActed(lastTouchAt, now))
+            "otpauth", "otpauth-migration" -> Decision(false, openAuthenticator = isMainFrame && hasGesture && personActed(lastTouchAt, now))
             else -> Decision(false)
         }
     }
@@ -421,11 +427,13 @@ object OrgNavigation {
         /// Load here: another app of the org's as its page alone with the token; a file as it is, with none.
         data class Here(val request: OrgRequest?, val url: String) : Window
         data class Outside(val url: String) : Window
+        data class Authenticator(val url: String) : Window
     }
 
     /// One on the org's strut opens here, Back returning: a link to another app (strut's page alone hands one to its host) as
     /// that app's page alone, with the token, and only on the person's own tap, since the app is the org's; a file (its viewer's
-    /// "open in a new tab") as it is; anything else of strut's UI (a run, a job) nowhere. A link elsewhere goes out as a link
+    /// "open in a new tab") as it is; anything else of strut's UI (a run, a job) nowhere. An `otpauth://` or
+    /// `otpauth-migration://` link opens Peel Authenticator on the person's tap. A link elsewhere goes out as a link
     /// does (http or https, the person's tap). `personActed` is the person's own tap: the opener's frame is not known on
     /// Android, so unlike iOS a file also opens only on one.
     fun window(page: PhonePage, url: String, current: String?, personActed: Boolean): Window {
@@ -439,7 +447,9 @@ object OrgNavigation {
             }
             return Window.Here(null, url)
         }
-        val web = parts.scheme.lowercase().let { it == "http" || it == "https" }
+        val scheme = parts.scheme.lowercase()
+        if (personActed && (scheme == "otpauth" || scheme == "otpauth-migration")) return Window.Authenticator(url)
+        val web = scheme == "http" || scheme == "https"
         return if (personActed && web) Window.Outside(url) else Window.Nothing
     }
 }

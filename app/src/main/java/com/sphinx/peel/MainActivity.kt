@@ -81,6 +81,13 @@ class MainActivity : FragmentActivity() {
     /// (docs/phases/49-invite-signs-in.md). In memory only, like the link; never logged.
     private var publicLinkInvited by mutableStateOf(false)
 
+    /// A validated `otpauth://totp/...` setup payload queued in memory until Authenticator is unlocked
+    /// and shows its explicit confirmation dialog. Never persisted or logged.
+    private var pendingAuthUri by mutableStateOf<com.sphinx.peel.engine.TotpUri?>(null)
+
+    /// A non-leaking refusal for an incoming `otpauth://` or `otpauth-migration://` link.
+    private var pendingAuthError by mutableStateOf<com.sphinx.peel.ui.authenticator.AuthenticatorLinkError?>(null)
+
     private val askNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -92,6 +99,30 @@ class MainActivity : FragmentActivity() {
         takePublicLink(intent)
         takeBoxLink(intent)
         takeTribeLink(intent)
+        takeAuthenticatorLink(intent)
+    }
+
+    /// Parses an `otpauth://` or `otpauth-migration://` link from an external intent, embedded WebView,
+    /// or in-app link handler. Valid TOTP payloads queue in memory and route to You › Authenticator
+    /// (always requiring biometric unlock + explicit confirmation); migration and invalid links set
+    /// a non-leaking refusal notice. Returns true if the URL's scheme was handled.
+    private fun handleAuthenticatorUrl(raw: String): Boolean {
+        if (!com.sphinx.peel.engine.TotpUri.isAuthenticatorUri(raw)) return false
+        when (val outcome = com.sphinx.peel.ui.authenticator.parseAuthenticatorLink(raw)) {
+            is com.sphinx.peel.ui.authenticator.AuthenticatorLinkOutcome.Parsed -> {
+                pendingAuthUri = outcome.uri
+                deepLink = DeepLink.AUTHENTICATOR
+            }
+            is com.sphinx.peel.ui.authenticator.AuthenticatorLinkOutcome.Refused -> {
+                pendingAuthError = outcome.error
+            }
+        }
+        return true
+    }
+
+    private fun takeAuthenticatorLink(intent: Intent?) {
+        val data = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data ?: return
+        handleAuthenticatorUrl(data.toString())
     }
 
     /// A tribe link from outside: `peel://tribe?pubkey=…&host=…` or `sphinx.chat://?action=tribeV2&…` (docs/phases/23-tribe-management.md,
@@ -183,7 +214,7 @@ class MainActivity : FragmentActivity() {
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         deepLink = DeepLink.from(intent)
-        if (savedInstanceState == null) { takeBoxLink(intent); takeTribeLink(intent) }
+        if (savedInstanceState == null) { takeBoxLink(intent); takeTribeLink(intent); takeAuthenticatorLink(intent) }
         secretStore = FileSecretStore(applicationContext)
         val storage = Storage(applicationContext)
         setContent {
@@ -195,7 +226,13 @@ class MainActivity : FragmentActivity() {
                     val toast = rememberToastState()
                     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                         CompositionLocalProvider(LocalToast provides toast) {
-                            PeelApp(secretStore, storage, inviteLink, { inviteLink = null }, deepLink, { deepLink = null }, publicLink, publicLinkInvited) { publicLink = null; publicLinkInvited = false }
+                            PeelApp(
+                                secretStore, storage, inviteLink, { inviteLink = null }, deepLink, { deepLink = null },
+                                publicLink, publicLinkInvited, { publicLink = null; publicLinkInvited = false },
+                                pendingAuthUri, { pendingAuthUri = null },
+                                pendingAuthError, { pendingAuthError = null },
+                                ::handleAuthenticatorUrl,
+                            )
                         }
                         ToastHost(toast, Modifier.align(Alignment.BottomCenter))
                     }
@@ -227,6 +264,9 @@ private fun PeelApp(
     secretStore: SecretStore, storage: Storage, inviteLink: String?, onInviteLinkUsed: () -> Unit,
     deepLink: DeepLink?, onDeepLinkHandled: () -> Unit,
     publicLink: PublicAppLink?, publicLinkInvited: Boolean, onPublicLinkTaken: () -> Unit,
+    pendingAuthUri: com.sphinx.peel.engine.TotpUri?, onConsumePendingAuthUri: () -> Unit,
+    pendingAuthError: com.sphinx.peel.ui.authenticator.AuthenticatorLinkError?, onConsumePendingAuthError: () -> Unit,
+    onAuthenticatorUrl: (String) -> Boolean,
 ) {
     val appContext = LocalContext.current.applicationContext
     var screen by remember {
@@ -257,6 +297,14 @@ private fun PeelApp(
             toast.show(inviteIgnored, com.sphinx.peel.ui.toast.ToastType.Info)
             onInviteLinkUsed()
         }
+    }
+    androidx.compose.runtime.LaunchedEffect(pendingAuthError) {
+        val error = pendingAuthError ?: return@LaunchedEffect
+        toast.show(
+            com.sphinx.peel.ui.authenticator.authenticatorLinkErrorText(appContext, error),
+            com.sphinx.peel.ui.toast.ToastType.Warning,
+        )
+        onConsumePendingAuthError()
     }
     val unlocked = screen is Screen.Home
     androidx.compose.runtime.LaunchedEffect(publicLink, unlocked) {
@@ -318,10 +366,19 @@ private fun PeelApp(
                 else MainTabs(
                     current.engine, storage, secretStore, deepLink, onDeepLinkHandled, pages = router,
                     initialTab = lastMainTab, onTabChanged = { lastMainTab = it },
-                ) { router.reset(); screen = Screen.Onboarding }
+                    pendingAuthUri = pendingAuthUri,
+                    onConsumePendingAuthUri = onConsumePendingAuthUri,
+                    onAuthenticatorUrl = onAuthenticatorUrl,
+                ) { router.reset(); onConsumePendingAuthUri(); onConsumePendingAuthError(); screen = Screen.Onboarding }
                 com.sphinx.peel.ui.update.UpdateHost()
                 // A public page shows inside Apps (`MainTabs`); over Voice Mode, which has no tabs, it is full screen.
-                if (route == VoiceModeRoute.VOICE) router.page?.let { link -> val page = remember(link) { PublicPage(link) }; OrgPageScreen(page, current.engine.walletHost, onClose = router::close, locations = storage) }
+                if (route == VoiceModeRoute.VOICE) router.page?.let { link ->
+                    val page = remember(link) { PublicPage(link) }
+                    OrgPageScreen(
+                        page, current.engine.walletHost, onClose = router::close, locations = storage,
+                        onAuthenticatorLink = { url -> onAuthenticatorUrl(url) },
+                    )
+                }
             }
         }
     }
@@ -336,6 +393,10 @@ private fun PeelApp(
 private fun KeepConnected(engine: Engine, storage: Storage) {
     val context = LocalContext.current.applicationContext
     DisposableEffect(engine) {
+        if (!engine.hasAuthenticatorStore()) {
+            engine.configureAuthenticator(com.sphinx.peel.account.KeystoreAuthenticatorStore(context))
+            engine.syncPreferencesInBackground()
+        }
         val watcher = ConnectionWatcher(context, engine).also { it.start() }
         val notifier = MessageNotifier(context, storage, engine).also { it.attach() }
         PushRegistrar.accountOpened(context, engine, storage)

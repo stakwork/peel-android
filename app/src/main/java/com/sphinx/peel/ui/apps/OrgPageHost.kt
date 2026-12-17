@@ -417,12 +417,14 @@ internal class OrgPageClient(
     private val controller: OrgPageController,
     private val openOutside: (String) -> Unit,
     private val now: () -> Long = { SystemClock.elapsedRealtime() },
+    private val openAuthenticator: (String) -> Unit = {},
 ) : WebViewClient() {
     private val page get() = controller.page
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         val url = request.url.toString()
         val decision = OrgNavigation.decide(page, url, request.isForMainFrame, request.hasGesture(), controller.lastTouchAt, now())
+        if (decision.openAuthenticator) openAuthenticator(url)
         if (decision.openOutside) openOutside(url)
         if (!decision.load) return true
         // strut's UI again in this folder: loaded with the bearer, as a redirect or a link drops headers. Files are not.
@@ -498,6 +500,7 @@ internal class OrgPageChromeClient(
     private val controller: OrgPageController,
     private val openOutside: (String) -> Unit,
     private val now: () -> Long = { SystemClock.elapsedRealtime() },
+    private val openAuthenticator: (String) -> Unit = {},
 ) : WebChromeClient() {
     override fun onProgressChanged(view: WebView, newProgress: Int) {
         pageLog("progress $newProgress gen=${controller.generation}")
@@ -583,6 +586,7 @@ internal class OrgPageChromeClient(
             OrgNavigation.Window.Nothing -> Unit
             is OrgNavigation.Window.Here -> action.request?.let { controller.load(it) } ?: view.loadUrl(action.url)
             is OrgNavigation.Window.Outside -> openOutside(action.url)
+            is OrgNavigation.Window.Authenticator -> openAuthenticator(action.url)
         }
     }
 }
@@ -625,7 +629,11 @@ internal fun useProfile(controller: OrgPageController, setProfile: (String) -> U
 /// [OrgPageClient] and [OrgPageChromeClient]. Writes what it made to [PageLog] (features, profile, scripts, then each step).
 /// Not unit-tested (a WebView with profiles and document-start scripts needs a device).
 @SuppressLint("SetJavaScriptEnabled", "RequiresFeature", "ClickableViewAccessibility")
-internal fun makeOrgWebView(context: Context, controller: OrgPageController): WebView {
+internal fun makeOrgWebView(
+    context: Context,
+    controller: OrgPageController,
+    openAuthenticator: (String) -> Unit = {},
+): WebView {
     val page = controller.page
     val generation = controller.generation
     val web = WebView(context)
@@ -653,8 +661,8 @@ internal fun makeOrgWebView(context: Context, controller: OrgPageController): We
         false
     }
     val outside = { url: String -> openInBrowser(context, url) }
-    web.webViewClient = OrgPageClient(controller, outside)
-    web.webChromeClient = OrgPageChromeClient(controller, outside)
+    web.webViewClient = OrgPageClient(controller, outside, openAuthenticator = openAuthenticator)
+    web.webChromeClient = OrgPageChromeClient(controller, outside, openAuthenticator = openAuthenticator)
     web.setDownloadListener { url, userAgent, disposition, _, _ -> controller.download(url, userAgent, disposition) }
     // Whether it is in the window, and at what size: a web view that is not is the other way a page shows nothing.
     web.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -714,9 +722,13 @@ internal fun makeOrgWebView(context: Context, controller: OrgPageController): We
 fun OrgPageScreen(
     page: PhonePage, wallet: WalletHost, onClose: (() -> Unit)?, modifier: Modifier = Modifier, sheets: PhoneWalletSheets? = null,
     locations: SiteLocationStore? = null, shown: Boolean = true, inApps: Boolean = false, title: String? = null, bare: Boolean = false,
+    onAuthenticatorLink: ((String) -> Unit)? = null,
     onProblemChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val linkOpener = LocalLinkOpener.current
+    val latestAuthLink by androidx.compose.runtime.rememberUpdatedState(onAuthenticatorLink)
+    val latestLinkOpener by androidx.compose.runtime.rememberUpdatedState(linkOpener)
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     @Suppress("DEPRECATION")
@@ -866,7 +878,14 @@ fun OrgPageScreen(
             // alone, the next page kept the last page's AndroidView, whose web view that page's close had just destroyed, and
             // showed nothing (docs/phases/42-page-host-logs.md).
             key(controller, controller.generation) {
-                AndroidView(factory = { makeOrgWebView(it, controller) }, modifier = Modifier.fillMaxSize())
+                AndroidView(
+                    factory = { ctx ->
+                        makeOrgWebView(ctx, controller) { url ->
+                            latestAuthLink?.invoke(url) ?: latestLinkOpener?.open(url)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
             if (controller.isLoading) {
                 LinearProgressIndicator(progress = { controller.progress }, modifier = Modifier.fillMaxWidth())

@@ -124,11 +124,13 @@ fun CodeScanner(
 
     var note by remember { mutableStateOf<String?>(null) }
     val noApp = stringResource(R.string.scan_no_app)
+    val migrationUnsupported = stringResource(R.string.auth_err_migration_unsupported)
     val scanWords = ScanWords(
         stringResource(R.string.scan_label_open_peel), { context.str(R.string.scan_label_open_host_peel, it) },
         stringResource(R.string.scan_label_link_box), stringResource(R.string.scan_label_invite),
         stringResource(R.string.scan_label_contact), stringResource(R.string.scan_label_tribe),
         stringResource(R.string.scan_label_invoice), { context.str(R.string.scan_label_invoice_amount, it) },
+        stringResource(R.string.scan_label_authenticator), { context.str(R.string.scan_label_authenticator_issuer, it) },
     )
     val scanLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     var done by remember { mutableStateOf(false) }
@@ -168,7 +170,7 @@ fun CodeScanner(
                     note = noApp
                 }
             }
-            ScanRoute.Refuse -> note = problem
+            ScanRoute.Refuse -> note = if (com.sphinx.peel.engine.TotpUri.isMigrationUri(text)) migrationUnsupported else problem
         }
     }
 

@@ -181,6 +181,12 @@ sections for code that isn't written yet.
     via `Engine.sendMessage`; `MainActivity.PeelApp` routes, and its grid button turns the setting off rather than hiding the screen for just this launch. On
     `voice-mode-continuous-listening`, the one-shot recognizer chains sessions into one continuous dictation with an optional auto-send timer — see the phase
     doc's own section on that branch before touching `startListening`.
+  - `engine/TotpUri.kt`, `TotpGenerator.kt`, `AuthenticatorCrypto.kt`, `AuthenticatorVault.kt`, `account/KeystoreAuthenticatorStore.kt`,
+    `ui/authenticator/AuthenticatorScreen.kt` — Peel Authenticator Phase 1 (`docs/phases/66-authenticator.md`, port of `stakwork/peel#733`):
+    RFC 6238 TOTP and strict `otpauth://totp/...` parsing, HKDF-SHA256 + AES-256-GCM `peel.totp` sync inside `/preferences` with zero SQLite
+    rows (live entries and secret-free tombstones live solely in `KeystoreAuthenticatorStore`, wiped on Forget), passive HTTP `Date` clock-skew
+    detection, `ScanLabel`/`ScanRoute` non-leakage & `Redactor` scrubbing, `SecureWindow` + fresh `BiometricUnlock` gate + `ON_PAUSE`/60s idle
+    re-lock, 30s `SensitiveClipboard`, confirmation/conflict dialogs, top of You › Security, and `otpauth://totp` deep links (including `OrgPageHost`).
   - `ui/` — Compose screens and the pieces they share.
     - `theme/` — `Theme`, colours taken from `peel`'s
       `Apps/Shared/Theme.swift`.

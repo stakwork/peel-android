@@ -124,24 +124,45 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class YouRoute { WORDS, CHANGE_PIN, DIAGNOSTICS, CONNECTED_APPS, SITE_LOCATION }
+private enum class YouRoute { AUTHENTICATOR, WORDS, CHANGE_PIN, DIAGNOSTICS, CONNECTED_APPS, SITE_LOCATION }
 
 /// "You" (docs/design/iphone.md, screen 6; iOS `YouTab`): a centred "You" title, then you in one
 /// card (photo, whose tap offers add/change/remove; name, whose tap edits it; balance; the
 /// contact-code button that opens [ContactSheet]), "Back up your account" under it until the
-/// words are checked, then the sections Security (the words, Change PIN, Ask for the PIN,
+/// words are checked, then the sections Security (Authenticator, the words, Change PIN, Ask for the PIN,
 /// Biometric unlock), Agent (Peel, Voice), Stadeum servers, Apps (Connected apps, Site
 /// location), Payments (Boost amount, Confirm payments), Media (Auto download media, Compress
 /// large videos), Peel Updates (Check for updates), Help (Diagnostics, Server), a Debug card and "Forget this
-/// account" in its own card. The words, Change PIN, Diagnostics, Connected apps and Site location
+/// account" in its own card. Authenticator, the words, Change PIN, Diagnostics, Connected apps and Site location
 /// open their own full screens (round back button, big title); Ask for the PIN, Boost amount and
 /// Confirm payments are dialogs, since each is one choice from a short list rather than its own flow.
 @Composable
-fun YouScreen(engine: Engine, storage: Storage, secretStore: SecretStore, onForgotten: () -> Unit) {
+fun YouScreen(
+    engine: Engine,
+    storage: Storage,
+    secretStore: SecretStore,
+    onForgotten: () -> Unit,
+    openAuthenticator: Boolean = false,
+    onAuthenticatorOpened: () -> Unit = {},
+    pendingAuthUri: com.sphinx.peel.engine.TotpUri? = null,
+    onConsumePendingAuthUri: () -> Unit = {},
+) {
     var route by remember { mutableStateOf<YouRoute?>(null) }
+    LaunchedEffect(openAuthenticator) {
+        if (openAuthenticator) {
+            route = YouRoute.AUTHENTICATOR
+            onAuthenticatorOpened()
+        }
+    }
     // "Words checked" under the title, once, right after the check passes; it goes after a few seconds or when You leaves.
     var justChecked by remember { mutableStateOf(false) }
     when (route) {
+        YouRoute.AUTHENTICATOR -> com.sphinx.peel.ui.authenticator.AuthenticatorScreen(
+            engine = engine,
+            pendingUri = pendingAuthUri,
+            onConsumePendingUri = onConsumePendingAuthUri,
+            onBack = { route = null },
+        )
         YouRoute.WORDS -> TwelveWordsScreen(
             secretStore, storage, onBack = { route = null },
             onChecked = { justChecked = true; route = null },
@@ -153,6 +174,7 @@ fun YouScreen(engine: Engine, storage: Storage, secretStore: SecretStore, onForg
         null -> YouMain(
             engine, storage, secretStore, onForgotten,
             checkedNote = justChecked, onCheckedNoteGone = { justChecked = false },
+            onOpenAuthenticator = { route = YouRoute.AUTHENTICATOR },
             onOpenWords = { route = YouRoute.WORDS },
             onOpenChangePin = { route = YouRoute.CHANGE_PIN },
             onOpenDiagnostics = { route = YouRoute.DIAGNOSTICS },
@@ -252,6 +274,7 @@ private fun YouMain(
     onForgotten: () -> Unit,
     checkedNote: Boolean,
     onCheckedNoteGone: () -> Unit,
+    onOpenAuthenticator: () -> Unit,
     onOpenWords: () -> Unit,
     onOpenChangePin: () -> Unit,
     onOpenDiagnostics: () -> Unit,
@@ -411,6 +434,8 @@ private fun YouMain(
         item { SectionHeader(stringResource(R.string.misc_you_security)) }
         item {
             Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) {
+                AccountRow(label = stringResource(R.string.auth_title), onClick = onOpenAuthenticator, chevron = true)
+                AccountDivider()
                 // No "Backed up" once checked: the person holds the keys, Peel doesn't.
                 AccountRow(
                     label = if (wordsChecked) stringResource(R.string.misc_you_recovery_words) else stringResource(R.string.misc_you_back_up_account),
@@ -832,6 +857,7 @@ private fun YouMain(
                             // The boxes' links, and any Hive pairing an earlier build kept, are files of their own: removed here too.
                             com.sphinx.peel.account.LegacyHive.Kept(appContext).delete()
                             runCatching { com.sphinx.peel.account.KeystoreBoxStore(appContext).delete() }
+                            runCatching { com.sphinx.peel.account.KeystoreAuthenticatorStore(appContext).delete() }
                             // Talk to Jamie's saved conversations are this account's.
                             runCatching { java.io.File(appContext.filesDir, "talk_history").deleteRecursively() }
                             com.sphinx.peel.push.PushNameStore.forContext(appContext).clear()
