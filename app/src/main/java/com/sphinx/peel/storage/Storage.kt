@@ -61,6 +61,28 @@ private val MONEY_SEND_TYPES = listOf(5, 29, 7, 9)
 /// The first message of a key exchange: someone adding this account (PeelCore's `MessageType.contactKey`).
 const val CONTACT_KEY_MESSAGE_TYPE = 10
 
+/// Where this account stands in a tribe (PeelCore's `Tribe.Status`).
+/// Always `ACTIVE` for a direct contact.
+enum class TribeStatus(val raw: Int) {
+    ACTIVE(0),
+    PENDING(1),
+    REJECTED(2),
+    REMOVED(3),
+    DELETED(4),
+    ;
+
+    companion object {
+        fun fromRaw(raw: Int): TribeStatus = entries.firstOrNull { it.raw == raw } ?: ACTIVE
+    }
+}
+
+/// A tribe membership state change to commit alongside messages (`Storage.insertMessages`).
+data class TribeMembershipUpdate(
+    val pubkey: String,
+    val left: Boolean,
+    val status: TribeStatus,
+)
+
 /// One contact as `message`/`contact` know it: a pubkey, and whatever name
 /// and photo its own messages have revealed so far (names and photos are
 /// not core state — PeelCore's `contact` table comment says the same).
@@ -87,6 +109,10 @@ data class ContactRow(
     val addedAt: Long? = null,
     /// The uuid of the message pinned at the top of a tribe (`TribeInfo.pin`, `Storage.v23`). Always null for a direct contact.
     val pin: String? = null,
+    /// Whether this account has left (or replayed deletion of) this tribe (`Tribe.left`, `Storage.v24`). Always false for a direct contact.
+    val left: Boolean = false,
+    /// This account's membership status in the tribe (`Tribe.status`, `Storage.v24`). Always `ACTIVE` for a direct contact.
+    val tribeStatus: TribeStatus = TribeStatus.ACTIVE,
 )
 
 /// The message types that count as unread (and that "Mark unread" can sit
@@ -832,7 +858,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         val aliases = setOf(Mentions.tribeAlias(myAlias))
         return readMessages(
             "fromMe = 0 AND deleted = 0 AND type IN (0, $attachmentMessageType) AND body LIKE '%@%' " +
-                "AND chat IN (SELECT pubkey FROM contact WHERE isTribe = 1)",
+                "AND chat IN (SELECT pubkey FROM contact WHERE isTribe = 1 AND tribeLeft = 0)",
             emptyArray(), "timestamp DESC, id DESC",
         ).filter { row -> Mentions.mentions(messageContent(row.body), aliases) }
     }
@@ -885,8 +911,13 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
     /// the server: moved to `DELIVERED` rather than left exactly as
     /// `insertWithOnConflict` would leave it (unmatched silently, since
     /// `CONFLICT_IGNORE` cannot also update the row it left alone).
-    fun insertMessages(rows: List<MessageRow>, contacts: List<ContactRow> = emptyList(), marksNewContacts: Boolean = false) {
-        if (rows.isEmpty() && contacts.isEmpty()) return
+    fun insertMessages(
+        rows: List<MessageRow>,
+        contacts: List<ContactRow> = emptyList(),
+        marksNewContacts: Boolean = false,
+        tribeUpdates: List<TribeMembershipUpdate> = emptyList(),
+    ) {
+        if (rows.isEmpty() && contacts.isEmpty() && tribeUpdates.isEmpty()) return
         val db = helper.writableDatabase
         db.beginTransaction()
         try {
@@ -951,6 +982,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             // plus two more writes *per message* for the contact, each
             // its own journal sync.
             for (c in contacts) upsertContact(db, c.pubkey, c.alias, c.photoUrl, c.isTribe, c.ready)
+            for (u in tribeUpdates) updateTribeMembership(db, u.pubkey, u.left, u.status)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -1362,9 +1394,26 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             put("escrowMsat", existing?.escrowMsat ?: 0)
             put("isNew", if (existing?.isNew == true) 1 else 0)
             put("pin", existing?.pin)
+            put("tribeLeft", if (existing?.left == true) 1 else 0)
+            put("tribeStatus", existing?.tribeStatus?.raw ?: TribeStatus.ACTIVE.raw)
         }
         db.insertWithOnConflict("contact", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         contactsVersionFlow.value += 1
+    }
+
+    /// Updates a tribe's membership state (`tribeLeft`, `tribeStatus`), matching PeelCore's
+    /// `Tribe.left` / `Tribe.status`. No-op if the row does not exist or is not a tribe.
+    fun updateTribeMembership(pubkey: String, left: Boolean, status: TribeStatus) {
+        updateTribeMembership(helper.writableDatabase, pubkey, left, status)
+    }
+
+    private fun updateTribeMembership(db: SQLiteDatabase, pubkey: String, left: Boolean, status: TribeStatus) {
+        val values = ContentValues().apply {
+            put("tribeLeft", if (left) 1 else 0)
+            put("tribeStatus", status.raw)
+        }
+        val updated = db.update("contact", values, "pubkey = ? AND isTribe = 1", arrayOf(pubkey))
+        if (updated > 0) contactsVersionFlow.value += 1
     }
 
     /// A tribe's real name and photo, from its own registry
@@ -1395,6 +1444,8 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             put("escrowMsat", escrowMsat)
             put("isNew", if (existing.isNew) 1 else 0)
             put("pin", pin?.trim()?.takeIf { it.isNotEmpty() })
+            put("tribeLeft", if (existing.left) 1 else 0)
+            put("tribeStatus", existing.tribeStatus.raw)
         }
         db.insertWithOnConflict("contact", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         contactsVersionFlow.value += 1
@@ -1446,6 +1497,8 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                     put("escrowMsat", existing?.escrowMsat ?: 0)
                     put("isNew", if (existing?.isNew == true) 1 else 0)
                     put("pin", existing?.pin)
+                    put("tribeLeft", if (existing?.left == true) 1 else 0)
+                    put("tribeStatus", existing?.tribeStatus?.raw ?: TribeStatus.ACTIVE.raw)
                 }
                 db.insertWithOnConflict("contact", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         contactsVersionFlow.value += 1
@@ -1512,7 +1565,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                     )
                 ORDER BY timestamp DESC, id DESC LIMIT 1
             )
-            WHERE c.ready = 1
+            WHERE c.ready = 1 AND (c.isTribe = 0 OR c.tribeLeft = 0)
             ORDER BY COALESCE(l.timestamp, c.addedAt) IS NULL, COALESCE(l.timestamp, c.addedAt) DESC, c.alias
             """.trimIndent(),
             null,
@@ -1608,22 +1661,127 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
 
     private fun readContact(db: SQLiteDatabase, pubkey: String): ContactRow? {
         db.query(
-            "contact", arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt", "pin"),
+            "contact",
+            arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt", "pin", "tribeLeft", "tribeStatus"),
             "pubkey = ?", arrayOf(pubkey), null, null, null,
         ).use { cursor ->
             if (!cursor.moveToFirst()) return null
-            return ContactRow(
-                pubkey = cursor.getString(0),
-                alias = cursor.getString(1),
-                photoUrl = cursor.getString(2),
-                isTribe = cursor.getInt(3) != 0,
-                ready = cursor.getInt(4) != 0,
-                pricePerMessageMsat = cursor.getLong(5),
-                escrowMsat = cursor.getLong(6),
-                isNew = cursor.getInt(7) != 0,
-                addedAt = if (cursor.isNull(8)) null else cursor.getLong(8),
-                pin = if (cursor.isNull(9)) null else cursor.getString(9)?.takeIf { it.isNotEmpty() },
-            )
+            return contactFromCursor(cursor)
+        }
+    }
+
+    private fun contactFromCursor(cursor: android.database.Cursor): ContactRow = ContactRow(
+        pubkey = cursor.getString(0),
+        alias = cursor.getString(1),
+        photoUrl = cursor.getString(2),
+        isTribe = cursor.getInt(3) != 0,
+        ready = cursor.getInt(4) != 0,
+        pricePerMessageMsat = cursor.getLong(5),
+        escrowMsat = cursor.getLong(6),
+        isNew = cursor.getInt(7) != 0,
+        addedAt = if (cursor.isNull(8)) null else cursor.getLong(8),
+        pin = if (cursor.isNull(9)) null else cursor.getString(9)?.takeIf { it.isNotEmpty() },
+        left = cursor.getInt(10) != 0,
+        tribeStatus = TribeStatus.fromRaw(cursor.getInt(11)),
+    )
+
+    /// Every stored tribe, joined or left, keyed by pubkey (PeelCore's `Storage.tribes()`).
+    fun tribes(): Map<String, ContactRow> {
+        val result = LinkedHashMap<String, ContactRow>()
+        helper.readableDatabase.query(
+            "contact",
+            arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt", "pin", "tribeLeft", "tribeStatus"),
+            "isTribe = 1", null, null, null, null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val row = contactFromCursor(cursor)
+                result[row.pubkey] = row
+            }
+        }
+        return result
+    }
+
+    /// The aliases tribes echoed back on this account's own messages, keyed by tribe pubkey
+    /// (PeelCore's `Storage.echoedAliases()`).
+    fun echoedTribeAliases(): Map<String, Set<String>> {
+        val result = HashMap<String, MutableSet<String>>()
+        helper.readableDatabase.rawQuery(
+            """
+            SELECT DISTINCT chat, sender FROM message
+            WHERE fromMe = 1 AND sender IS NOT NULL
+              AND chat IN (SELECT pubkey FROM contact WHERE isTribe = 1)
+            """.trimIndent(),
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val chat = cursor.getString(0) ?: continue
+                val sender = cursor.getString(1) ?: continue
+                val alias = runCatching { JSONObject(sender).optString("alias").takeIf { it.isNotEmpty() } }.getOrNull() ?: continue
+                result.getOrPut(chat) { LinkedHashSet() }.add(alias)
+            }
+        }
+        return result
+    }
+
+    /// Whether a message with [tag] is already stored besides this delivery ([uuid] at [serverIndex]),
+    /// or besides our pending optimistic send ([originalUuid] in [chat] with matching type/content
+    /// for non-join/leave messages). Ported from PeelCore's `Storage.holdsTag`.
+    fun holdsTag(
+        tag: String,
+        uuid: String?,
+        serverIndex: Long?,
+        originalUuid: String?,
+        chat: String,
+        type: Int,
+        content: String?,
+    ): Boolean {
+        val args = ArrayList<String>()
+        val sql = StringBuilder("SELECT EXISTS (SELECT 1 FROM message WHERE tag = ?")
+        args.add(tag)
+
+        sql.append(" AND NOT (")
+        if (uuid != null) {
+            sql.append("uuid = ?")
+            args.add(uuid)
+        } else {
+            sql.append("uuid IS NULL")
+        }
+        sql.append(" AND (")
+        if (serverIndex != null) {
+            sql.append("serverIndex = ?")
+            args.add(serverIndex.toString())
+        } else {
+            sql.append("serverIndex IS NULL")
+        }
+        sql.append(" OR (serverIndex IS NULL AND type = ? AND ")
+        args.add(type.toString())
+        if (content != null) {
+            sql.append("content = ?")
+            args.add(content)
+        } else {
+            sql.append("content IS NULL")
+        }
+        sql.append(" AND ? NOT IN (14, 15))))")
+        args.add(type.toString())
+
+        if (originalUuid != null) {
+            sql.append(" AND NOT (uuid = ? AND chat = ? AND fromMe = 1 AND serverIndex IS NULL AND type = ? AND ")
+            args.add(originalUuid)
+            args.add(chat)
+            args.add(type.toString())
+            if (content != null) {
+                sql.append("content = ?")
+                args.add(content)
+            } else {
+                sql.append("content IS NULL")
+            }
+            sql.append(" AND ? NOT IN (14, 15))")
+            args.add(type.toString())
+        }
+
+        sql.append(")")
+        return helper.readableDatabase.rawQuery(sql.toString(), args.toTypedArray()).use { c ->
+            c.moveToFirst() && c.getInt(0) != 0
         }
     }
 
@@ -2367,7 +2525,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
 
     companion object {
         /// The schema version the app's database is at (a seam: tests assert it rather than a number of their own).
-        const val VERSION = 23
+        const val VERSION = 24
     }
 
     fun deleteAccount() {
@@ -2407,6 +2565,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             v21(db)
             v22(db)
             v23(db)
+            v24(db)
         }
 
         // Append only, same rule PeelCore's migrator follows: a new version
@@ -2435,6 +2594,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             if (oldVersion < 21) v21(db)
             if (oldVersion < 22) v22(db)
             if (oldVersion < 23) v23(db)
+            if (oldVersion < 24) v24(db)
         }
 
         private fun v1(db: SQLiteDatabase) {
@@ -2467,6 +2627,15 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                 generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow("name")) else null }.any { it == "pin" }
             }
             if (!hasPin) db.execSQL("ALTER TABLE contact ADD COLUMN pin TEXT")
+        }
+
+        // `contact.tribeLeft` and `contact.tribeStatus`: tribe membership state (PeelCore's `Tribe.left` / `Tribe.status`).
+        private fun v24(db: SQLiteDatabase) {
+            val cols = db.rawQuery("PRAGMA table_info(contact)", null).use { c ->
+                generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow("name")) else null }.toSet()
+            }
+            if ("tribeLeft" !in cols) db.execSQL("ALTER TABLE contact ADD COLUMN tribeLeft INTEGER NOT NULL DEFAULT 0")
+            if ("tribeStatus" !in cols) db.execSQL("ALTER TABLE contact ADD COLUMN tribeStatus INTEGER NOT NULL DEFAULT 0")
         }
 
         private fun v2(db: SQLiteDatabase) {

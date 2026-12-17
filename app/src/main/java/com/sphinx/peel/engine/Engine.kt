@@ -13,6 +13,7 @@ import com.sphinx.peel.storage.ContactRow
 import com.sphinx.peel.storage.MessageRow
 import com.sphinx.peel.storage.Setting
 import com.sphinx.peel.storage.Storage
+import com.sphinx.peel.storage.TribeStatus
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -660,14 +661,20 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         // any) reads the same already-stored result once it gets it
         // below, not a second copy — `storeMessages` is the one
         // place this happens now.
+        val topicParts = message.topic.split('/')
+        val kind = InboundTopic.kind(message.topic)
+        val expectedSender = if (kind in TribeMembership.LIVE_KINDS) {
+            topicParts.getOrNull(2)?.toULongOrNull()?.takeIf { it > 0UL }?.let { contactsByChildIndex[it] }
+        } else {
+            null
+        }
         val handledAt = SystemClock.elapsedRealtime()
-        storeMessages(handled)
+        val incomingRows = storeMessages(handled, expectedSender = expectedSender)
         if (handled.msgs.isNotEmpty()) {
             Log.d("PeelHistory", "${handled.msgs.size} msgs: core handle+commit ${handledAt - startedAt}ms, store ${SystemClock.elapsedRealtime() - handledAt}ms")
-            val rows = handled.msgs.mapNotNull { mapMessage(it, accountKey) }.filter { !it.fromMe && it.chat != UNFILED_CHAT }
-            if (rows.isNotEmpty()) {
-                onIncoming?.let { notify -> runCatching { notify(rows) } }
-                incomingFlow.tryEmit(rows)
+            if (incomingRows.isNotEmpty()) {
+                onIncoming?.let { notify -> runCatching { notify(incomingRows) } }
+                incomingFlow.tryEmit(incomingRows)
             }
         }
         inboundResults.emit(handled)
@@ -704,43 +711,21 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         }.onFailure { Log.w("PeelEngine", "listing contacts failed", it) }
     }
 
-    /// `result.msgs` as rows, stored — and, for whichever of them are an
-    /// incoming message naming its own sender, the contact that reveals.
-    /// Shared by the live listener and a restore's pages: a message is a
-    /// message either way.
-    private fun storeMessages(result: RunReturn) {
-        val rows = result.msgs.mapNotNull { mapMessage(it, accountKey) }
-        val unfiled = rows.count { it.chat == UNFILED_CHAT }
-        if (unfiled > 0) {
-            unfiledThisPage += unfiled
-            Log.w("PeelHistory", "$unfiled messages kept unfiled (no type, chat or sender), highest index ${rows.filter { it.chat == UNFILED_CHAT }.maxOfOrNull { it.serverIndex ?: -1 }}")
-            Diagnostics.note(DiagnosticEvent.ErrorKind.decoding, "unfiled messages: count=$unfiled indices=${rows.filter { it.chat == UNFILED_CHAT }.mapNotNull { it.serverIndex }.take(20)}")
-        }
-        if (rows.isNotEmpty()) {
-            // Messages and the contacts they reveal in one transaction.
-            storage.insertMessages(rows, rows.mapNotNull { contactHint(it) }, marksNewContacts = !restoreProgressFlow.value.restoring)
-            // A live TribeRecord (type 35) is treated as a signal only, never as data: inside a
-            // tribe every message arrives under the tribe's key, so we refresh the tribe from the
-            // registry (source of truth) rather than trusting the record body. Skipped on history
-            // replay and own rows.
-            for (chat in liveTribeRecordChats(rows, isLive = !restoreProgressFlow.value.restoring && result.msgsTotal == null, storage = storage)) {
-                tribeRefresher.schedule(chat)
-            }
-            // A received attachment starts downloading now (through the same auto-download gate a
-            // showing row uses), not when its row is first composed. Never while a restore replays
-            // history, and never for old messages a catch-up or history page brings in.
-            if (!restoreProgressFlow.value.restoring) {
-                val recent = System.currentTimeMillis() - PREFETCH_MAX_AGE_MS
-                rows.filter { !it.fromMe && it.type == ATTACHMENT_MESSAGE_TYPE && (it.timestamp ?: Long.MAX_VALUE) >= recent }
-                    .forEach { runCatching { media.request(it) } }
-            }
-            // A key exchange (someone adding this account, or its answer) makes a contact the
-            // core holds: ready, so the chat list shows them. Not while restoring, which
-            // marks everyone once from its contacts run.
-            if (rows.any { it.type == CONTACT_KEY_MESSAGE_TYPE || it.type == CONTACT_KEY_CONFIRMATION_MESSAGE_TYPE } &&
-                !restoreProgressFlow.value.restoring
-            ) markPeopleReady()
-        }
+    /// `result.msgs` as rows, stored — with PeelCore's tribe membership state machine,
+    /// replay detection, core-state discovery rules, and unfiled-tribe confirmation gate.
+    /// Shared by the live listener and a restore's pages.
+    private fun storeMessages(
+        result: RunReturn,
+        expectedSender: String? = null,
+        keepMembership: Boolean = false,
+    ): List<MessageRow> {
+        val isLive = !restoreProgressFlow.value.restoring && result.msgsTotal == null
+        val (rows, incomingRows) = processAndStoreMsgs(
+            msgs = result.msgs,
+            expectedSender = expectedSender,
+            isLive = isLive,
+            keepMembership = keepMembership,
+        )
         // The mixer's one live word on a tag this device sent under —
         // PeelCore's `liveStatus`: FAILED as it comes, anything else
         // (just COMPLETE here) delivered. Arrives on whatever `RunReturn`
@@ -795,6 +780,153 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
                 except = synchronized(mutesSetSinceGetMutes) { mutesSetSinceGetMutes.toSet() },
             )
         }
+        return incomingRows
+    }
+
+    private fun processAndStoreMsgs(
+        msgs: List<Msg>,
+        expectedSender: String?,
+        isLive: Boolean,
+        keepMembership: Boolean,
+    ): Pair<List<MessageRow>, List<MessageRow>> {
+        if (msgs.isEmpty()) return emptyList<MessageRow>() to emptyList()
+        val restoring = restoreProgressFlow.value.restoring
+        val ownTribeHost = storage.value(Setting.TRIBE_HOST)?.takeIf { it.isNotEmpty() }
+        val accountAlias = storage.value(Setting.ALIAS) ?: ""
+        val owned = OwnedTribes.decode(storage.value(Setting.OWNED_TRIBES))
+        val initialTribes = storage.tribes().mapValues { (pubkey, contact) ->
+            TribeState(
+                pubkey = pubkey,
+                host = ownTribeHost,
+                isOwner = pubkey in owned,
+                left = contact.left,
+                status = contact.tribeStatus,
+            )
+        }
+        val echoedSnapshot = synchronized(echoedTribeAliases) {
+            if (!echoedAliasesLoaded) {
+                for ((k, v) in storage.echoedTribeAliases()) {
+                    echoedTribeAliases.getOrPut(k) { LinkedHashSet() }.addAll(v)
+                }
+                echoedAliasesLoaded = true
+            }
+            echoedTribeAliases.mapValues { it.value.toSet() }
+        }
+        val inputs = msgs.map { msg ->
+            InboundTribeInput(
+                uuid = msg.uuid,
+                serverIndex = msg.index?.toLongOrNull(),
+                type = msg.type?.toInt(),
+                fromMe = msg.fromMe ?: false,
+                sentTo = msg.sentTo,
+                senderJson = msg.sender,
+                body = msg.message,
+                msat = msg.msat?.toLong(),
+                timestamp = msg.timestamp?.toLong(),
+                tag = msg.tag,
+                paymentHash = msg.paymentHash,
+            )
+        }
+        val batch = TribeMessageProcessor.processBatch(
+            inputs = inputs,
+            accountKey = accountKey,
+            accountAlias = accountAlias,
+            ownTribeHost = ownTribeHost,
+            expectedSender = expectedSender,
+            restoring = restoring,
+            keepMembership = keepMembership,
+            initialTribes = initialTribes,
+            initialEchoedAliases = echoedSnapshot,
+            notListed = heldTribes.notListedSnapshot(),
+            inCoreState = ::inCoreState,
+            isPersonLookup = ::isPerson,
+            sentAliasForTribe = { chat -> TribeIdentity.tribeAlias(sentIdentity(chat, isTribe = true).first) },
+            holdsTag = { tag, uuid, serverIndex, originalUuid, chat, type, content ->
+                storage.holdsTag(tag, uuid, serverIndex, originalUuid, chat, type, content)
+            },
+        )
+        for (item in batch.held) {
+            heldTribes.hold(
+                chat = item.chat,
+                msg = msgs[item.index],
+                host = item.host,
+                isKnownTribe = item.chat in batch.updatedTribes,
+            )
+        }
+        if (batch.newEchoedAliases.isNotEmpty()) {
+            synchronized(echoedTribeAliases) {
+                for ((chat, aliases) in batch.newEchoedAliases) {
+                    echoedTribeAliases.getOrPut(chat) { LinkedHashSet() }.addAll(aliases)
+                }
+            }
+        }
+        for (ownedPubkey in batch.newOwnedTribes) {
+            setOwned(ownedPubkey, true)
+        }
+        val rows = batch.messagesToStore
+        if (rows.isNotEmpty() || batch.contactsToUpsert.isNotEmpty() || batch.tribeUpdates.isNotEmpty()) {
+            storage.insertMessages(
+                rows = rows,
+                contacts = batch.contactsToUpsert,
+                marksNewContacts = !restoring,
+                tribeUpdates = batch.tribeUpdates,
+            )
+            // A live TribeRecord (type 35) is treated as a signal only, never as data: inside a
+            // tribe every message arrives under the tribe's key, so we refresh the tribe from the
+            // registry (source of truth) rather than trusting the record body. Skipped on history
+            // replay and own rows.
+            for (chat in liveTribeRecordChats(rows, isLive = isLive, storage = storage)) {
+                tribeRefresher.schedule(chat)
+            }
+            // A received attachment starts downloading now (through the same auto-download gate a
+            // showing row uses), not when its row is first composed. Never while a restore replays
+            // history, and never for old messages a catch-up or history page brings in.
+            if (!restoring) {
+                val recent = System.currentTimeMillis() - PREFETCH_MAX_AGE_MS
+                rows.filter { !it.fromMe && it.type == ATTACHMENT_MESSAGE_TYPE && (it.timestamp ?: Long.MAX_VALUE) >= recent }
+                    .forEach { runCatching { media.request(it) } }
+            }
+            // A key exchange (someone adding this account, or its answer) makes a contact the
+            // core holds: ready, so the chat list shows them. Not while restoring, which
+            // marks everyone once from its contacts run.
+            if (rows.any { it.type == CONTACT_KEY_MESSAGE_TYPE || it.type == CONTACT_KEY_CONFIRMATION_MESSAGE_TYPE } &&
+                !restoring
+            ) markPeopleReady()
+        }
+        if (batch.discoveredTribes && !restoring) {
+            scope.launch { runCatching { refreshTribeNames() } }
+        }
+        if (batch.confirmTribes) {
+            confirmTribesInBackground()
+        }
+        return rows to batch.incomingRows
+    }
+
+    private fun confirmTribesInBackground() {
+        scope.launch {
+            runCatching { confirmTribes() }
+                .onFailure { Log.w("PeelTribes", "confirming held tribes failed", it) }
+        }
+    }
+
+    internal suspend fun confirmTribes(
+        fetch: suspend (pubkey: String, host: String) -> TribeInfo = { pubkey, host -> TribeInfo.fetch(pubkey, host) },
+    ) {
+        heldTribes.confirm(
+            isClosed = { transport == null && !restoreRunning },
+            isKnownTribe = { pubkey -> storage.contact(pubkey)?.isTribe == true },
+            fetch = fetch,
+            onConfirmed = { pubkey, _, info, msgs ->
+                storage.upsertContact(pubkey, null, null, isTribe = true, ready = true)
+                storage.updateTribeInfo(pubkey, info.name, info.img, info.pricePerMessageMsat, info.escrowMsat, pin = info.pin)
+                storage.updateTribeMembership(pubkey, left = false, status = TribeStatus.PENDING)
+                info.isPrivate?.let { recordTribePrivacy(pubkey, it) }
+                processAndStoreMsgs(msgs, expectedSender = null, isLive = false, keepMembership = false)
+            },
+            onReplayKnown = { _, msgs ->
+                processAndStoreMsgs(msgs, expectedSender = null, isLive = false, keepMembership = true)
+            },
+        )
     }
 
     /// `{"<chat>": <index>}`, as both `getReads`'s and `getMutes`' answers
@@ -2343,6 +2475,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         // Payments held for this account while it was away: the server passes their pings on
         // again, and each is answered as it comes (`publishHandled`). First, as PeelCore's
         // `cameOnlineSteps`; never fails what follows.
+        if (heldTribes.hasPendingHosts()) confirmTribesInBackground()
         runCatching { run { time, stateBytes -> coreFetchPings(seed, time, stateBytes) } }
             .onFailure { Log.w("PeelEngine", "asking for pings failed", it) }
         runCatching {
@@ -2522,6 +2655,15 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         val host = storage.value(Setting.TRIBE_HOST)?.takeIf { it.isNotEmpty() } ?: return false
         return try {
             val info = TribeInfo.fetch(chat, host)
+            if (info.deleted) {
+                val existing = storage.contact(chat)
+                storage.updateTribeMembership(
+                    chat,
+                    left = existing?.alias == null || existing.left,
+                    status = TribeStatus.DELETED,
+                )
+                return true
+            }
             storage.updateTribeInfo(chat, info.name, info.img, info.pricePerMessageMsat, info.escrowMsat, pin = info.pin)
             info.isPrivate?.let { recordTribePrivacy(chat, it) }
             true
@@ -2595,6 +2737,9 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             // Our restored sends carry no status: the server's record of
             // each, by its tag, says how it went (PeelCore's `historyEnded`).
             runCatching { checkPendingSends() }.onFailure { Log.w("PeelHistory", "checking restored sends failed", it) }
+            if (heldTribes.hasPendingHosts()) {
+                runCatching { confirmTribes() }.onFailure { Log.w("PeelTribes", "confirming restored tribes failed", it) }
+            }
             runCatching { refreshTribeNames() }.onFailure { Log.w("PeelHistory", "refreshing tribes failed", it) }
         }
         return finished
@@ -2763,7 +2908,21 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     /// The core's direct contacts (persons; tribes are not in its registry),
     /// cached for `contactHint`'s isPerson check.
     private fun refreshPersonKeys() {
-        personKeys = parseContactPubkeys(coreListContacts(StateCodec.encode(state))).toSet()
+        val json = coreListContacts(StateCodec.encode(state))
+        personKeys = parseContactPubkeys(json).toSet()
+        contactsByChildIndex = parseChildIndexes(json)
+    }
+
+    private fun parseChildIndexes(json: String): Map<ULong, String> {
+        val array = JSONArray(json)
+        val result = HashMap<ULong, String>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val pubkey = obj.optString("pubkey").takeIf { it.isNotEmpty() } ?: continue
+            val index = obj.opt("my_idx")?.toString()?.toULongOrNull() ?: continue
+            if (index > 0UL) result[index] = pubkey
+        }
+        return result
     }
 
     /// Each contact's child index, the core's `my_idx` (what a push seals,
@@ -2781,6 +2940,16 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         }
         return result
     }
+
+    /// Whether the core holds a contact key for [pubkey]: people always have one,
+    /// tribes never. Null when the core has no `c/<pubkey>` entry (PeelCore's `Engine.isPerson`).
+    internal fun isPerson(pubkey: String): Boolean? {
+        val json = contactEntryJson(pubkey) ?: return null
+        val obj = runCatching { JSONObject(json) }.getOrNull() ?: return null
+        return !obj.isNull("contact_key") && obj.optString("contact_key").isNotEmpty()
+    }
+
+    private fun inCoreState(pubkey: String): Boolean = "c/$pubkey" in state
 
     /// The core's JSON for one contact (`get_contact` over just its `c/` entry), or null when the
     /// state has none (PeelCore's `Engine.contact(_:in:)`).
@@ -2822,6 +2991,10 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     }
 
     @Volatile private var personKeys: Set<String> = emptySet()
+    @Volatile private var contactsByChildIndex: Map<ULong, String> = emptyMap()
+    private val heldTribes = HeldTribeBuffer<Msg>()
+    private val echoedTribeAliases = HashMap<String, MutableSet<String>>()
+    private var echoedAliasesLoaded = false
 
     /// The account's own name and photo, from the messages it sent (peel's
     /// `recoverOwnProfile`): the server keeps no profile. Only what is not
@@ -2974,53 +3147,6 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         return true
     }
 
-    /// One core `Msg` as a stored row, or null for one this device cannot
-    /// file anywhere. Trimmed from PeelCore's `Engine.message(from:...)`:
-    /// the `fromMe` chat check is the same (a copy of ours names who it
-    /// went to, and must be signed by us or by that chat itself); an
-    /// incoming message's claimed sender is trusted directly rather than
-    /// checked against `state["c/<pubkey>"]` first, since this only runs
-    /// over a restore's own authenticated history fetch, not a live,
-    /// unauthenticated publish stream the way PeelCore's check guards
-    /// against. No tribe membership, replay or reply/thread handling yet.
-    private fun mapMessage(msg: Msg, ownKey: String): MessageRow? {
-        // Nothing is dropped: what cannot be filed (no type, no resolvable chat or sender) is kept
-        // under [UNFILED_CHAT], as iOS keeps it unfiled. Not a contact, so no chat list shows it.
-        // Port gap: iOS resolves the chat later through `state["c/<claimed>"]`; here the claimed
-        // pubkey is used as the chat when present and the placeholder only when it is not.
-        val type = msg.type?.toInt() ?: UNTYPED_MESSAGE_TYPE
-        val fromMe = msg.fromMe ?: false
-        val sender = msg.sender?.let { runCatching { JSONObject(it) }.getOrNull() }
-        val claimed = sender?.optString("pubkey")?.takeIf { it.isNotEmpty() }
-        val chat = if (msg.type == null) {
-            if (fromMe) msg.sentTo ?: claimed?.takeIf { it != ownKey } ?: UNFILED_CHAT else claimed ?: UNFILED_CHAT
-        } else if (fromMe) {
-            val to = msg.sentTo ?: claimed?.takeIf { it != ownKey }
-            if (to == null || (claimed != ownKey && claimed != to)) UNFILED_CHAT else to
-        } else {
-            claimed ?: UNFILED_CHAT
-        }
-        // A tribe echoes our own boost back with no `msat`; the amount is
-        // only in the body's `amount` (iOS does the same, also for another
-        // member's tribe boost, recognised by the sender's `host`).
-        val inTribe = !sender?.optString("host").isNullOrEmpty()
-        val msat = msg.msat?.toLong()
-            ?: if (type == BOOST_MESSAGE_TYPE && (fromMe || inTribe)) declaredAmountMsat(msg.message) else null
-        return MessageRow(
-            uuid = msg.uuid,
-            serverIndex = msg.index?.toLongOrNull(),
-            type = type,
-            chat = chat,
-            fromMe = fromMe,
-            sender = msg.sender,
-            body = msg.message,
-            msat = msat,
-            timestamp = msg.timestamp?.toLong(),
-            tag = msg.tag,
-            paymentHash = msg.paymentHash,
-        )
-    }
-
     /// What `row` reveals about the chat it's filed under. Ported from
     /// PeelCore's `Engine+Tribes.swift` (`discoveredTribe`): a tribes
     /// server, not a person, sets `host` on what it forwards — "Set by a
@@ -3056,19 +3182,13 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     private fun contactHint(row: MessageRow): ContactRow? {
         val sender = row.sender?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
         val host = sender.optString("host").takeIf { it.isNotEmpty() }
-        // Peel's isPerson: a chat the core holds a contact key for is a
-        // person, never a tribe — no new tribe flag for it (existing rows
-        // are not demoted).
-        val person = row.chat in personKeys
-        if (host != null && !person) {
-            return ContactRow(pubkey = row.chat, alias = null, photoUrl = null, isTribe = true, ready = true)
-        }
-        // iOS: a join/approve's sender pubkey is the tribe's, host or not.
-        if (!person && (row.type == GROUP_JOIN_MESSAGE_TYPE || row.type == MEMBER_APPROVE_MESSAGE_TYPE)) {
+        // Peel's isPerson: only a chat known to core state without a contact_key is a tribe.
+        val personStatus = isPerson(row.chat)
+        if (host != null && personStatus == false) {
             return ContactRow(pubkey = row.chat, alias = null, photoUrl = null, isTribe = true, ready = true)
         }
         val pubkey = sender.optString("pubkey").takeIf { it.isNotEmpty() }
-        if (pubkey == row.chat) {
+        if (pubkey == row.chat && personStatus != false) {
             return ContactRow(
                 pubkey = row.chat,
                 alias = sender.optString("alias").takeIf { it.isNotEmpty() },

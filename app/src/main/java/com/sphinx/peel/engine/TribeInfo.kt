@@ -54,6 +54,12 @@ data class TribeInfo(
     val ownerRouteHint: String? = null,
     val deleted: Boolean = false,
 ) {
+    /// The registry answered without the tribe (PeelCore's `TribeInfo.NotServed`).
+    /// A deleted or unknown tribe is answered with 404, or 500 by the current tribes server.
+    class NotServedException(val status: Int) : Exception("the tribes server does not know this tribe (HTTP $status)") {
+        val isGone: Boolean get() = status == 404 || status == 500
+    }
+
     companion object {
         /// `pubkey` doesn't match what the registry actually answered —
         /// PeelCore's own `Engine.Failure.tribeServerMismatch`. Caught
@@ -114,6 +120,8 @@ data class TribeInfo(
             connection.connectTimeout = 10_000
             connection.readTimeout = 10_000
             val body = try {
+                val code = connection.responseCode
+                if (code !in 200..299) throw NotServedException(code)
                 connection.inputStream.bufferedReader().use { it.readText() }
             } finally {
                 connection.disconnect()
