@@ -538,15 +538,18 @@ active from Connected, with a progress bar, and done once messages begin.
   `NEEDS_RESTORE=0`. Reconciled with this branch: a missing counts answer or a
   timed-out page throws (never "finished" incomplete); the shared
   `MessageCounts` is the top-level one in `RestoreCursor.kt`.
-- **Contacts progress across a resume.** The cursor (format `VERSION` "2";
+- **Counted restore progress across a resume.** The cursor (format `VERSION` "3";
   older/unreadable text decodes to null and the restore re-plans) also holds
-  `contactsTotal` (the item count, `firstForEachKey`) and `fetched`
-  (`advanced()` adds a page's item count once; a stale page adds nothing).
-  `following()` carries both to the messages cursor. `restoreRun` sets the
-  Contacts line at the start of every run: messages phase => `RestoreCount(total,
-  total)` (unknown total => `(0,0)`, which the screen treats as complete — this
-  fixes a resumed messages phase showing Contacts "Waiting"); contacts phase =>
-  progress continues from `fetched`.
+  `contactsTotal` (`firstForEachKey`), `messagesTotal` (`total`, ported from
+  `peel#747`), and `fetched` (`advanced()` adds a page's item count once; a
+  stale page adds nothing). `following()` preserves both totals and resets
+  `fetched` to `0` for the messages run. `restoreRun` passes `cursor.total` and
+  `cursor.fetched` to `page` for both contacts and messages (while still
+  stopping pagination on `end`, the highest server index), and sets the
+  Contacts and Messages lines at the start of each run so both fresh and
+  resumed restores show item-counted progress clamped to `total`. Post-restore
+  catch-up (`catchUpMessages`) keeps `total = null` and falls back to server
+  index space.
 - **Reads after a resumed restore.** The post-finish work (`recoverOwnProfile`,
   `settleReadsAfterRestore`, `refreshTribeNames`, each in `runCatching`) runs
   after any successful finish, fresh or resumed, so the second `getReads`

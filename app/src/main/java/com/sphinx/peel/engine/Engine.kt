@@ -2617,20 +2617,27 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             throw IllegalStateException("The server did not say where your history ends. Will retry.")
         }
         val phase = if (contactsRun) HistoryPhase.CONTACTS else HistoryPhase.MESSAGES
-        val total = cursor.contactsTotal
-        // The Contacts line is right however the run was reached, fresh or
-        // resumed: done once the messages run is in flight (unknown total:
-        // RestoreCount(0, 0), which the screen treats as complete), and
-        // continuing from what was already fetched in a contacts run.
+        val contactsTotal = cursor.contactsTotal
+        val runTotal = cursor.total
+        // Both lines are right however the run was reached, fresh or resumed:
+        // Contacts is done once the messages run is in flight (unknown total:
+        // RestoreCount(0, 0), which the screen treats as complete), and the
+        // active run continues from what was already fetched.
         restoreProgressFlow.update {
-            if (contactsRun) it.copy(contacts = RestoreCount(minOf(cursor.fetched, total ?: cursor.fetched), total))
-            else it.copy(contacts = RestoreCount(total ?: 0, total ?: 0))
+            if (contactsRun) {
+                it.copy(contacts = RestoreCount(minOf(cursor.fetched, contactsTotal ?: cursor.fetched), contactsTotal))
+            } else {
+                it.copy(
+                    contacts = RestoreCount(contactsTotal ?: 0, contactsTotal ?: 0),
+                    messages = runTotal?.let { total -> RestoreCount(minOf(cursor.fetched, total), total) } ?: it.messages,
+                )
+            }
         }
         var current = cursor
         val complete = page(
             phase, cursor.end, cursor.next.toULong(),
-            total = if (contactsRun) total else null,
-            restored = if (contactsRun) cursor.fetched else 0,
+            total = runTotal,
+            restored = cursor.fetched,
             dropOnStall = true,
             onPage = { next, items ->
                 current = current.advanced(next.toLong() - 1, items)
@@ -2658,7 +2665,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             // existed to hold its markers: ask now, so a half-restored account is not all
             // unread. Best effort; the restore's end asks again.
             runCatching { fetchReadsAndMutesAwaiting() }.onFailure { Log.w("PeelHistory", "reading read markers after contacts failed", it) }
-            val done = total ?: current.fetched
+            val done = contactsTotal ?: current.fetched
             restoreProgressFlow.update { it.copy(contacts = RestoreCount(done, done)) }
         }
         return cursor.following()?.also { keepCursor(it) }
@@ -2782,8 +2789,9 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
 
     /// One phase's pages, back to back, each one committed (state, the
     /// messages it carried, the contacts they reveal) before the next is
-    /// asked for. With [total] (contacts: an item count), progress is the
-    /// number of messages fetched so far out of it, not a server index. Starts at [start] (0 for a restore's own phases; where
+    /// asked for. With [total] (a restore's contacts or messages: an item
+    /// count), progress is the number of messages fetched so far out of it,
+    /// not a server index. Starts at [start] (0 for a restore's own phases; where
     /// this device's history already stands, for a catch-up — see
     /// `catchUpMessages`). Stops on no answer in [historyWaitMs] (PeelCore's
     /// watchdog: with [dropOnStall], a restore's, the connection is also
