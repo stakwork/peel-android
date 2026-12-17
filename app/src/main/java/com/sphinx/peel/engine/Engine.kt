@@ -2971,11 +2971,13 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             personKeys = people.toSet()
             storage.markContactsReady(people)
             // The first getReads (afterConnect) was skipped while restoring, as no contact
-            // existed to hold its markers: ask now, so a half-restored account is not all
-            // unread. Best effort; the restore's end asks again.
-            runCatching { fetchReadsAndMutesAwaiting() }.onFailure { Log.w("PeelHistory", "reading read markers after contacts failed", it) }
-            val done = contactsTotal ?: current.fetched
-            restoreProgressFlow.update { it.copy(contacts = RestoreCount(done, done)) }
+            // existed to hold its markers: ask now in the background (matching iOS, never
+            // blocking up to 60s on getReads/getMutes before starting the messages run).
+            // The restore's end settles reads again.
+            fetchReadsAndMutes()
+            restoreProgressFlow.update { it.copy(contacts = current.completedProgress()) }
+        } else {
+            restoreProgressFlow.update { it.copy(messages = current.completedProgress()) }
         }
         return cursor.following()?.also { keepCursor(it) }
     }

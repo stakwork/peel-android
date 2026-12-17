@@ -75,6 +75,15 @@ internal data class RestoreCursor(
         total?.let { RestoreCount(minOf(fetched, it), it) }
             ?: RestoreCount(reached ?: next, end)
 
+    /// Final progress once this run has finished past [end]: snaps `reached`
+    /// to [total] (or [end] / [fetched] when [total] is unknown) so a finished
+    /// run never stops short of its reported total (e.g. "423 of 515") when
+    /// fewer items were returned than counted.
+    fun completedProgress(): RestoreCount {
+        val done = total ?: end ?: fetched
+        return RestoreCount(done, done)
+    }
+
     /// The run that follows this one finishing, or null when it was the last.
     fun following(): RestoreCursor? =
         if (phase == Phase.CONTACTS && thenMessages) {
