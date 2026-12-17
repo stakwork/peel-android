@@ -122,4 +122,16 @@
         <item quantity="one">%d weiteres Zeichen</item>
         <item quantity="other">%d weitere Zeichen</item>
     </plurals>
+    <string name="conv_someone">Jemand</string>
+    <string name="conv_member_joined">%1$s ist beigetreten</string>
+    <string name="conv_member_left">%1$s hat verlassen</string>
+    <string name="conv_member_kicked">Der Besitzer hat dich aus diesem Tribe entfernt</string>
+    <string name="conv_member_you_asked">Du hast um Beitritt gebeten</string>
+    <string name="conv_member_wants_to_join">%1$s möchte beitreten</string>
+    <string name="conv_member_wants_to_join_approved">%1$s möchte beitreten · Genehmigt</string>
+    <string name="conv_member_wants_to_join_declined">%1$s möchte beitreten · Abgelehnt</string>
+    <string name="conv_member_approved">%1$s wurde genehmigt</string>
+    <string name="conv_member_you_declined">Du hast eine Beitrittsanfrage abgelehnt</string>
+    <string name="conv_member_owner_declined">Der Besitzer hat deine Beitrittsanfrage abgelehnt</string>
+    <string name="conv_tribe_owner_deleted">Der Besitzer hat diesen Tribe gelöscht</string>
 </resources>

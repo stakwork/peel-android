@@ -118,4 +118,16 @@
     <plurals name="conv_more_characters">
         <item quantity="other">還有 %d 個字元</item>
     </plurals>
+    <string name="conv_someone">某人</string>
+    <string name="conv_member_joined">%1$s 加入了</string>
+    <string name="conv_member_left">%1$s 離開了</string>
+    <string name="conv_member_kicked">擁有者已將你移出此部落</string>
+    <string name="conv_member_you_asked">你已請求加入</string>
+    <string name="conv_member_wants_to_join">%1$s 請求加入</string>
+    <string name="conv_member_wants_to_join_approved">%1$s 請求加入 · 已核准</string>
+    <string name="conv_member_wants_to_join_declined">%1$s 請求加入 · 已拒絕</string>
+    <string name="conv_member_approved">%1$s 已獲核准</string>
+    <string name="conv_member_you_declined">你拒絕了一則加入請求</string>
+    <string name="conv_member_owner_declined">擁有者拒絕了你的加入請求</string>
+    <string name="conv_tribe_owner_deleted">擁有者已刪除此部落</string>
 </resources>
