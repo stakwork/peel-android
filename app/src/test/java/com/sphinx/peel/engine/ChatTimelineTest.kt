@@ -31,6 +31,8 @@ class ChatTimelineTest {
         body = body,
         msat = null,
         timestamp = 1_700_000_000_000L + id * 1000L,
+        tag = null,
+        paymentHash = null,
         status = status,
         replyUuid = replyUuid,
         deleted = deleted,
