@@ -281,6 +281,20 @@ object TribeMembership {
     /// (PeelCore's `Engine.swift` left-tribe branch).
     fun shouldKeepLeftMessage(fromMe: Boolean, tag: String?, type: Int): Boolean =
         fromMe && !tag.isNullOrEmpty() && (type == GROUP_LEAVE_MESSAGE_TYPE || type == GROUP_JOIN_MESSAGE_TYPE)
+
+    /// Extracts direct-contact (person) pubkeys from `coreListContacts` JSON: entries with a
+    /// non-empty `contact_key` only (PeelCore's `Engine.swift`: `contacts.map { ($0.pubkey, $0.contactKey != nil) }`).
+    /// Tribes also live in `c/<pubkey>` without a `contact_key` and must never be marked as
+    /// ready direct contacts (`isTribe = 0`).
+    fun parsePeoplePubkeys(json: String): List<String> {
+        val array = org.json.JSONArray(json)
+        return (0 until array.length()).mapNotNull { i ->
+            val obj = array.optJSONObject(i) ?: return@mapNotNull null
+            val pubkey = obj.optString("pubkey").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            if (obj.isNull("contact_key") || obj.optString("contact_key").isEmpty()) return@mapNotNull null
+            pubkey
+        }
+    }
 }
 
 /// Bounded buffer of unfiled tribe messages awaiting registry confirmation

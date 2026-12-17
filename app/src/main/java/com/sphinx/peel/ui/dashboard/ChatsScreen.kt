@@ -227,6 +227,7 @@ private fun ChatListBody(
     val pendingInvites = listState.pendingInvites
     var refresh by remember { mutableStateOf(0) }
     val restoreProgress by engine.restoreProgress.collectAsState()
+    val contactsVersion by storage.contactsVersion.collectAsState()
     val liveCalls = rememberLiveCallCounts(engine, storage)
     val layout = layoutState.layout
 
@@ -254,8 +255,8 @@ private fun ChatListBody(
             listState.loaded = true
         }
     }
-    // `refresh`: a row action (read, unread, mute) just changed something.
-    LaunchedEffect(restoreProgress, refresh) { reload() }
+    // `refresh`: a row action (read, unread, mute) just changed something; `contactsVersion`: a tribe name or contact changed.
+    LaunchedEffect(restoreProgress, refresh, contactsVersion) { reload() }
     LaunchedEffect(Unit) {
         while (true) {
             delay(3_000)

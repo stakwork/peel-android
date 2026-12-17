@@ -135,4 +135,35 @@ class RestoreCursorTest {
         assertTrue(RestoreCursor(RestoreCursor.Phase.MESSAGES, 501, 500).isPastEnd)
         assertFalse(RestoreCursor(RestoreCursor.Phase.MESSAGES, 10_000, null).isPastEnd)
     }
+
+    @Test
+    fun `completedProgress reaches total even when fewer items were returned`() {
+        val messagesShort = RestoreCursor(
+            phase = RestoreCursor.Phase.MESSAGES,
+            next = 1001,
+            end = 1000,
+            messagesTotal = 515,
+            fetched = 423,
+        )
+        assertEquals(RestoreCount(423, 515), messagesShort.progress(1000))
+        assertEquals(RestoreCount(515, 515), messagesShort.completedProgress())
+
+        val contactsShort = RestoreCursor(
+            phase = RestoreCursor.Phase.CONTACTS,
+            next = 501,
+            end = 500,
+            contactsTotal = 40,
+            fetched = 35,
+        )
+        assertEquals(RestoreCount(40, 40), contactsShort.completedProgress())
+
+        val withoutTotal = RestoreCursor(
+            phase = RestoreCursor.Phase.MESSAGES,
+            next = 1001,
+            end = 1000,
+            messagesTotal = null,
+            fetched = 423,
+        )
+        assertEquals(RestoreCount(1000, 1000), withoutTotal.completedProgress())
+    }
 }

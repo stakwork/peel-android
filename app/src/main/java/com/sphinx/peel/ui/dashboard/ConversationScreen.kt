@@ -6,6 +6,7 @@ import com.sphinx.peel.engine.StagedAttachments
 import com.sphinx.peel.engine.VideoCompression
 import com.sphinx.peel.engine.VideoCompressor
 import com.sphinx.peel.engine.ChatSearch
+import com.sphinx.peel.engine.ChatTimeline
 import com.sphinx.peel.engine.TEXT_MESSAGE_TYPE
 import com.sphinx.peel.engine.AgentExtras
 import com.sphinx.peel.engine.ControlPlan
@@ -757,22 +758,41 @@ fun ConversationScreen(
         // active chat bumping to the bottom.
         val attachmentLabel = stringResource(R.string.conv_attachment)
         val threads = remember(messages, isTribe, myAlias, myPhotoUrl, attachmentLabel) { if (isTribe) threadSummaries(messages, myAlias, myPhotoUrl, attachmentLabel) else emptyMap() }
+        val parentsByUuid = remember(messages) { messages.mapNotNull { row -> row.uuid?.let { it to row } }.toMap() }
+        val joinAnswers = remember(messages) { ChatTimeline.joinRequestAnswers(messages) }
         val sortedMessages = remember(messages, threads) {
-            messages.filter { it.type != BOOST_MESSAGE_TYPE && it.type != DELETE_MESSAGE_TYPE && it.type !in HIDDEN_MONEY_TYPES && it.threadUuid?.let { root -> !threads.containsKey(root) } ?: true }
-                .sortedBy { row -> rowSortKey(row, threads) }
+            messages.filter { row ->
+                ChatTimeline.isShownInChat(row) &&
+                    (row.threadUuid?.let { root -> !threads.containsKey(root) } ?: true)
+            }.sortedBy { row -> rowSortKey(row, threads) }
         }
         // Control messages in a direct message (docs/phases/40-control-messages.md; iOS `ChatRow.rows`): a quiet line, a request's one row or
         // nothing at all, never a bubble.
         val youLabel = stringResource(R.string.conv_you)
+        val someoneLabel = stringResource(R.string.conv_someone)
         val controlPlan = remember(sortedMessages, isTribe, isAgent, title, youLabel) {
             ControlPlan.of(sortedMessages, inTribe = isTribe, agentDM = isAgent) { if (it.fromMe) youLabel else title }
         }
-        val displayedMessages = remember(sortedMessages, controlPlan) { sortedMessages.filter { it.id !in controlPlan.hidden } }
+        val displayedMessages = remember(sortedMessages, controlPlan, threads, boosts, parentsByUuid, isAgent) {
+            sortedMessages.filter { row ->
+                if (row.id in controlPlan.hidden) return@filter false
+                if (controlPlan.rows.containsKey(row.id)) return@filter true
+                val quote = ChatTimeline.resolveQuote(row, parentsByUuid, isAgent, controlPlan::isControl)
+                !ChatTimeline.shouldHideBlankRow(
+                    row = row,
+                    hasCollapsedThread = row.uuid != null && threads.containsKey(row.uuid),
+                    hasBoosts = row.uuid?.let { boosts.containsKey(it) } == true,
+                    quote = quote,
+                )
+            }
+        }
 
         // Only our own first crossing into "new" gets the line - PeelCore's
         // own `rows(...)` clears `newAfter` the moment one row claims it.
         val newMessageIndex = remember(displayedMessages, newAfterIndex, controlPlan) {
-            newMessagesIndex(displayedMessages, newAfterIndex, BOOST_MESSAGE_TYPE, controlPlan::isControl)
+            newMessagesIndex(displayedMessages, newAfterIndex, BOOST_MESSAGE_TYPE) { row ->
+                controlPlan.isControl(row) || ChatTimeline.isNonUnreadNote(row)
+            }
         }
 
         // Re-keyed on MediaAspectCache.version too: a handful of
@@ -849,19 +869,25 @@ fun ConversationScreen(
                 // not sender identity alone.
                 val startsDay = previous == null || !isSameDay(previous.timestamp, row.timestamp)
                 val controlRow = controlPlan.rows[row.id]
-                // A control line ends the run before it and starts the next (iOS: `row.kind != .message || previous.kind != .message`).
+                val isNoteRow = ChatTimeline.isMembershipNote(row)
+                val prevIsNonMessage = previous != null && (controlPlan.isControl(previous) || ChatTimeline.isMembershipNote(previous))
+                // A control line or membership note ends the run before it and starts the next (iOS: `row.kind != .message || previous.kind != .message`).
                 val startsRun = startsDay || runSenderKey(previous) != runSenderKey(row) ||
-                    ((row.timestamp ?: 0L) - (previous.timestamp ?: 0L) > 5 * 60 * 1000L) || controlRow != null || (previous != null && controlPlan.isControl(previous))
+                    ((row.timestamp ?: 0L) - (previous.timestamp ?: 0L) > 5 * 60 * 1000L) || controlRow != null || isNoteRow || prevIsNonMessage
                 if (startsDay && row.timestamp != null) DayDivider(row.timestamp)
                 if (index == newMessageIndex) NewMessagesDivider()
                 if (controlRow != null) {
                     ControlRowView(controlRow)
                     return@itemsIndexed
                 }
-                // The agent's replies answer the message just above: no quote (iOS), and never a quote of a control line.
-                val parentRow = row.replyUuid?.let { uuid -> messages.firstOrNull { it.uuid == uuid } }
-                val replyUuid = row.replyUuid.takeIf { !(isAgent && !row.fromMe) && !(parentRow != null && controlPlan.isControl(parentRow)) }
-                val parent = parentRow.takeIf { replyUuid != null }
+                if (isNoteRow) {
+                    MembershipNoteRow(row = row, youLabel = youLabel, someoneLabel = someoneLabel, joinAnswers = joinAnswers)
+                    return@itemsIndexed
+                }
+                // Only user-authored messages (`isSaid`) may quote, and never an incoming agent reply or non-content/blank/control parent.
+                val quote = ChatTimeline.resolveQuote(row, parentsByUuid, isAgent, controlPlan::isControl)
+                val replyUuid = if (quote is ChatTimeline.QuoteTarget.None) null else row.replyUuid
+                val parent = (quote as? ChatTimeline.QuoteTarget.Parent)?.row
                 if (isAgent && !row.fromMe) {
                     // The tools an agent's reply ran, above it (iOS hides the bridge's own `sphinx…` tools, which its device requests show).
                     val tools = remember(row.body) { AgentExtras.tools(row.type, row.deleted, row.body).filter { !it.name.startsWith("sphinx") } }
@@ -869,6 +895,7 @@ fun ConversationScreen(
                 }
                 val next = displayedMessages.getOrNull(index + 1)
                 val endsRun = next == null || !isSameDay(row.timestamp, next.timestamp) || controlPlan.isControl(next) ||
+                    ChatTimeline.isMembershipNote(next) ||
                     runSenderKey(row) != runSenderKey(next) ||
                     ((next.timestamp ?: 0L) - (row.timestamp ?: 0L) > 5 * 60 * 1000L)
                 val rowBoosts = row.uuid?.let { boosts[it] }
@@ -1435,16 +1462,49 @@ private fun isThreadContent(row: MessageRow): Boolean {
 /// `VoiceMessage.cancelDistance` (80 points).
 private const val VOICE_CANCEL_DISTANCE_DP = 80
 
-/// Money messages that are bookkeeping, not a row: the type-3 note a payer's
-/// app sends once a request is paid (it flips the request to Paid), and the
-/// paid-attachment purchase messages (7, 8, 9: not supported here,
-/// `docs/money-parity.md`). PeelCore's `shownInChats` leaves them out too.
-/// Also the protocol messages no one wrote, which PeelCore's `shownInChats`
-/// leaves out as well: the key exchange (10, 11: the first message from
-/// someone who used an invite arrives with no content), a contact record
-/// for this account's other devices (33), and a tribes server's own words
-/// (35 to 38).
-private val HIDDEN_MONEY_TYPES = setOf(3, 7, 8, 9, 10, 11, 33, 35, 36, 37, 38)
+/// A tribe membership note rendered as a quiet centered line (iOS `RowNote` + `Labels.swift`'s
+/// `membershipNote(by:)`): join, leave, kick, join request, approval, rejection, or tribe deletion.
+/// Never drawn as a chat bubble and never carries a quote box.
+@Composable
+private fun MembershipNoteRow(
+    row: MessageRow,
+    youLabel: String,
+    someoneLabel: String,
+    joinAnswers: Map<String, Boolean>,
+) {
+    val memberName = senderJson(row)?.optString("alias")?.takeIf { it.isNotEmpty() } ?: someoneLabel
+    val senderLabel = if (row.fromMe) youLabel else memberName
+    val note = ChatTimeline.membershipNote(
+        row = row,
+        senderLabel = senderLabel,
+        memberName = memberName,
+        requestApproved = row.uuid?.let { joinAnswers[it] },
+    ) ?: return
+    val text = when (note) {
+        is ChatTimeline.MembershipNote.Joined -> stringResource(R.string.conv_member_joined, note.who)
+        is ChatTimeline.MembershipNote.Left -> stringResource(R.string.conv_member_left, note.who)
+        ChatTimeline.MembershipNote.Kicked -> stringResource(R.string.conv_member_kicked)
+        ChatTimeline.MembershipNote.YouAskedToJoin -> stringResource(R.string.conv_member_you_asked)
+        is ChatTimeline.MembershipNote.WantsToJoin -> when (note.approved) {
+            true -> stringResource(R.string.conv_member_wants_to_join_approved, note.who)
+            false -> stringResource(R.string.conv_member_wants_to_join_declined, note.who)
+            null -> stringResource(R.string.conv_member_wants_to_join, note.who)
+        }
+        is ChatTimeline.MembershipNote.Approved -> stringResource(R.string.conv_member_approved, note.who)
+        ChatTimeline.MembershipNote.YouDeclined -> stringResource(R.string.conv_member_you_declined)
+        ChatTimeline.MembershipNote.OwnerDeclined -> stringResource(R.string.conv_member_owner_declined)
+        ChatTimeline.MembershipNote.TribeDeleted -> stringResource(R.string.conv_tribe_owner_deleted)
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = Theme.colors.secondaryText,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+    )
+}
 
 /// One distinct boost sender, as `senderDisplay` describes them.
 internal data class BoostSender(val name: String, val photoUrl: String?, val hueKey: String)

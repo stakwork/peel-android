@@ -122,4 +122,16 @@
         <item quantity="one">%d carácter más</item>
         <item quantity="other">%d caracteres más</item>
     </plurals>
+    <string name="conv_someone">Alguien</string>
+    <string name="conv_member_joined">%1$s se unió</string>
+    <string name="conv_member_left">%1$s salió</string>
+    <string name="conv_member_kicked">El propietario te quitó de esta tribu</string>
+    <string name="conv_member_you_asked">Pediste unirte</string>
+    <string name="conv_member_wants_to_join">%1$s quiere unirse</string>
+    <string name="conv_member_wants_to_join_approved">%1$s quiere unirse · Aprobado</string>
+    <string name="conv_member_wants_to_join_declined">%1$s quiere unirse · Rechazado</string>
+    <string name="conv_member_approved">%1$s fue aprobado</string>
+    <string name="conv_member_you_declined">Rechazaste una solicitud para unirse</string>
+    <string name="conv_member_owner_declined">El propietario rechazó tu solicitud para unirte</string>
+    <string name="conv_tribe_owner_deleted">El propietario eliminó esta tribu</string>
 </resources>

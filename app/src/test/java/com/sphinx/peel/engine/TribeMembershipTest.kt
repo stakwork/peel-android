@@ -407,4 +407,19 @@ class TribeMembershipTest {
         assertTrue(buffer.hasPendingHosts())
         assertFalse("02flaky" in buffer.notListedSnapshot())
     }
+
+    @Test
+    fun `parsePeoplePubkeys excludes tribes without contact_key`() {
+        val json = """
+            [
+                {"pubkey":"02alice","contact_key":"ck_alice","my_idx":1},
+                {"pubkey":"02tribe_null","contact_key":null,"my_idx":2},
+                {"pubkey":"02tribe_absent","my_idx":3},
+                {"pubkey":"02tribe_empty","contact_key":"","my_idx":4},
+                {"pubkey":"02bob","contact_key":"ck_bob","my_idx":5}
+            ]
+        """.trimIndent()
+
+        assertEquals(listOf("02alice", "02bob"), TribeMembership.parsePeoplePubkeys(json))
+    }
 }
