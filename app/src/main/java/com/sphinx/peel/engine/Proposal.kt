@@ -28,8 +28,14 @@ data class ProposalRecord(
     val card: ProposalCard? = null,
     val status: Status,
     val by: By = By(),
-    /// Who may accept it (strut's `approver`): `"admin"` is only an admin's, which a person token never accepts.
+    /// Who may accept it (strut's `approver`): `"admin"` is only an admin's, which a person token accepts only on a link the host
+    /// made as an admin's ([viewerAdmin]).
     val approver: String? = null,
+    /// strut's `viewer.admin` on its answer to `GET /proposals/:id` (strut#1362): the token Peel read it with is on a link the host made
+    /// as an admin's, so its accept of a card only an admin accepts goes through. Only a JSON `true` counts. A strut from before sends
+    /// none, and a post's stub never carries it: false. It is the link's word, not this proposal's ([BoxProposals] keeps every card
+    /// of a box at the box's last word).
+    val viewerAdmin: Boolean = false,
     val decision: Decision? = null,
     val result: Outcome? = null,
     /// What will run, as JSON text; null when it is more than Peel keeps ([inputCut]), or the record had none.
@@ -73,7 +79,8 @@ data class ProposalRecord(
     /// How the step went once accepted.
     data class Outcome(val error: String? = null)
 
-    /// Only an admin accepts it: a person token's accept is refused (`403 admin_required:`), a reject still goes.
+    /// Only an admin accepts it: a person token's accept is refused (`403 admin_required:`) unless the box said it is an admin's
+    /// ([viewerAdmin]); a reject still goes.
     val adminOnly: Boolean get() = approver == "admin"
 
     /// Whether it still waits on someone, or runs.
@@ -100,6 +107,7 @@ data class ProposalRecord(
             by.conversation?.let { put("conversation", it) }
         })
         approver?.let { put("approver", it) }
+        if (viewerAdmin) put("viewer", JSONObject().put("admin", true))
         decision?.let { d -> put("decision", JSONObject().put("action", if (d.accepted) "accept" else "reject").apply { d.reason?.let { put("reason", it) } }) }
         result?.let { r -> put("result", JSONObject().apply { r.error?.let { put("error", it) } }) }
         input?.let { text -> runCatching { JSONTokener(text).nextValue() }.getOrNull()?.let { put("input", it) } }
@@ -165,6 +173,8 @@ data class ProposalRecord(
                     actor = name(by?.opt("actor")), conversation = name(by?.opt("conversation")),
                 ),
                 approver = line(fields.opt("approver"), 40),
+                // A JSON `true` alone: `"true"`, `1` or a `viewer` that is no object is no admin's.
+                viewerAdmin = fields.optJSONObject("viewer")?.opt("admin") == true,
                 decision = decision, result = result, input = input, inputCut = inputCut,
                 cardUnreadable = (given != null && card == null) || (kept && fields.optBoolean("cardUnreadable")),
             )
@@ -328,7 +338,8 @@ data class BoxProposalPost(
         }
 
         /// What a post's entry is read for: the stub (`{ id, step, title, status, url }`) and an outcome's `error`. Nothing else: who
-        /// proposed it, who may accept it, its card and its input are strut's record's to say, never a post's.
+        /// proposed it, who may accept it (`approver`, and the reader's `viewer`), its card and its input are strut's record's to say,
+        /// never a post's.
         private val STUB_KEYS = listOf("id", "step", "title", "status", "url")
 
         /// `metadata.strut`, read where there is no `workspace` (Hive's, which Android draws no card for, D8): `box` through phase

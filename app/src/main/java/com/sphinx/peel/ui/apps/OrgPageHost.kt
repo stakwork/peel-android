@@ -723,6 +723,7 @@ fun OrgPageScreen(
     page: PhonePage, wallet: WalletHost, onClose: (() -> Unit)?, modifier: Modifier = Modifier, sheets: PhoneWalletSheets? = null,
     locations: SiteLocationStore? = null, shown: Boolean = true, inApps: Boolean = false, title: String? = null, bare: Boolean = false,
     onAuthenticatorLink: ((String) -> Unit)? = null,
+    onProblemChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val linkOpener = LocalLinkOpener.current
@@ -823,6 +824,7 @@ fun OrgPageScreen(
     BackHandler(enabled = shown && !bare && (controller.canGoBack || onClose != null)) { if (controller.canGoBack) controller.goBack() else onClose?.invoke() }
     // The notifications the wallet host has for this page's scope go into its main frame (iOS `listenToWallet`).
     LaunchedEffect(controller) { wallet.notifications.collect { controller.wallet?.push(it) } }
+    LaunchedEffect(controller, controller.problem != null) { onProblemChanged(controller.problem != null) }
     DisposableEffect(controller) {
         onDispose {
             sheets.close()

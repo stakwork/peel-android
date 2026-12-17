@@ -65,6 +65,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -117,13 +118,17 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import coil3.compose.AsyncImage
 import com.sphinx.peel.engine.ATTACHMENT_MESSAGE_TYPE
+import com.sphinx.peel.engine.AttachmentCache
+import com.sphinx.peel.engine.AttachmentFields
 import com.sphinx.peel.engine.AttachmentKind
 import com.sphinx.peel.engine.attachmentKind
 import com.sphinx.peel.engine.BOOST_MESSAGE_TYPE
+import com.sphinx.peel.engine.ConversationPreview
 import com.sphinx.peel.engine.declaredAmountMsat
 import com.sphinx.peel.engine.CALL_MESSAGE_TYPE
 import com.sphinx.peel.engine.CallLink
 import com.sphinx.peel.engine.Boxes
+import com.sphinx.peel.engine.MediaToken
 import com.sphinx.peel.engine.TalkHome
 import com.sphinx.peel.call.CallController
 import com.sphinx.peel.engine.DELETE_MESSAGE_TYPE
@@ -142,6 +147,7 @@ import kotlinx.coroutines.flow.map
 import com.sphinx.peel.engine.Engine
 import com.sphinx.peel.engine.TimeZones
 import com.sphinx.peel.engine.TribeInfo
+import com.sphinx.peel.engine.isPinnable
 import com.sphinx.peel.engine.ownsTribe
 import com.sphinx.peel.engine.pinMessage
 import com.sphinx.peel.engine.tribeInfo
@@ -236,9 +242,13 @@ fun ConversationScreen(
     var newAfterCaptured by remember(chat) { mutableStateOf(false) }
     var newAfterIndex by remember(chat) { mutableStateOf<Long?>(null) }
 
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     suspend fun reload() {
         conversation = withContext(Dispatchers.Default) { storage.conversations().firstOrNull { it.chat == chat } }
         messages = withContext(Dispatchers.Default) { storage.messages(chat) }
+        // Debug builds only: a ~230K-character message at the end of the chat, in memory, to try the long-message preview and
+        // reader (`adb shell touch /sdcard/Android/data/com.sphinx.peel.dev/files/peel-debug-long-message`).
+        if (com.sphinx.peel.BuildConfig.DEBUG) com.sphinx.peel.ui.dashboard.DebugLongMessage.row(appContext, chat, messages.lastOrNull())?.let { messages = messages + it }
         if (!newAfterCaptured) {
             newAfterCaptured = true
             newAfterIndex = if ((conversation?.unread ?: 0L) > 0L) {
@@ -456,15 +466,19 @@ fun ConversationScreen(
             startingCall = true
             error = null
             try {
+                var brought: com.sphinx.peel.engine.BoxLink? = null
                 val made = engine.callServer()?.let { server ->
                     val answersFrom = callAnswersFrom()
-                    val box = Boxes.calls.pick(chat, server, answersFrom) ?: return@let null
+                    val box = Boxes.calls.pick(server, answersFrom) ?: return@let null
+                    brought = box
                     // One call at a time: never a Jamie waiting in a call this device then won't join.
                     if (CallController.talk.isOn) throw IllegalStateException(context.str(R.string.call_hang_up_jamie_first))
                     sendingLabel = context.str(R.string.conv_call_bringing_jamie)
-                    CallLink.new(server, audioOnly, TalkHome.newKey()).also { Boxes.calls.bring(box, it, Boxes.calls.records(chat, answersFrom)) }
+                    CallLink.new(server, audioOnly, TalkHome.newKey()).also { Boxes.calls.bring(box, it, Boxes.calls.records(answersFrom)) }
                 }
                 sendingLabel = null
+                // The next call, in any chat, starts as this one does (`BoxCalls.started`).
+                Boxes.calls.started(brought)
                 val row = engine.startCall(chat, isTribe, audioOnly, made)
                 reload()
                 val server = engine.callServer()
@@ -509,18 +523,36 @@ fun ConversationScreen(
     }
 
     // A tribe's registry entry: who owns it (the owner can pin) and which message is pinned.
+    // The pinned uuid itself is persisted in SQLite (`contact.pin`) and kept in sync by
+    // registry fetches, `Engine.pinMessage`, and registry refreshes triggered by live
+    // `TribeRecord` (type 35) signals.
+    val contactsVersion by storage.contactsVersion.collectAsState()
     val registry by produceState<TribeInfo?>(null, chat, isTribe) {
         value = if (isTribe) withContext(Dispatchers.IO) { runCatching { engine.tribeInfo(chat) }.getOrNull() } else null
     }
     val isTribeOwner = isTribe && engine.ownsTribe(chat, registry)
-    var pinned by remember(chat) { mutableStateOf<String?>(null) }
-    LaunchedEffect(registry) { registry?.let { pinned = it.pin } }
+    val pinned by produceState<String?>(null, chat, isTribe, contactsVersion) {
+        value = if (isTribe) withContext(Dispatchers.Default) { storage.contact(chat)?.pin } else null
+    }
+    LaunchedEffect(registry) {
+        registry?.let { info ->
+            withContext(Dispatchers.Default) { storage.updateTribePin(chat, info.pin) }
+        }
+    }
+    val pinnedEntry by produceState<Pair<MessageRow, String?>?>(null, chat, pinned, messages.size) {
+        value = pinned?.takeIf { it.isNotEmpty() }?.let { uuid ->
+            withContext(Dispatchers.Default) {
+                val row = storage.messageByUuid(chat, uuid)?.takeIf { !it.deleted } ?: return@withContext null
+                val cachedName = if (row.type == ATTACHMENT_MESSAGE_TYPE) cachedAttachmentName(storage, row.body) else null
+                row to cachedName
+            }
+        }
+    }
     fun setPin(uuid: String?) {
         scope.launch {
             error = null
             try {
                 engine.pinMessage(chat, uuid)
-                pinned = uuid
             } catch (e: Exception) {
                 error = e.message ?: context.str(R.string.conv_err_pin)
             }
@@ -633,24 +665,75 @@ fun ConversationScreen(
             )
         }
 
-        // A tribe's pinned message, when it is among the messages loaded here.
-        val pinnedRow = pinned?.takeIf { it.isNotEmpty() }?.let { uuid -> messages.firstOrNull { it.uuid == uuid && !it.deleted } }
-        if (pinnedRow != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        // A tribe's pinned message, loaded from SQLite so older pins outside any loaded page stay
+        // visible; tapping jumps to the message (loading older history if needed).
+        pinnedEntry?.let { (pinnedRow, pinnedFileName) ->
+            val pinnedSender = senderDisplay(pinnedRow, myAlias, myPhotoUrl, isTribe).first
+            val pinnedPreview = ConversationPreview.messageText(
+                pinnedRow.type,
+                pinnedRow.body,
+                pinnedRow.deleted,
+                pinnedFileName,
+            ).ifBlank { stringResource(R.string.conv_message_word) }
+            val pinnedDescription = stringResource(R.string.conv_pinned, "$pinnedSender: $pinnedPreview")
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Theme.colors.fieldFill),
             ) {
-                Text(
-                    stringResource(R.string.conv_pinned, previewContent(pinnedRow).ifBlank { stringResource(R.string.conv_message_word) }),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Theme.colors.secondaryText,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (isTribeOwner) {
-                    TextButton(onClick = { setPin(null) }) { Text(stringResource(R.string.conv_unpin), color = Theme.colors.accent) }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .clickable {
+                                scope.launch {
+                                    if (messages.none { it.uuid == pinnedRow.uuid }) {
+                                        messages = withContext(Dispatchers.Default) { storage.messages(chat) }
+                                    }
+                                    searchJump = pinnedRow
+                                }
+                            }
+                            .semantics { contentDescription = pinnedDescription }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.PushPin,
+                            contentDescription = null,
+                            tint = Theme.colors.secondaryText,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                pinnedSender,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Theme.colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                pinnedPreview,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Theme.colors.secondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (isTribeOwner) {
+                        TextButton(onClick = { setPin(null) }) {
+                            Text(stringResource(R.string.conv_unpin), color = Theme.colors.accent)
+                        }
+                    }
                 }
+                HorizontalDivider(color = Theme.colors.divider)
             }
         }
 
@@ -800,7 +883,7 @@ fun ConversationScreen(
                     onJoinCall = { link -> onJoinCall(chat, title, link, false) },
                     onDelete = { deleteMessage(row) },
                     pinned = row.uuid != null && row.uuid == pinned,
-                    onPin = if (isTribeOwner && row.type == 0) ({ setPin(if (row.uuid == pinned) null else row.uuid) }) else null,
+                    onPin = if (isTribeOwner && row.isPinnable()) ({ setPin(if (row.uuid == pinned) null else row.uuid) }) else null,
                     onMoneyError = { error = it },
                     highlight = highlight.alphaFor(row.uuid),
                 )
@@ -1320,6 +1403,17 @@ internal fun senderDisplay(row: MessageRow, myAlias: String, myPhotoUrl: String?
 internal fun previewContent(row: MessageRow): String =
     row.body?.let { runCatching { JSONObject(it).optString("content") }.getOrNull() }.orEmpty()
 
+/// Reads the cached `.name` sidecar for an attachment message when already downloaded
+/// (or sent from this device), so the pinned bar can show `"File: <name>"`.
+private fun cachedAttachmentName(storage: Storage, body: String?): String? {
+    val fields = AttachmentFields.decode(body) ?: return null
+    val muid = fields.mediaToken?.let(MediaToken::parse)?.muid ?: return null
+    val key = fields.ownKey ?: return null
+    val nameFile = AttachmentCache.nameFile(storage.attachmentCacheDir(), muid, key)
+    if (!nameFile.isFile) return null
+    return runCatching { AttachmentCache.sanitizedName(nameFile.readText()) }.getOrNull()
+}
+
 /// Whether `row` counts toward a thread at all — PeelCore's own
 /// `threadMessage` SQL filter (`type IN contentSQL AND noWords = 0`),
 /// used for both the 2+-threshold check and the list of replies a
@@ -1554,7 +1648,11 @@ private fun MessageRowView(
     highlight: Float = 0f,
 ) {
     val (name, photoUrl, hueKey) = senderDisplay(row, myAlias, myPhotoUrl, isTribe)
-    val content = previewContent(row)
+    // Parsed once per body: a long message's JSON is hundreds of kilobytes.
+    val content = remember(row.body) { previewContent(row) }
+    // Too long to lay out in a list row (iOS `ChatRow.longPreview`): its bounded start, and the rest in the reader.
+    val longPreview = remember(content, row.deleted) { if (row.deleted) null else MessageMarkup.preview(content) }
+    var readerOpen by remember { mutableStateOf(false) }
     // A call message (type 32), or - the Mac app's own convention, no
     // `call::` wrapper there - plain text that is only a call link.
     // `content` is already `previewContent`'s own unwrapped "content"
@@ -1562,8 +1660,9 @@ private fun MessageRowView(
     val callLink = remember(content, row.type) {
         engine.callServer()?.let { CallLink.inMessage(content, isCallType = row.type == CALL_MESSAGE_TYPE, server = it) }
     }
-    val tribeCard = remember(content, callLink, row.deleted) {
-        if (callLink == null && !row.deleted) com.sphinx.peel.engine.TribeLinks.card(content) else null
+    // A long message gets no card: finding one reads every word; its links are all in the reader.
+    val tribeCard = remember(content, callLink, row.deleted, longPreview) {
+        if (callLink == null && !row.deleted && longPreview == null) com.sphinx.peel.engine.TribeLinks.card(content) else null
     }
     val shownContent = tribeCard?.text ?: content
     // The device's own 12/24-hour setting, not a hardcoded format -
@@ -1651,10 +1750,11 @@ private fun MessageRowView(
                     if (isAgent) emptySet() else com.sphinx.peel.engine.Mentions.ownAliases(myAlias)
                 }
                 com.sphinx.peel.ui.components.MessageText(
-                    shownContent,
+                    longPreview?.text ?: shownContent,
                     myAliases = mentionAliases,
                     modifier = Modifier.alpha(if (SendRetry.isSending(row, sendNow)) 0.6f else 1f),
                 )
+                if (longPreview != null) ShowMoreRow(longPreview) { readerOpen = true }
             }
             if (!row.deleted && tribeCard != null) {
                 com.sphinx.peel.ui.tribes.TribeLinkCard(
@@ -1697,8 +1797,12 @@ private fun MessageRowView(
         // deletable content) — PeelCore's own `MessageMenu`. Opens only
         // for a content row with a uuid at all (the `combinedClickable`
         // above), so nothing here needs to re-check that.
-        val linkToCopy = callLink?.url ?: MessageMarkup.firstLink(content)
+        if (readerOpen) MessageReaderDialog(sender = name, time = time, text = content) { readerOpen = false }
+        val linkToCopy = remember(content, callLink) { callLink?.url ?: MessageMarkup.firstLink(content) }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            if (longPreview != null) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.conv_show_full_message)) }, onClick = { menuOpen = false; readerOpen = true })
+            }
             DropdownMenuItem(text = { Text(stringResource(R.string.conv_reply)) }, onClick = { menuOpen = false; onReply() })
             if (onBoost != null) {
                 // Just "Boost", not "Boost N sats" — the user's own

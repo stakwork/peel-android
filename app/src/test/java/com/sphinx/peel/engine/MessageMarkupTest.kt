@@ -147,6 +147,16 @@ class MessageMarkupTest {
         assertEquals(listOf("[a](https://a.co)"), spans("[a](https://a.co)").map { it.third })
     }
 
+    /// The address in `(...)` is the link whole, even where prose link detection would stop short of it (iOS #727): a trailing
+    /// `.` or `_` that is part of the URL, one level of balanced parentheses, a percent-encoded alert link.
+    @Test fun aNamedLinkKeepsItsWholeAddress() {
+        assertEquals(listOf("Chat[named https://a.co/?p=disk%2Busage.]"), shown("[Chat](https://a.co/?p=disk%2Busage.)"))
+        assertEquals(listOf("x[named https://a.co/snake_]"), shown("[x](https://a.co/snake_)"))
+        assertEquals(listOf("wiki[named https://en.wikipedia.org/wiki/Swift_(language)]"), shown("[wiki](https://en.wikipedia.org/wiki/Swift_(language))"))
+        val alert = "https://strut.peel.stadeum.ai/?app=stadeum%2Fdevops%2Fapp&input=page%3Dinventory%26jamie%3D1"
+        assertEquals(listOf("Open the alert: ", "Chat with Jamie[named $alert]", "."), shown("Open the alert: [Chat with Jamie]($alert)."))
+    }
+
     @Test fun namedLinksOnlyOpenHttps() {
         for (t in listOf(
             "[x](http://a.co)", "[x](javascript:alert)", "[x](file:///etc/passwd)", "[x](https://user@a.co)",

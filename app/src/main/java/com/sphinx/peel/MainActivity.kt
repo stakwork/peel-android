@@ -309,7 +309,9 @@ private fun PeelApp(
     val unlocked = screen is Screen.Home
     androidx.compose.runtime.LaunchedEffect(publicLink, unlocked) {
         publicLink?.let {
-            router.open(it, unlocked, invited = publicLinkInvited)
+            // An invite link tapped with an account already here only opens its app, as a `peel://open` link does: never
+            // pre-granted, so the page asks with the sign-in sheet (the router also grants only after a signup, `signedUp`).
+            router.open(it, unlocked, invited = publicLinkInvited && !secretStore.hasMnemonic)
             onPublicLinkTaken()
         }
     }
@@ -325,6 +327,7 @@ private fun PeelApp(
         Screen.Onboarding -> OnboardingScreen(
             secretStore, storage, inviteLink, onInviteLinkUsed,
             onInviteApp = { router.open(it, ready = false, invited = true) },
+            onSignedUp = { router.signedUp(it) },
         ) { engine ->
             screen = if (engine.restoreProgress.value.restoring) Screen.Restoring(engine) else Screen.Home(engine)
         }
@@ -492,6 +495,10 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
         model.open(com.sphinx.peel.account.KeystoreBoxStore(context.applicationContext))
         // The proposal cards kept for this account's tribes (docs/phases/61-box-proposal-cards.md).
         com.sphinx.peel.engine.Boxes.proposals.open(storage)
+        // The call menu's options, one set for every chat, kept with the account.
+        com.sphinx.peel.engine.Boxes.calls.open(storage.value(com.sphinx.peel.storage.Setting.CALL_START_SETTINGS)) { text ->
+            storage.apply(com.sphinx.peel.storage.Storage.Commit(settings = mapOf(com.sphinx.peel.storage.Setting.CALL_START_SETTINGS to text)))
+        }
         var first = true
         val observer = LifecycleEventObserver { _, event ->
             if (event != Lifecycle.Event.ON_RESUME) return@LifecycleEventObserver
@@ -502,6 +509,7 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
             lifecycleOwner.lifecycle.removeObserver(observer)
             model.close()
             com.sphinx.peel.engine.Boxes.proposals.close()
+            com.sphinx.peel.engine.Boxes.calls.close()
             model.sign = null
             model.accountName = null
         }

@@ -47,9 +47,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.sphinx.peel.engine.KeptAppKey
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,6 +77,7 @@ import com.sphinx.peel.ui.threads.ThreadsScreen
 import com.sphinx.peel.ui.theme.Theme
 import com.sphinx.peel.ui.payments.PaymentsScreen
 import com.sphinx.peel.ui.you.YouScreen
+import kotlinx.coroutines.launch
 
 /// What a tapped notification asks `MainTabs` to open: a chat, or Payments.
 /// Read from the intent extras `push/Notifications.openIntent` sets. [you]: a
@@ -305,27 +308,65 @@ fun MainTabs(
     // held by the router and closed when its box goes (forgotten, or let go because the member removed the link there): iOS `closeGoneOrgPage`.
     val orgPage = pages.orgPage
     val shownPage = orgPage?.takeIf { boxes.shows(it) }
-    // An app shown inside Apps, every app's home (docs/phases/48-tasks-tab.md, "An app opens inside Apps"): any public page (a
-    // worker's Tasks, from its row, an invite or a link), or an org page opened from its Apps row. Titled with the app's own name,
-    // never its host. The tab moves to Apps, so leaving it lands on the list; an open chat stays over the tab and is back on leaving.
+    // Apps pages opened inside Apps (linked box apps and public apps) are kept alive across leaves and section switches
+    // (`KeptAppPages` + `KeptPage`, up to 3 LRU), so switching to Chats and returning to Apps resumes right where the person
+    // left off without reloading the WebView.
+    val keptApps = remember { KeptAppPages(limit = 3) }
     val publicLink = pages.page
-    val publicPage = remember(publicLink) { publicLink?.let { PublicPage(it) } }
-    val appsPage: com.sphinx.peel.engine.PhonePage? = publicPage ?: shownPage?.takeIf { pages.orgInApps }
-    val appsPageTitle = remember(appsPage) {
-        when {
-            publicLink != null -> storage.openedApps().firstOrNull { it.link.seller == publicLink.seller && it.link.app == publicLink.app }
-                ?.title?.takeIf { it != publicLink.host }
-            else -> shownPage?.title
+    val publicVersion by storage.publicAppsVersion.collectAsState()
+    val connectionsVersion by storage.walletConnectionsVersion.collectAsState()
+    val openedApps = remember(publicVersion, connectionsVersion) { storage.openedApps() }
+    fun publicTitleFor(link: com.sphinx.peel.engine.PublicAppLink): String? =
+        openedApps.firstOrNull { it.link.seller == link.seller && it.link.app == link.app }
+            ?.title?.takeIf { it != link.host }
+    // Hand over a box app opened from Apps into `keptApps` so its WebView survives leaving for Chats and returning.
+    LaunchedEffect(shownPage, pages.orgInApps) {
+        val page = shownPage?.takeIf { pages.orgInApps } ?: return@LaunchedEffect
+        val key = KeptAppKey.of(page) ?: return@LaunchedEffect
+        keptApps.open(key, page, page.title)
+        tab = MainTab.APPS
+        pages.closeOrg()
+    }
+    // Hand over a public app (`peel://open`, worker invite, or Apps row) into `keptApps`, reusing its live WebView when kept.
+    LaunchedEffect(publicLink) {
+        val link = publicLink ?: return@LaunchedEffect
+        val key = KeptAppKey.of(link)
+        val title = publicTitleFor(link)
+        if (keptApps.show(key)) {
+            keptApps.setTitle(key, title)
+        } else {
+            keptApps.open(key, PublicPage(link), title)
+        }
+        tab = MainTab.APPS
+        openChat = null; openRoute = null; openInvite = null; openThreadRoot = null
+        focusMessage = null; focusThread = null
+        CallController.callScreenShown = false
+        pages.close()
+    }
+    // Keep public-app titles in sync once a first sign-in names them, and evict any removed from Apps or disconnected in You.
+    var knownOpenedUrls by remember { mutableStateOf(openedApps.map { it.link.url }.toSet()) }
+    LaunchedEffect(openedApps) {
+        val currentUrls = openedApps.map { it.link.url }.toSet()
+        for (removed in knownOpenedUrls - currentUrls) keptApps.evictPublicUrl(removed)
+        knownOpenedUrls = currentUrls
+        for (entry in keptApps.entries) {
+            val page = entry.page as? PublicPage ?: continue
+            keptApps.setTitle(entry.key, publicTitleFor(page.link))
         }
     }
-    LaunchedEffect(appsPage) { if (appsPage != null) tab = MainTab.APPS }
-    LaunchedEffect(boxes.links.map { it.url }, orgPage) { pages.boxesChanged(boxes::shows) }
+    LaunchedEffect(boxes.links.map { it.url }, orgPage) {
+        pages.boxesChanged(boxes::shows)
+        keptApps.evictUnlinkedBoxes(boxes::shows)
+    }
+    val listedBoxAppIds = remember(boxes.apps) { boxes.apps.map { it.id }.toSet() }
+    LaunchedEffect(listedBoxAppIds) { keptApps.evictUnlistedBoxApps(listedBoxAppIds) }
     val talkOpener = remember { com.sphinx.peel.ui.talk.TalkOpener() }
     LaunchedEffect(boxes.links.map { it.url }) { talkOpener.boxesChanged(boxes::shows) }
     // The call screen gone: its sheet goes with it.
     LaunchedEffect(talk.home == null) { if (talk.home == null) talkOpener.close() }
-    // An `otpauth://`, `peel://open`, or tribe link opens inside Peel; any other link goes to the system browser.
+    // An `otpauth://`, `peel://open`, tribe link, or linked box's app link opens inside Peel; any other link goes to the system browser.
     val latestAuthUrl by androidx.compose.runtime.rememberUpdatedState(onAuthenticatorUrl)
+    val linkScope = androidx.compose.runtime.rememberCoroutineScope()
     val linkOpener = remember(context, storage) {
         val handler = com.sphinx.peel.engine.AppLinkHandler(
             system = { com.sphinx.peel.ui.apps.openInBrowser(context, it) },
@@ -333,6 +374,14 @@ fun MainTabs(
             // As an external `peel://open` link: not invited, so the page asks for sign-in with Peel's sheet.
             publicApp = { text -> com.sphinx.peel.engine.PublicAppLink.parse(text)?.let { pages.open(it, ready = true); true } ?: false },
             authenticator = { url -> latestAuthUrl(url) },
+            // A linked box's app (a tribe alert's "Chat with Jamie"): as the box's member, at the view the link names, over
+            // everything as an org page opened from a chat is (iOS `OrgPageSheet`). One that won't open says why in You.
+            boxApp = { text ->
+                boxes.appLink(text)?.let { (box, link) ->
+                    linkScope.launch { boxes.page(box, link)?.let { pages.openOrg(it) } }
+                    true
+                } ?: false
+            },
         )
         com.sphinx.peel.ui.apps.LinkOpener { handler.open(it) }
     }
@@ -343,6 +392,7 @@ fun MainTabs(
     ) {
     Box(Modifier.fillMaxSize()) {
     val talkHome = talk.home
+    val fullScreenOrg = shownPage?.takeIf { !pages.orgInApps }
     if (talkHome != null) TalkScreen(talk, onClose = CallController::hangUpTalk) else Column(Modifier.fillMaxSize()) {
         CallController.notice?.let { CallNoticeBar(it, onDismiss = CallController::dismissNotice) }
         val phase = callPhase
@@ -351,10 +401,24 @@ fun MainTabs(
         val chat = openChat
         val route = openRoute
         val inviteCode = openInvite
+        val activeApp = keptApps.activeEntry
+        val appsShowing = activeApp != null && !callInFront && chat == null && route == null && inviteCode == null && tab == MainTab.APPS
         // Nothing over the tabs: the bar shows, with the tab in front.
-        val onTabs = !callInFront && chat == null && route == null && inviteCode == null && appsPage == null
-        // One area for the call screen, an open chat or page, and the tab in front.
+        val onTabs = !callInFront && chat == null && route == null && inviteCode == null && !appsShowing
+        // One area for the call screen, an open chat or page, and the tab in front. Kept Apps pages sit first, unplaced when not active.
         Box(Modifier.weight(1f).fillMaxWidth()) {
+            for (entry in keptApps.entries) {
+                key(entry.page) {
+                    val inFront = appsShowing && activeApp?.key == entry.key && fullScreenOrg == null
+                    KeptPage(shown = inFront) {
+                        com.sphinx.peel.ui.apps.OrgPageScreen(
+                            entry.page, engine.walletHost, onClose = { keptApps.hide() },
+                            locations = storage, shown = inFront, inApps = true, title = entry.title,
+                            onProblemChanged = { failed -> keptApps.setFailed(entry.key, failed) },
+                        )
+                    }
+                }
+            }
             if (callInFront && phase != null) {
                 CallScreen(
                     phase, onHide = { CallController.callScreenShown = false }, onLeave = ::leaveCall, onRetry = ::retryCall,
@@ -362,11 +426,6 @@ fun MainTabs(
                     livePage = { page, modifier ->
                         com.sphinx.peel.ui.apps.OrgPageScreen(page, engine.walletHost, onClose = null, modifier = modifier, locations = storage, bare = true)
                     },
-                )
-            } else if (appsPage != null) {
-                com.sphinx.peel.ui.apps.OrgPageScreen(
-                    appsPage, engine.walletHost, onClose = { if (publicLink != null) pages.close() else pages.closeOrg() },
-                    locations = storage, inApps = true, title = appsPageTitle,
                 )
             } else if (inviteCode != null && chat == null) {
                 com.sphinx.peel.ui.invites.InviteDetailScreen(engine, storage, inviteCode, onClose = { openInvite = null })
@@ -424,13 +483,27 @@ fun MainTabs(
                     focusMessageUuid = focusMessage, focusThreadUuid = focusThread,
                     onJoinCall = { joinChat, joinTitle, link, camera -> request(joinChat, joinTitle, link, camera) },
                 )
-            } else {
+            } else if (!appsShowing) {
                 when (tab) {
                     // A workspace's app opened from its row stays inside Apps (iOS `openInApps`).
                     MainTab.APPS -> androidx.compose.runtime.CompositionLocalProvider(
                         com.sphinx.peel.ui.apps.LocalPageOpener provides { page: com.sphinx.peel.engine.OrgPageRequest -> pages.openOrg(page, inApps = true) },
                     ) {
-                        AppsScreen(storage, onBack = null, onTalk = { home -> talkToJamie(home) }, onOpenPublic = { pages.open(it, ready = true) }, modifier = Modifier.fillMaxSize())
+                        AppsScreen(
+                            storage, onBack = null, onTalk = { home -> talkToJamie(home) },
+                            onOpenPublic = { pages.open(it, ready = true) },
+                            modifier = Modifier.fillMaxSize(),
+                            onReuseBoxApp = { app ->
+                                val key = KeptAppKey.of(app)
+                                if (key != null && keptApps.show(key)) {
+                                    tab = MainTab.APPS
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
+                            onForgetPublic = { keptApps.evictPublic(it) },
+                        )
                     }
                     MainTab.CHATS -> ChatsScreen(engine, storage, modifier = Modifier.fillMaxSize(), onOpenRoute = { openRoute = it }, onOpenInvite = { openInvite = it }) { openChat = it }
                     MainTab.PAYMENTS -> PaymentsScreen(engine, storage, modifier = Modifier.fillMaxSize(), onOpenChat = { openChat = it })
@@ -454,7 +527,7 @@ fun MainTabs(
         }
     }
     // Over the call screen too: the call goes on behind it (the session is the store's, not the screen's).
-    shownPage?.takeIf { !pages.orgInApps }?.let { com.sphinx.peel.ui.apps.OrgPageScreen(it, engine.walletHost, onClose = pages::closeOrg, locations = storage) }
+    fullScreenOrg?.let { com.sphinx.peel.ui.apps.OrgPageScreen(it, engine.walletHost, onClose = pages::closeOrg, locations = storage) }
     // A Talk card's page: a sheet over the call screen (iOS `.sheet(item: $opener.opened)`); the call goes on behind it.
     talkOpener.page?.takeIf { talk.home != null && boxes.shows(it) }?.let {
         com.sphinx.peel.ui.apps.OrgPageScreen(it, engine.walletHost, onClose = talkOpener::close, locations = storage)

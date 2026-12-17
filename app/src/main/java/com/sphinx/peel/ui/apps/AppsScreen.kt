@@ -73,7 +73,12 @@ import com.sphinx.peel.ui.theme.Theme
 /// removes an origin's. [onBack] null: in the tab, with no Back.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Unit, onOpenPublic: (PublicAppLink) -> Unit, modifier: Modifier = Modifier) {
+fun AppsScreen(
+    storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Unit, onOpenPublic: (PublicAppLink) -> Unit,
+    modifier: Modifier = Modifier,
+    onReuseBoxApp: (WorkspaceApp) -> Boolean = { false },
+    onForgetPublic: (PublicAppLink) -> Unit = {},
+) {
     var query by remember { mutableStateOf("") }
     var source by remember { mutableStateOf<String?>(null) }
     val boxes = Boxes.model
@@ -117,10 +122,10 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
     val homes = if (query.isEmpty()) Boxes.calls.talkHomes else emptyList()
     // The apps opened last that are still listed; not while searching or filtering (the iPhone's `AppsScreen`).
     val recent = if (query.isEmpty() && shownSource == null) layoutState.layout.recent(apps) else emptyList()
-    // An app opened is kept for Recent.
+    // An app opened is kept for Recent; a live kept page opens at once without reloading.
     fun openApp(app: WorkspaceApp) {
         layoutState.change(layoutState.layout.withOpened(app.id))
-        openBoxApp(app)
+        if (!onReuseBoxApp(app)) openBoxApp(app)
     }
 
     Column(modifier.fillMaxSize()) {
@@ -179,7 +184,7 @@ fun AppsScreen(storage: Storage, onBack: (() -> Unit)?, onTalk: (TalkHome) -> Un
                     AppRow(app, several, onOpen = { openApp(app) })
                 }
                 items(openedShown, key = { "opened-${it.link.seller} ${it.link.app ?: ""}" }) { app ->
-                    OpenedAppRow(app, onOpen = { onOpenPublic(app.link) }, onRemove = { storage.forgetPublicApp(app.link) })
+                    OpenedAppRow(app, onOpen = { onOpenPublic(app.link) }, onRemove = { onForgetPublic(app.link); storage.forgetPublicApp(app.link) })
                 }
                 if (unread.isNotEmpty() && apps.isNotEmpty() && !reading) {
                     item { Note(noteText(AppsOpenDecision.unreadNote(unread))) }

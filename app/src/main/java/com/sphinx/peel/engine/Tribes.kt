@@ -3,6 +3,10 @@ package com.sphinx.peel.engine
 import com.sphinx.peel.storage.MessageRow
 import com.sphinx.peel.storage.Setting
 import com.sphinx.peel.storage.Storage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import uniffi.sphinxrs.createTribe as coreCreateTribe
 import uniffi.sphinxrs.deleteTribe as coreDeleteTribe
@@ -58,7 +62,7 @@ suspend fun Engine.tribeInfo(chat: String): TribeInfo {
 /// Remembers a tribe's registry entry locally: it is a conversation now, named and priced.
 private fun Engine.rememberTribe(info: TribeInfo) {
     storage.upsertContact(info.pubkey, null, null, isTribe = true, ready = true)
-    storage.updateTribeInfo(info.pubkey, info.name, info.img, info.pricePerMessageMsat, info.escrowMsat)
+    storage.updateTribeInfo(info.pubkey, info.name, info.img, info.pricePerMessageMsat, info.escrowMsat, pin = info.pin)
     info.isPrivate?.let { recordTribePrivacy(info.pubkey, it) }
 }
 
@@ -137,7 +141,14 @@ suspend fun Engine.updateTribe(chat: String, form: TribeForm) {
     val json = form.copy(pubkey = chat).toJson()
     val seed = seed
     run { time, state -> coreUpdateTribe(seed, time, state, coreGetDefaultTribeServer(state), json) }
-    storage.updateTribeInfo(chat, form.name.trim(), form.img, form.pricePerMessageSat * 1_000L, form.escrowSat * 1_000L)
+    storage.updateTribeInfo(
+        chat,
+        form.name.trim(),
+        form.img,
+        form.pricePerMessageSat * 1_000L,
+        form.escrowSat * 1_000L,
+        pin = form.pin?.trim()?.takeIf { it.isNotEmpty() },
+    )
     recordTribePrivacy(chat, form.approvalRequired)
 }
 
@@ -218,11 +229,66 @@ suspend fun Engine.kickMember(chat: String, memberPubkey: String) {
 
 // MARK: - Pin
 
+/// Whether this message can be pinned to the top of a tribe (PeelCore's
+/// `Message.isPinnable`): any delivered user message — text (including GIFs),
+/// attachment (image, video, audio, PDF or file), or call — excluding deleted
+/// messages, membership/system notes, payments, boosts, requests, and own
+/// messages the tribe has not yet delivered.
+fun MessageRow.isPinnable(): Boolean {
+    if (uuid.isNullOrBlank() || deleted) return false
+    if (type != 0 && type != ATTACHMENT_MESSAGE_TYPE && type != CALL_MESSAGE_TYPE) return false
+    return !fromMe || serverIndex != null || status == SendStatus.DELIVERED.raw
+}
+
+/// Picks out known tribe chats that received a live incoming `TribeRecord` (type 35)
+/// signal. Never reads or trusts any field from the record body: inside a tribe every
+/// message arrives under the tribe's key, so a member cannot tell a server-emitted
+/// record from one another member relayed. Replayed history and own rows are ignored.
+internal fun liveTribeRecordChats(rows: List<MessageRow>, isLive: Boolean, storage: Storage): List<String> {
+    if (!isLive) return emptyList()
+    val chats = LinkedHashSet<String>()
+    for (row in rows) {
+        if (row.fromMe || row.type != TRIBE_RECORD_MESSAGE_TYPE || row.chat == Engine.UNFILED_CHAT) continue
+        if (storage.contact(row.chat)?.isTribe != true) continue
+        chats.add(row.chat)
+    }
+    return chats.toList()
+}
+
+/// Coalesces per-tribe registry refreshes triggered by live `TribeRecord` signals so at
+/// most one refresh per tribe is in flight at a time.
+internal class TribeRefresher(
+    private val scope: CoroutineScope,
+    private val refresh: suspend (String) -> Unit,
+) {
+    private val inFlight = mutableSetOf<String>()
+
+    /// Schedules a refresh of [chat] if one is not already in flight. Returns the launched
+    /// [Job], or null when a refresh for [chat] is already in flight (coalesced).
+    fun schedule(chat: String): Job? {
+        synchronized(inFlight) {
+            if (!inFlight.add(chat)) return null
+        }
+        return scope.launch {
+            try {
+                refresh(chat)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best-effort refresh; failures leave the existing local metadata intact.
+            } finally {
+                synchronized(inFlight) { inFlight.remove(chat) }
+            }
+        }
+    }
+}
+
 /// Pins the message [uuid] in a tribe this account owns, or unpins with null: the registry's `pin`
 /// field, set through `update_tribe` with everything else the tribe has now left as it is.
 suspend fun Engine.pinMessage(chat: String, uuid: String?) {
+    val normalized = uuid?.trim()?.takeIf { it.isNotEmpty() }
     val current = tribeInfo(chat)
-    updateTribe(chat, TribeForm.from(current).copy(pin = uuid ?: ""))
+    updateTribe(chat, TribeForm.from(current).copy(pin = normalized))
 }
 
 // MARK: - Sending a tribe command

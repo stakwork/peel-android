@@ -91,6 +91,8 @@ private sealed class Step {
 /// `onInviteApp` is told the app a worker's invite names (`InviteLink.appOf`, its
 /// `a=`) when the invite step goes on with it, however the invite got there:
 /// tapped, off the clipboard, pasted or scanned (docs/phases/51-pasted-invite.md).
+/// `onSignedUp` is told, once a new account exists, the app its invite named (or null): only that page may then sign in with no
+/// sheet (`PublicPageRouter.signedUp`). A restore never calls it.
 @Composable
 fun OnboardingScreen(
     secretStore: SecretStore,
@@ -98,6 +100,7 @@ fun OnboardingScreen(
     inviteLink: String? = null,
     onInviteLinkUsed: () -> Unit = {},
     onInviteApp: (PublicAppLink) -> Unit = {},
+    onSignedUp: (inviteApp: PublicAppLink?) -> Unit = {},
     onAccountReady: (engine: Engine) -> Unit,
 ) {
     com.sphinx.peel.ui.SecureWindow()
@@ -186,6 +189,7 @@ fun OnboardingScreen(
                         created.configureAuthenticator(com.sphinx.peel.account.KeystoreAuthenticatorStore(context.applicationContext))
                         // An unconfirmed signup registers again, with its stored invite, as it connects.
                         if (!created.isRegistered) created.resume()
+                        onSignedUp(InviteLink.appOf(InviteLink.normalized(inviteText)))
                         onAccountReady(created)
                     }
                     Path.RESTORE -> {

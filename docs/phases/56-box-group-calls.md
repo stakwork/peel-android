@@ -45,10 +45,14 @@ own host or the one recorded for it, `livekit.sphinx.chat` for `chat.sphinx.chat
 debug build). A box on another LiveKit would never meet the call's other people.
 
 **The pick (`ui/dashboard/CallJamieItems.kt`):** under Audio call / Video call, when a box is offered: "Jamie", each box by host, "No
-Jamie", and with a box, "Record on the canvas" (a checkbox). Choosing keeps the menu open, as iOS's inline picker does. The pick and
-the recording are kept per chat while Peel runs, **not stored** (decided here: a box's Jamie hears the whole call, and recording sends
-everything said to the box's model, so a call with Jamie is chosen again after a restart, not carried over silently). Another box,
-or No Jamie, turns recording off. A pick that is no longer offered is No Jamie.
+Jamie", and with a box, "Record on the canvas" (a checkbox). Choosing keeps the menu open, as iOS's inline picker does. Since
+2026-12-16 (as iOS, stakwork/peel#732) the choice is **one for every chat and kept with the account** (`BoxCalls.start`,
+`Setting.CALL_START_SETTINGS`): the Jamie, No Jamie included, and Record on the canvas on or off, as the last call left them or as
+changed since. It wins over a tribe's "Answers from", which decides only before any choice was made. A call keeps the Jamie it
+brought (`BoxCalls.started`); one that went without the chosen box because it could not come leaves the choice. This reverses the
+earlier "kept per chat while Peel runs, not stored" (chosen so that a call with Jamie, which hears and with recording sends
+everything said to the box's model, was chosen again after a restart): the start-call options now carry over by decision. A box
+that is no longer offered brings none, the choice kept.
 
 **Starting (`ConversationScreen.startCall`), §5's order:** with a box picked: refused at once while Talk is on (nothing asked or
 posted); a new room (`CallLink.new`) and a fresh key (`TalkHome.newKey`: 32 `SecureRandom` bytes as base64); the box asked in
@@ -117,7 +121,7 @@ one as Jamie's; Android doesn't, since meet's lines carry no `sender` either and
   a new encrypted call through the message; `toString` without it; Hive's links still refuse a fragment.
 - `CallServerTicketTest` (+2): `isMediaServer` by host and port; `ticketOn` checks as the call server's own tickets are checked.
 - `BoxCallsTest` (11, against a stand-in strut answering as #881 forwards the voice service): status parsing and the offer rule; the
-  menu's boxes in link order, read throttled, a pick kept only while offered, recording off with another pick; boxes that can't say;
+  menu's boxes in link order, read throttled, a pick brought only while offered, one choice for every chat kept with the account; boxes that can't say;
   the join's body as the person; never a clear call; every refusal's words and the missing `encrypted`; a refused token renewed once;
   the box in the call gives the ticket and the others 404; no ticket from a failing box or for a clear call (and no box asked);
   tickets for another room, identity, LiveKit or subject not taken; the ticket's name.

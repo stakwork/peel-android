@@ -110,4 +110,12 @@
     <plurals name="conv_boosts_summary">
         <item quantity="other">%2$d 次赞赏共 %1$s sats</item>
     </plurals>
+    <string name="conv_show_more">显示更多</string>
+    <string name="conv_show_full_message">显示完整消息</string>
+    <plurals name="conv_more_lines">
+        <item quantity="other">还有 %d 行</item>
+    </plurals>
+    <plurals name="conv_more_characters">
+        <item quantity="other">还有 %d 个字符</item>
+    </plurals>
 </resources>

@@ -44,6 +44,46 @@ object ConversationPreview {
         return text
     }
 
+    /// A single message's own preview text (no sender prefix) — for a pinned
+    /// message bar. Handles text (markdown stripped, single line), GIFs, calls,
+    /// and attachments (caption if present, else `"File: <name>"` for files/PDFs
+    /// with a known filename, else "Photo"/"Video"/"Voice message"/"File").
+    fun messageText(type: Int, body: String?, deleted: Boolean, fileName: String? = null): String {
+        if (deleted) return "Message deleted"
+        val json = body?.let { runCatching { JSONObject(it) }.getOrNull() }
+        fun field(key: String): String? =
+            if (json == null || json.isNull(key)) null else json.optString(key).takeIf { it.isNotEmpty() }
+        val content = field("content")
+        val mediaType = field("mediaType")
+        val resolvedName = fileName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: field("fileName")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: field("filename")?.trim()?.takeIf { it.isNotEmpty() }
+        if (type == 0) giphyCaption(content)?.let { return if (it.isEmpty()) "GIF" else "GIF: $it" }
+        when (type) {
+            DIRECT_PAYMENT_MESSAGE_TYPE, BOOST_MESSAGE_TYPE -> return "Payment"
+            INVOICE_MESSAGE_TYPE -> return "Payment request"
+            CALL_MESSAGE_TYPE -> {
+                if (content != null) {
+                    val isAudio = content.contains("startAudioOnly=true", ignoreCase = true)
+                    if (content.startsWith(CallLink.PREFIX) || content.contains(CallLink.ROOM_PREFIX)) {
+                        return if (isAudio) "Audio call" else "Video call"
+                    }
+                    val plain = MessageMarkup.plainText(content).trim().replace(Regex("\\s*\\R\\s*"), " ")
+                    if (plain.isNotEmpty()) return plain
+                }
+                return "Call"
+            }
+        }
+        content?.let { MessageMarkup.plainText(it).trim() }?.takeIf { it.isNotEmpty() }?.let { return it.replace(Regex("\\s*\\R\\s*"), " ") }
+        if (type != ATTACHMENT_MESSAGE_TYPE) return ""
+        return when (attachmentKind(mediaType)) {
+            AttachmentKind.IMAGE -> "Photo"
+            AttachmentKind.VIDEO -> "Video"
+            AttachmentKind.AUDIO -> "Voice message"
+            AttachmentKind.PDF, AttachmentKind.FILE -> if (resolvedName != null) "File: $resolvedName" else "File"
+        }
+    }
+
     /// Any boost reaches a row: "You boosted a message", "<alias> boosted
     /// your message" or "<alias> boosted a message" (alias "Someone").
     private fun boostLine(fromMe: Boolean, onMine: Boolean, msat: Long?, senderJson: String?): String {
@@ -61,7 +101,8 @@ object ConversationPreview {
             INVOICE_MESSAGE_TYPE -> return "Payment request"
             CALL_MESSAGE_TYPE -> return "Call"
         }
-        content?.let { MessageMarkup.plainText(it).trim() }?.takeIf { it.isNotEmpty() }?.let { return it.replace(Regex("\\s*\\R\\s*"), " ") }
+        // A one-line preview: the start of a huge message is enough (iOS `plainText(_:maxCharacters:)`).
+        content?.let { MessageMarkup.plainText(it.take(2_000)).trim() }?.takeIf { it.isNotEmpty() }?.let { return it.replace(Regex("\\s*\\R\\s*"), " ") }
         if (type != ATTACHMENT_MESSAGE_TYPE) return ""
         return when (attachmentKind(mediaType)) {
             AttachmentKind.IMAGE -> "Photo"
