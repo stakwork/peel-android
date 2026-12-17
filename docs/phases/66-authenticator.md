@@ -9,7 +9,11 @@
   - Byte-for-byte parity with `stakwork/peel#733`: `HKDF-SHA256` from `Engine.seed` (`"peel authenticator vault v1"`), `AES-256-GCM` `"v1:" + base64url_nopad(nonce_12 || ct || tag_16)` with AAD `"peel.totp.v1:<id>"`, deterministic sorted-key wire JSON via `MiniJson`.
   - Zero SQLite rows: live entries and secret-free tombstones live solely inside `KeystoreAuthenticatorStore` (`authenticator.$account.v1`), wiped on Forget this account.
   - Decoded Base32 secret `ByteArray`s and vault keys are zeroed immediately after cryptographic operations.
+  - The recovery words unlock the codes too: the vault key comes from `Engine.seed`, so a restore brings the codes back and anyone holding the words can read every 2FA secret in Peel. A phase 1 trade-off that needs product sign-off before release; the delete warning asks to keep the previous authenticator running in parallel. Same on iOS/Mac (`docs/authenticator.md` in stakwork/peel).
+  - Adding matches iOS/Mac (stakwork/peel#733, second commit): a scanned or typed account is saved at once; the confirmation dialog is only for a link from outside Peel and a name clash (Keep both / Replace). Replace asks first, since it removes the old key on every device. The dialog has Copy code, to finish the service's setup before saving.
+  - What locks: `ON_STOP` and `ON_PAUSE`, except Peel's own prompts (the unlock prompt, and `ON_PAUSE` with the scanner open, which the camera permission dialog causes). A lock while confirming keeps the account for the next unlock; leaving the screen drops it.
 
 ## Journal
 
 - **2026-12-16:** Implemented Item 2 of the approved Peel Authenticator Phase 1 plan on branch `peel-authenticator-phase1`, matching Item 1 (`stakwork/peel#733`, commit `dee4034a9695264becd1da104bae0997398c7a8f`) across all shared conformance vectors, wire formats, security invariants, and localized string resources (`en`, `es`, `de`, `zh-Hans`, `zh-Hant`).
+- **2026-12-17:** Matched the iOS/Mac review fixes (save at once, Replace asks first, Copy code in the confirmation), kept the scanner open through the camera permission dialog, and kept an account being confirmed across a lock. Wrote down the recovery-words trade-off.

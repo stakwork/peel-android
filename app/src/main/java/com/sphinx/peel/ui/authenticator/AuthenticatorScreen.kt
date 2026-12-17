@@ -273,6 +273,9 @@ internal fun AuthenticatorScreen(
         if (unlocked) activityTick += 1
     }
 
+    /// Locks and wipes the codes. An account waiting for confirmation stays, shown again only
+    /// after the next unlock: it may already be turned on at the service, so a lock (idle, the
+    /// app going to the background) must not lose it. Leaving the screen drops it (`leave`).
     fun lockAndWipe() {
         unlocked = false
         unlocking = false
@@ -281,10 +284,15 @@ internal fun AuthenticatorScreen(
         showAddMenu = false
         showingScanner = false
         showingManual = false
-        pendingConfirm = null
         entryToDelete = null
         copiedId = null
         problem = null
+    }
+
+    fun leave() {
+        lockAndWipe()
+        pendingConfirm = null
+        onBack()
     }
 
     fun reloadEntries() {
@@ -292,6 +300,20 @@ internal fun AuthenticatorScreen(
             val loaded = runCatching { withContext(ioDispatcher) { backend.entries() } }
             loaded.onSuccess { if (unlocked) entries = it }
                 .onFailure { problem = context.str(R.string.auth_err_load) }
+        }
+    }
+
+    /// Saves an account the person added here (scanned or typed) straight away, as other
+    /// authenticators do; a clash with a saved one, or a failure, goes to the confirmation dialog.
+    fun addAtOnce(uri: TotpUri) {
+        scope.launch {
+            runCatching { withContext(ioDispatcher) { backend.addEntry(uri) } }
+                .onSuccess {
+                    problem = null
+                    reloadEntries()
+                    toast.show(context.str(R.string.auth_added_toast), ToastType.Success)
+                }
+                .onFailure { pendingConfirm = uri }
         }
     }
 
@@ -364,10 +386,14 @@ internal fun AuthenticatorScreen(
         copiedId = null
     }
 
-    // Re-lock and wipe in-memory secrets immediately on ON_PAUSE or navigation away.
+    // Re-lock and wipe in-memory secrets immediately on ON_PAUSE or navigation away. Two pauses are
+    // Peel's own and lock nothing: the unlock prompt (the device PIN screen pauses the activity, and no
+    // code is loaded yet) and the scanner (the camera permission dialog pauses it; no code is on
+    // screen). Going to the background stops the activity, which still locks behind the scanner.
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+            val ownPrompt = unlocking || (event == Lifecycle.Event.ON_PAUSE && showingScanner)
+            if ((event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) && !ownPrompt) {
                 lockAndWipe()
             }
         }
@@ -375,6 +401,7 @@ internal fun AuthenticatorScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             lockAndWipe()
+            pendingConfirm = null
         }
     }
 
@@ -383,8 +410,7 @@ internal fun AuthenticatorScreen(
         noteActivity()
     }
     BackHandler(enabled = !showingScanner) {
-        lockAndWipe()
-        onBack()
+        leave()
     }
 
     if (showingScanner && unlocked) {
@@ -393,7 +419,7 @@ internal fun AuthenticatorScreen(
                 { parsed ->
                     showingScanner = false
                     noteActivity()
-                    pendingConfirm = parsed
+                    addAtOnce(parsed)
                 },
                 {
                     showingScanner = false
@@ -409,7 +435,7 @@ internal fun AuthenticatorScreen(
                         is AuthenticatorLinkOutcome.Parsed -> {
                             showingScanner = false
                             noteActivity()
-                            pendingConfirm = outcome.uri
+                            addAtOnce(outcome.uri)
                             null
                         }
                         is AuthenticatorLinkOutcome.Refused -> authenticatorLinkErrorText(context, outcome.error)
@@ -437,8 +463,7 @@ internal fun AuthenticatorScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BackButton {
-                lockAndWipe()
-                onBack()
+                leave()
             }
             Spacer(Modifier.width(12.dp))
             Text(
@@ -597,7 +622,7 @@ internal fun AuthenticatorScreen(
             onParsed = { parsed ->
                 showingManual = false
                 noteActivity()
-                pendingConfirm = parsed
+                addAtOnce(parsed)
             },
         )
     }
@@ -609,6 +634,11 @@ internal fun AuthenticatorScreen(
                 backend = backend,
                 nowMillis = now,
                 ioDispatcher = ioDispatcher,
+                onCopyCode = { code ->
+                    onCopyCode(code)
+                    noteActivity()
+                    toast.show(context.str(R.string.auth_copied_toast), ToastType.Success)
+                },
                 onDismiss = {
                     pendingConfirm = null
                     noteActivity()
@@ -1097,6 +1127,7 @@ private fun ConfirmAuthenticatorDialog(
     backend: AuthenticatorBackend,
     nowMillis: Long,
     ioDispatcher: CoroutineDispatcher,
+    onCopyCode: (String) -> Unit,
     onDismiss: () -> Unit,
     onSaved: () -> Unit,
 ) {
@@ -1106,6 +1137,7 @@ private fun ConfirmAuthenticatorDialog(
     var checkedConflict by remember(uri) { mutableStateOf(false) }
     var saving by remember(uri) { mutableStateOf(false) }
     var problem by remember(uri) { mutableStateOf<String?>(null) }
+    var replacing by remember(uri) { mutableStateOf<AuthenticatorEntry?>(null) }
 
     LaunchedEffect(uri) {
         conflict = runCatching { withContext(ioDispatcher) { backend.checkConflict(uri) } }
@@ -1172,6 +1204,14 @@ private fun ConfirmAuthenticatorDialog(
                     CountdownRing(progress = progress, remainingSeconds = remaining, size = 38.dp)
                 }
 
+                // Copy, to finish turning on 2FA on the service's page before saving.
+                TextButton(
+                    onClick = {
+                        runCatching { TotpGenerator.code(uri, Math.floorDiv(System.currentTimeMillis(), 1000L)) }
+                            .getOrNull()?.let(onCopyCode)
+                    },
+                ) { Text(stringResource(R.string.auth_confirm_copy)) }
+
                 if (uri.algorithm != TotpAlgorithm.SHA1 || uri.digits != 6 || uri.period != 30) {
                     Text(
                         stringResource(R.string.auth_confirm_params, uri.algorithm.wireName, uri.digits, uri.period),
@@ -1233,7 +1273,7 @@ private fun ConfirmAuthenticatorDialog(
                         ) { Text(stringResource(R.string.auth_confirm_keep_both)) }
                         HorizontalDivider(Modifier.width(120.dp), color = Theme.colors.divider)
                         TextButton(
-                            onClick = { save(AuthenticatorConflictResolution.Replace(current.existing.id)) },
+                            onClick = { replacing = current.existing },
                             enabled = !saving,
                         ) { Text(stringResource(R.string.auth_confirm_replace), color = Theme.colors.attention) }
                     }
@@ -1246,6 +1286,26 @@ private fun ConfirmAuthenticatorDialog(
             }
         },
     )
+
+    // Replace removes the old key on every device: asked first.
+    replacing?.let { existing ->
+        AlertDialog(
+            onDismissRequest = { replacing = null },
+            title = { Text(stringResource(R.string.auth_replace_title, existing.displayTitle)) },
+            text = { Text(stringResource(R.string.auth_replace_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        replacing = null
+                        save(AuthenticatorConflictResolution.Replace(existing.id))
+                    },
+                ) { Text(stringResource(R.string.auth_replace_action), color = Theme.colors.destructive) }
+            },
+            dismissButton = {
+                TextButton(onClick = { replacing = null }) { Text(stringResource(R.string.common_cancel)) }
+            },
+        )
+    }
 }
 
 @Composable

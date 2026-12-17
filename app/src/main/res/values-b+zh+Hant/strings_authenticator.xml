@@ -62,4 +62,9 @@
     <string name="auth_err_migration_unsupported">尚不支援 Google Authenticator 批次匯出。請逐一掃描設定 QR 碼或輸入設定金鑰。</string>
     <string name="scan_label_authenticator">身分驗證器</string>
     <string name="scan_label_authenticator_issuer">身分驗證器 · %1$s</string>
+    <string name="auth_added_toast">已新增帳戶。</string>
+    <string name="auth_confirm_copy">複製驗證碼</string>
+    <string name="auth_replace_title">取代 %1$s？</string>
+    <string name="auth_replace_body">舊金鑰會從你所有裝置上的 Peel 中移除。Peel 不再顯示它的驗證碼，該服務上的雙重驗證仍保持開啟。</string>
+    <string name="auth_replace_action">取代</string>
 </resources>

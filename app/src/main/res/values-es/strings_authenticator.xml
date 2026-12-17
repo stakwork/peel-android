@@ -62,4 +62,9 @@
     <string name="auth_err_migration_unsupported">La exportación masiva de Google Authenticator aún no es compatible. Escanea cada código QR o introduce su clave de configuración.</string>
     <string name="scan_label_authenticator">Autenticador</string>
     <string name="scan_label_authenticator_issuer">Autenticador · %1$s</string>
+    <string name="auth_added_toast">Cuenta agregada.</string>
+    <string name="auth_confirm_copy">Copiar código</string>
+    <string name="auth_replace_title">¿Reemplazar %1$s?</string>
+    <string name="auth_replace_body">La clave anterior se quita de Peel en todos tus dispositivos. Sus códigos dejan de aparecer en Peel y la verificación en dos pasos sigue activa en el servicio.</string>
+    <string name="auth_replace_action">Reemplazar</string>
 </resources>

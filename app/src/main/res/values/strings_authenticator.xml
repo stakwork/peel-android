@@ -62,4 +62,9 @@
     <string name="auth_err_migration_unsupported">Google Authenticator bulk export isn\'t supported yet. Scan each setup QR code or enter its setup key instead.</string>
     <string name="scan_label_authenticator">Authenticator</string>
     <string name="scan_label_authenticator_issuer">Authenticator · %1$s</string>
+    <string name="auth_added_toast">Account added.</string>
+    <string name="auth_confirm_copy">Copy code</string>
+    <string name="auth_replace_title">Replace %1$s?</string>
+    <string name="auth_replace_body">The old key is removed from Peel on all your devices. Its codes stop showing in Peel, and two-factor authentication stays on at the service.</string>
+    <string name="auth_replace_action">Replace</string>
 </resources>

@@ -62,4 +62,9 @@
     <string name="auth_err_migration_unsupported">尚不支持 Google Authenticator 批量导出。请逐个扫描设置二维码或输入设置密钥。</string>
     <string name="scan_label_authenticator">身份验证器</string>
     <string name="scan_label_authenticator_issuer">身份验证器 · %1$s</string>
+    <string name="auth_added_toast">已添加账户。</string>
+    <string name="auth_confirm_copy">复制验证码</string>
+    <string name="auth_replace_title">替换 %1$s？</string>
+    <string name="auth_replace_body">旧密钥将从你所有设备上的 Peel 中移除。Peel 不再显示它的验证码，该服务上的双重验证仍保持开启。</string>
+    <string name="auth_replace_action">替换</string>
 </resources>

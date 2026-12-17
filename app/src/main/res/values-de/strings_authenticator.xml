@@ -62,4 +62,9 @@
     <string name="auth_err_migration_unsupported">Der Massenexport aus Google Authenticator wird noch nicht unterstützt. Scanne jeden QR-Code einzeln oder gib den Einrichtungsschlüssel ein.</string>
     <string name="scan_label_authenticator">Authenticator</string>
     <string name="scan_label_authenticator_issuer">Authenticator · %1$s</string>
+    <string name="auth_added_toast">Konto hinzugefügt.</string>
+    <string name="auth_confirm_copy">Code kopieren</string>
+    <string name="auth_replace_title">%1$s ersetzen?</string>
+    <string name="auth_replace_body">Der alte Schlüssel wird auf allen deinen Geräten aus Peel entfernt. Seine Codes werden in Peel nicht mehr angezeigt, und die Zwei-Faktor-Authentifizierung bleibt beim Dienst aktiv.</string>
+    <string name="auth_replace_action">Ersetzen</string>
 </resources>

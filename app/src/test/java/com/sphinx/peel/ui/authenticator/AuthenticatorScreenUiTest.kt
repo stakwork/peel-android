@@ -2,6 +2,8 @@ package com.sphinx.peel.ui.authenticator
 
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -409,7 +411,13 @@ class AuthenticatorScreenUiTest {
         // Secret has NOT been overwritten before explicit choice.
         assertEquals(stadeumUri.secret, backend.entries().single().secret)
 
+        // Replace removes the old key on every device: asked first, nothing changed yet.
         rule.onNodeWithText("Replace existing").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Replace Stadeum DevOps?").assertExists()
+        assertEquals(stadeumUri.secret, backend.entries().single().secret)
+
+        rule.onNodeWithText("Replace").performClick()
         rule.waitForIdle()
         assertEquals(1, backend.entries().size)
         assertEquals(rotatedUri.secret, backend.entries().single().secret)
@@ -474,7 +482,7 @@ class AuthenticatorScreenUiTest {
     }
 
     @Test
-    fun `manual entry validates and opens confirmation dialog and clock skew banner renders`() {
+    fun `manual entry is saved at once without a confirmation and clock skew banner renders`() {
         val backend = FakeBackend(initialClockSkew = 45L)
         rule.setContent {
             PeelTheme {
@@ -502,12 +510,110 @@ class AuthenticatorScreenUiTest {
         rule.onNodeWithText("Continue").performClick()
         rule.waitForIdle()
 
-        rule.onNodeWithText("Add authenticator").assertExists()
-        rule.onNodeWithText("Short setup key").assertDoesNotExist()
-        rule.onNodeWithText("Add account").performClick()
-        rule.waitForIdle()
-
+        rule.onNodeWithText("Add authenticator").assertDoesNotExist()
         assertEquals(1, backend.entries().size)
         assertEquals("GitHub", backend.entries().single().issuer)
+    }
+
+    @Test
+    fun `a scanned account that clashes asks before saving`() {
+        val backend = FakeBackend(initialEntries = listOf(stadeumUri))
+        rule.setContent {
+            PeelTheme {
+                AuthenticatorScreen(
+                    backend = backend,
+                    onBack = {},
+                    gate = AuthenticatorGate { true },
+                    onCopyCode = {},
+                    nowMillis = { fixedNowMs },
+                    idleTimeoutMs = 0L,
+                    liveTick = false,
+                    ioDispatcher = Dispatchers.Unconfined,
+                    scannerContent = { onParsed, _ -> LaunchedEffect(Unit) { onParsed(rotatedUri) } },
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithContentDescription("Add authenticator account").performClick()
+        rule.onNodeWithText("Scan QR code").performClick()
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Account already exists").assertExists()
+        assertEquals(stadeumUri.secret, backend.entries().single().secret)
+    }
+
+    @Test
+    fun `the camera permission pause keeps the scanner open but going to the background locks`() {
+        val backend = FakeBackend(initialEntries = listOf(stadeumUri))
+        val owner = FakeLifecycleOwner()
+        rule.setContent {
+            PeelTheme {
+                CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                    AuthenticatorScreen(
+                        backend = backend,
+                        onBack = {},
+                        gate = AuthenticatorGate { true },
+                        onCopyCode = {},
+                        nowMillis = { fixedNowMs },
+                        idleTimeoutMs = 0L,
+                        liveTick = false,
+                        ioDispatcher = Dispatchers.Unconfined,
+                        scannerContent = { _, _ -> Text("Fake scanner") },
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Add authenticator account").performClick()
+        rule.onNodeWithText("Scan QR code").performClick()
+        rule.waitForIdle()
+
+        rule.runOnUiThread { owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Fake scanner").assertExists()
+
+        rule.runOnUiThread { owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Fake scanner").assertDoesNotExist()
+        rule.onNodeWithText("Authenticator is locked").assertExists()
+    }
+
+    @Test
+    fun `a lock while confirming keeps the account for after the next unlock`() {
+        val backend = FakeBackend()
+        val owner = FakeLifecycleOwner()
+        var pending by mutableStateOf<TotpUri?>(stadeumUri)
+        rule.setContent {
+            PeelTheme {
+                CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                    AuthenticatorScreen(
+                        backend = backend,
+                        pendingUri = pending,
+                        onConsumePendingUri = { pending = null },
+                        onBack = {},
+                        gate = AuthenticatorGate { true },
+                        onCopyCode = {},
+                        nowMillis = { fixedNowMs },
+                        idleTimeoutMs = 0L,
+                        liveTick = false,
+                        ioDispatcher = Dispatchers.Unconfined,
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Add authenticator").assertExists()
+
+        rule.runOnUiThread { owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Add authenticator").assertDoesNotExist()
+        rule.onNodeWithText("Authenticator is locked").assertExists()
+
+        rule.runOnUiThread { owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME) }
+        rule.onNodeWithText("Unlock").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Add authenticator").assertExists()
+        assertTrue(backend.entries().isEmpty())
     }
 }
