@@ -37,11 +37,25 @@ internal data class RestoreCursor(
     /// How many contacts the server said it holds (an item count, not an
     /// index), kept so a resume can show the Contacts progress. Null: unknown.
     val contactsTotal: Long? = null,
-    /// Items the contacts run has fetched so far (a resumed run's progress
-    /// starts here, not at 0).
+    /// How many messages the server said it holds (an item count, not an
+    /// index), kept so the Messages progress counts items across a resume.
+    /// Null: unknown (falls back to server index space).
+    val messagesTotal: Long? = null,
+    /// Items the active run has fetched so far (a resumed run's progress
+    /// starts here, not at 0). Resets to 0 when moving from contacts to
+    /// messages via [following].
     val fetched: Long = 0,
 ) {
     enum class Phase(val code: String) { CONTACTS("C"), MESSAGES("M") }
+
+    /// How many items the active run will fetch, when counted (a restore's
+    /// contacts and messages). `end` is then only a server index, to know
+    /// when to stop paging.
+    val total: Long?
+        get() = when (phase) {
+            Phase.CONTACTS -> contactsTotal
+            Phase.MESSAGES -> messagesTotal
+        }
 
     /// No more pages to ask for: `next` is past the highest index.
     val isPastEnd: Boolean get() = end != null && next > end
@@ -53,32 +67,52 @@ internal data class RestoreCursor(
     fun advanced(reached: Long, items: Long = 0): RestoreCursor =
         if (reached + 1 > next) copy(next = reached + 1, fetched = fetched + items) else this
 
+    /// Progress for the active run: counted against [total] (clamped so
+    /// server off-by-one or mid-restore arrivals never exceed 100%) when
+    /// [total] is known, falling back to server index space ([reached]
+    /// against [end]) otherwise.
+    fun progress(reached: Long? = null): RestoreCount =
+        total?.let { RestoreCount(minOf(fetched, it), it) }
+            ?: RestoreCount(reached ?: next, end)
+
     /// The run that follows this one finishing, or null when it was the last.
     fun following(): RestoreCursor? =
-        if (phase == Phase.CONTACTS && thenMessages) RestoreCursor(Phase.MESSAGES, 0, messagesEnd, contactsTotal = contactsTotal, fetched = fetched) else null
+        if (phase == Phase.CONTACTS && thenMessages) {
+            RestoreCursor(
+                Phase.MESSAGES,
+                0,
+                messagesEnd,
+                contactsTotal = contactsTotal,
+                messagesTotal = messagesTotal,
+                fetched = 0,
+            )
+        } else {
+            null
+        }
 
     fun encode(): String = listOf(
         VERSION, phase.code, next, end ?: "", if (thenMessages) "1" else "0", messagesEnd ?: "",
-        contactsTotal ?: "", fetched,
+        contactsTotal ?: "", messagesTotal ?: "", fetched,
     ).joinToString("|")
 
     companion object {
-        private const val VERSION = "2"
+        private const val VERSION = "3"
 
         /// Null for nothing stored or anything this version cannot read
         /// (a restore then starts from its counts, as it always did).
         fun decode(text: String?): RestoreCursor? {
             if (text.isNullOrEmpty()) return null
             val parts = text.split("|")
-            if (parts.size != 8 || parts[0] != VERSION) return null
+            if (parts.size != 9 || parts[0] != VERSION) return null
             val phase = Phase.values().firstOrNull { it.code == parts[1] } ?: return null
             val next = parts[2].toLongOrNull()?.takeIf { it >= 0 } ?: return null
             val end = parts[3].takeIf { it.isNotEmpty() }?.let { it.toLongOrNull() ?: return null }
             val then = when (parts[4]) { "1" -> true; "0" -> false; else -> return null }
             val messagesEnd = parts[5].takeIf { it.isNotEmpty() }?.let { it.toLongOrNull() ?: return null }
             val contactsTotal = parts[6].takeIf { it.isNotEmpty() }?.let { it.toLongOrNull()?.takeIf { n -> n >= 0 } ?: return null }
-            val fetched = parts[7].toLongOrNull()?.takeIf { it >= 0 } ?: return null
-            return RestoreCursor(phase, next, end, then, messagesEnd, contactsTotal, fetched)
+            val messagesTotal = parts[7].takeIf { it.isNotEmpty() }?.let { it.toLongOrNull()?.takeIf { n -> n >= 0 } ?: return null }
+            val fetched = parts[8].toLongOrNull()?.takeIf { it >= 0 } ?: return null
+            return RestoreCursor(phase, next, end, then, messagesEnd, contactsTotal, messagesTotal, fetched)
         }
 
         /// A restore: contacts first (one message per contact key), then
@@ -89,10 +123,16 @@ internal data class RestoreCursor(
             return when {
                 counts.firstForEachKey > 0 -> RestoreCursor(
                     Phase.CONTACTS, 0, counts.firstForEachKeyHighestIndex,
-                    thenMessages = hasMessages, messagesEnd = counts.totalHighestIndex.takeIf { hasMessages },
+                    thenMessages = hasMessages,
+                    messagesEnd = counts.totalHighestIndex.takeIf { hasMessages },
                     contactsTotal = counts.firstForEachKey,
+                    messagesTotal = counts.total.takeIf { hasMessages },
                 )
-                hasMessages -> RestoreCursor(Phase.MESSAGES, 0, counts.totalHighestIndex, contactsTotal = 0)
+                hasMessages -> RestoreCursor(
+                    Phase.MESSAGES, 0, counts.totalHighestIndex,
+                    contactsTotal = 0,
+                    messagesTotal = counts.total,
+                )
                 else -> null
             }
         }
