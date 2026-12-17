@@ -23,6 +23,7 @@ const val GROUP_LEAVE_MESSAGE_TYPE = 15
 const val GROUP_KICK_MESSAGE_TYPE = 16
 const val MEMBER_REQUEST_MESSAGE_TYPE = 19
 const val MEMBER_REJECT_MESSAGE_TYPE = 21
+const val TRIBE_DELETE_MESSAGE_TYPE = 22
 
 /// Reading the member list, working out who is waiting to be let in, and the bodies of the
 /// messages that approve, reject, kick and leave. Pure, so JVM-tested.

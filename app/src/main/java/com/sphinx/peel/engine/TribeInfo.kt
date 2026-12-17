@@ -65,6 +65,12 @@ data class TribeInfo(
         /// tribe's own row, charging every later send to it accordingly.
         class MismatchException(pubkey: String) : Exception("the tribes registry answered for a different tribe than $pubkey")
 
+        /// The registry answered without the tribe (PeelCore's `TribeInfo.NotServed`).
+        /// A deleted or unknown tribe is answered with 404, or 500 by the current tribes server.
+        class NotServedException(val status: Int) : Exception("the tribes server does not know this tribe (HTTP $status)") {
+            val isGone: Boolean get() = status == 404 || status == 500
+        }
+
         /// A registry answer read: `GET /tribes/<pubkey or uuid>`'s body.
         fun parse(body: String): TribeInfo {
             val root = JSONObject(body)
@@ -114,6 +120,8 @@ data class TribeInfo(
             connection.connectTimeout = 10_000
             connection.readTimeout = 10_000
             val body = try {
+                val code = connection.responseCode
+                if (code !in 200..299) throw NotServedException(code)
                 connection.inputStream.bufferedReader().use { it.readText() }
             } finally {
                 connection.disconnect()

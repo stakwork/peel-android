@@ -3,6 +3,7 @@ package com.sphinx.peel.engine
 import com.sphinx.peel.storage.MessageRow
 import com.sphinx.peel.storage.Setting
 import com.sphinx.peel.storage.Storage
+import com.sphinx.peel.storage.TribeStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -45,7 +46,7 @@ object OwnedTribes {
 fun Engine.ownsTribe(chat: String, info: TribeInfo?): Boolean =
     OwnedTribes.owns(accountKey, chat, info?.ownerPubkey, OwnedTribes.decode(storage.value(Setting.OWNED_TRIBES)))
 
-private fun Engine.setOwned(chat: String, owned: Boolean) {
+internal fun Engine.setOwned(chat: String, owned: Boolean) {
     val now = OwnedTribes.decode(storage.value(Setting.OWNED_TRIBES))
     val next = if (owned) now + chat else now - chat
     storage.apply(Storage.Commit(settings = mapOf(Setting.OWNED_TRIBES to OwnedTribes.encode(next))))
@@ -63,6 +64,11 @@ suspend fun Engine.tribeInfo(chat: String): TribeInfo {
 private fun Engine.rememberTribe(info: TribeInfo) {
     storage.upsertContact(info.pubkey, null, null, isTribe = true, ready = true)
     storage.updateTribeInfo(info.pubkey, info.name, info.img, info.pricePerMessageMsat, info.escrowMsat, pin = info.pin)
+    storage.updateTribeMembership(
+        info.pubkey,
+        left = false,
+        status = if (info.isPrivate == true) TribeStatus.PENDING else TribeStatus.ACTIVE,
+    )
     info.isPrivate?.let { recordTribePrivacy(info.pubkey, it) }
 }
 
@@ -88,9 +94,10 @@ suspend fun Engine.lookupTribe(input: String): JoinOffer {
     } catch (e: Exception) {
         throw TribeRefused("Could not find that tribe on $host.")
     }
+    if (info.deleted) throw TribeRefused("That tribe has been deleted.")
     if (target.pubkey != null && info.pubkey != target.pubkey) throw TribeRefused("The tribes server answered for a different tribe.")
     val known = storage.contact(info.pubkey)
-    return JoinOffer(info, ChatDetails.joinPrice(info.priceToJoinMsat).msat, known != null && known.isTribe && known.ready)
+    return JoinOffer(info, ChatDetails.joinPrice(info.priceToJoinMsat).msat, TribeMembership.isMember(known))
 }
 
 /// Joins the tribe [offer] describes, paying its price to join (1 sat when it asks nothing, `ChatDetails.joinPrice`) through the
@@ -130,6 +137,7 @@ suspend fun Engine.createTribe(form: TribeForm): String {
     setOwned(pubkey, true)
     storage.upsertContact(pubkey, null, null, isTribe = true, ready = true)
     storage.updateTribeInfo(pubkey, form.name.trim(), form.img, form.pricePerMessageSat * 1_000L, form.escrowSat * 1_000L)
+    storage.updateTribeMembership(pubkey, left = false, status = TribeStatus.ACTIVE)
     recordTribePrivacy(pubkey, form.approvalRequired)
     return pubkey
 }
@@ -152,20 +160,21 @@ suspend fun Engine.updateTribe(chat: String, form: TribeForm) {
     recordTribePrivacy(chat, form.approvalRequired)
 }
 
-/// Deletes a tribe this account owns, for everyone, and takes it off this device.
+/// Deletes a tribe this account owns, for everyone, and marks it left/deleted on this device.
 suspend fun Engine.deleteTribe(chat: String) {
     if (!isConnected) throw NotConnectedException()
     val seed = seed
     run { time, state -> coreDeleteTribe(seed, time, state, coreGetDefaultTribeServer(state), chat) }
     setOwned(chat, false)
-    storage.removeChat(chat)
+    storage.updateTribeMembership(chat, left = true, status = TribeStatus.DELETED)
 }
 
-/// Leaves a tribe: tells it (a type-15 message, paying the tribe's usual message price) and takes
-/// it off this device. An owner deletes instead ([deleteTribe]).
+/// Leaves a tribe: tells it (a type-15 message, paying the tribe's usual message price) and marks
+/// it left on this device so later forwarded messages are dropped. An owner deletes instead ([deleteTribe]).
 suspend fun Engine.leaveTribe(chat: String) {
     sendTribeCommand(chat, GROUP_LEAVE_MESSAGE_TYPE, TribeMembers.leaveBody(), store = false)
-    storage.removeChat(chat)
+    val currentStatus = storage.contact(chat)?.tribeStatus ?: TribeStatus.ACTIVE
+    storage.updateTribeMembership(chat, left = true, status = currentStatus)
 }
 
 // MARK: - Members
