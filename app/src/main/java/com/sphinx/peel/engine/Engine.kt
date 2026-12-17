@@ -2899,10 +2899,6 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     private val heldTribes = HeldTribeBuffer<Msg>()
     private val echoedTribeAliases = HashMap<String, MutableSet<String>>()
     private var echoedAliasesLoaded = false
-    @Volatile private var contactsByChildIndex: Map<ULong, String> = emptyMap()
-    private val heldTribes = HeldTribeBuffer<Msg>()
-    private val echoedTribeAliases = HashMap<String, MutableSet<String>>()
-    private var echoedAliasesLoaded = false
 
     /// The account's own name and photo, from the messages it sent (peel's
     /// `recoverOwnProfile`): the server keeps no profile. Only what is not
