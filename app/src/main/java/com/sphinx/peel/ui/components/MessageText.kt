@@ -2,26 +2,46 @@ package com.sphinx.peel.ui.components
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -32,25 +52,34 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sphinx.peel.engine.LinkMetadataParser
+import com.sphinx.peel.engine.Mentions
 import com.sphinx.peel.engine.MessageMarkup
 import com.sphinx.peel.engine.MessageMarkup.Block
 import com.sphinx.peel.engine.MessageMarkup.Emphasis
+import com.sphinx.peel.engine.MessageMarkup.Inline
 import com.sphinx.peel.engine.MessageMarkup.Kind
-import com.sphinx.peel.engine.Mentions
+import com.sphinx.peel.engine.PublicAppLink
+import com.sphinx.peel.ui.apps.LocalLinkOpener
+import com.sphinx.peel.ui.apps.LocalWebSheetOpener
+import com.sphinx.peel.ui.apps.openInBrowser
 import com.sphinx.peel.ui.theme.Theme
 
 /// Message text as `MessageMarkup` reads it: links, mentions, inline code and
 /// emphasis marked, list items with a hanging indent, headings larger, quotes
 /// behind a bar, ``` blocks as code. Drawn like peel's `Apps/Shared/MessageText.swift`.
 /// `myAliases` are what a mention of you looks like (`Mentions.ownAliases`);
-/// empty in the agent chat. `maxLines` caps each paragraph (a list row's preview). Only https links open, through the app's link handler (`LocalLinkOpener`) or ACTION_VIEW; a long
-/// press anywhere else falls through to the row (the message menu).
+/// empty in the agent chat. `maxLines` caps each paragraph (a list row's preview).
+/// In full messages (`maxLines == Int.MAX_VALUE`), web links render as tinted link
+/// object blocks (favicon, hostname, shortened page title, sidebar/in-app icon, and
+/// browser-tab arrow).
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MessageText(
     text: String,
@@ -60,13 +89,11 @@ fun MessageText(
     color: Color = Theme.colors.text,
     maxLines: Int = Int.MAX_VALUE,
 ) {
-    // Never a whole long message (iOS `ChatRow.longPreview`): lists that draw message text (Mentions, Threads) get its bounded
-    // start; the chat row draws the same with "Show more", and the reader draws it in pieces.
     val blocks = remember(text) { MessageMarkup.blocks(MessageMarkup.preview(text)?.text ?: text) }
     val palette = Theme.colors
     val context = LocalContext.current
-    // The app's one link handler (a tribe or `peel://open` link opens in Peel), else the system's.
-    val linkOpener = com.sphinx.peel.ui.apps.LocalLinkOpener.current
+    val linkOpener = LocalLinkOpener.current
+    val webSheetOpener = LocalWebSheetOpener.current
     val openLink = remember(context, linkOpener) {
         { url: String ->
             if (linkOpener != null) {
@@ -80,21 +107,71 @@ fun MessageText(
             }
         }
     }
+    val openExternal = remember(context) { { url: String -> openInBrowser(context, url) } }
+    val openInSidebar = remember(webSheetOpener, openLink) {
+        { url: String ->
+            if (webSheetOpener != null) {
+                webSheetOpener(url)
+            } else {
+                openLink(url)
+            }
+        }
+    }
     val base = style.fontSize.takeIf { it != TextUnit.Unspecified } ?: 14.sp
     val body = style.copy(color = color, lineHeight = (base.value * 1.4f).sp)
+    val useLinkBlocks = maxLines == Int.MAX_VALUE
+
     @Composable
     fun line(source: String, size: TextUnit = base, weight: FontWeight? = null, modifier: Modifier = Modifier) {
-        val annotated = remember(source, myAliases, palette, base) {
-            attributed(source, myAliases, palette, base, openLink)
+        val segments = remember(source, useLinkBlocks) {
+            if (useLinkBlocks) splitLinkSegments(MessageMarkup.inlines(source)) else null
         }
-        Text(
-            annotated,
-            style = body.copy(fontSize = size, fontWeight = weight, lineHeight = (size.value * 1.4f).sp),
-            maxLines = maxLines,
-            overflow = TextOverflow.Ellipsis,
-            modifier = modifier,
-        )
+        val hasLinkBlocks = segments != null && segments.any { it is LineSegment.Links }
+        if (!hasLinkBlocks) {
+            val annotated = remember(source, myAliases, palette, base) {
+                attributed(source, myAliases, palette, base, openLink)
+            }
+            Text(
+                annotated,
+                style = body.copy(fontSize = size, fontWeight = weight, lineHeight = (size.value * 1.4f).sp),
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis,
+                modifier = modifier,
+            )
+        } else {
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                for (segment in segments) {
+                    when (segment) {
+                        is LineSegment.TextRun -> {
+                            val annotated = remember(segment.inlines, myAliases, palette, base) {
+                                attributedInlines(segment.inlines, myAliases, palette, base, openLink)
+                            }
+                            Text(
+                                annotated,
+                                style = body.copy(fontSize = size, fontWeight = weight, lineHeight = (size.value * 1.4f).sp),
+                            )
+                        }
+                        is LineSegment.Links -> {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                for (item in segment.items) {
+                                    LinkObjectBlock(
+                                        url = item.url,
+                                        customLabel = item.label,
+                                        onOpenSidebar = { openInSidebar(item.url) },
+                                        onOpenExternal = { openExternal(item.url) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
+
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         for (block in blocks) {
             when (block) {
@@ -141,6 +218,262 @@ fun MessageText(
     }
 }
 
+private data class WebLinkItem(val url: String, val label: String?)
+
+private sealed interface LineSegment {
+    data class TextRun(val inlines: List<Inline>) : LineSegment
+    data class Links(val items: List<WebLinkItem>) : LineSegment
+}
+
+private fun splitLinkSegments(inlines: List<Inline>): List<LineSegment> {
+    val result = mutableListOf<LineSegment>()
+    val textBuffer = mutableListOf<Inline>()
+    val linkBuffer = mutableListOf<WebLinkItem>()
+
+    fun flushText() {
+        val trimmed = trimEdgeWhitespace(textBuffer)
+        if (trimmed.isNotEmpty()) result.add(LineSegment.TextRun(trimmed))
+        textBuffer.clear()
+    }
+
+    fun flushLinks() {
+        if (linkBuffer.isNotEmpty()) {
+            result.add(LineSegment.Links(linkBuffer.toList()))
+            linkBuffer.clear()
+        }
+    }
+
+    for (inline in inlines) {
+        val item = webLinkItem(inline)
+        if (item != null) {
+            if (textBuffer.isNotEmpty()) {
+                val onlySpace = textBuffer.all { it.kind == null && it.text.isBlank() }
+                if (onlySpace && linkBuffer.isNotEmpty()) {
+                    textBuffer.clear()
+                } else {
+                    flushLinks()
+                    flushText()
+                }
+            }
+            linkBuffer.add(item)
+        } else {
+            if (linkBuffer.isNotEmpty()) {
+                if (inline.kind == null && inline.text.isBlank()) {
+                    textBuffer.add(inline)
+                    continue
+                }
+                flushLinks()
+            }
+            textBuffer.add(inline)
+        }
+    }
+    flushLinks()
+    flushText()
+    return result
+}
+
+private fun webLinkItem(inline: Inline): WebLinkItem? = when (val kind = inline.kind) {
+    is Kind.Link -> {
+        if (LinkMetadataParser.isWebUrl(kind.url) && PublicAppLink.parse(kind.url) == null) {
+            WebLinkItem(kind.url, null)
+        } else {
+            null
+        }
+    }
+    is Kind.NamedLink -> {
+        if (LinkMetadataParser.isWebUrl(kind.url) && PublicAppLink.parse(kind.url) == null) {
+            WebLinkItem(kind.url, inline.text.trim().takeIf { it.isNotEmpty() })
+        } else {
+            null
+        }
+    }
+    else -> null
+}
+
+private fun trimEdgeWhitespace(inlines: List<Inline>): List<Inline> {
+    val items = inlines.toMutableList()
+    while (items.isNotEmpty() && items.first().kind == null) {
+        val first = items.first()
+        val trimmed = first.text.trimStart()
+        if (trimmed.isEmpty()) {
+            items.removeAt(0)
+        } else {
+            items[0] = first.copy(text = trimmed)
+            break
+        }
+    }
+    while (items.isNotEmpty() && items.last().kind == null) {
+        val last = items.last()
+        val trimmed = last.text.trimEnd()
+        if (trimmed.isEmpty()) {
+            items.removeAt(items.lastIndex)
+        } else {
+            items[items.lastIndex] = last.copy(text = trimmed)
+            break
+        }
+    }
+    return items
+}
+
+/// A tinted link object block: site favicon (with clean globe fallback), hostname,
+/// shortened page title, sidebar/in-app icon, and external browser-tab arrow.
+@Composable
+private fun LinkObjectBlock(
+    url: String,
+    customLabel: String?,
+    onOpenSidebar: () -> Unit,
+    onOpenExternal: () -> Unit,
+) {
+    val palette = Theme.colors
+    LaunchedEffect(url) { LinkPreviewCache.load(url) }
+    val entry = LinkPreviewCache.entries[url]
+    val host = remember(url) { LinkMetadataParser.displayHost(url) }
+    val fallbackPath = remember(url) { LinkMetadataParser.fallbackPath(url) }
+    val rawTitle = customLabel ?: entry?.title ?: fallbackPath
+    val shownTitle = rawTitle?.let { LinkMetadataParser.shortenedTitle(it, limit = 44) }
+    val isFallbackPath = customLabel == null && entry?.title == null && shownTitle != null
+    val shape = RoundedCornerShape(7.dp)
+
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(palette.linkBlockFill)
+            .border(1.dp, palette.linkBlockBorder, shape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .clickable(role = Role.Button, onClick = onOpenSidebar)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val favicon = entry?.favicon
+            if (favicon != null) {
+                Image(
+                    bitmap = favicon,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(14.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                )
+            } else {
+                GlobeGlyph(color = palette.secondaryText)
+            }
+            Text(
+                text = host,
+                color = palette.link,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
+            if (!shownTitle.isNullOrEmpty()) {
+                Text(
+                    text = "·",
+                    color = palette.secondaryText.copy(alpha = 0.6f),
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                )
+                Text(
+                    text = shownTitle,
+                    color = if (isFallbackPath) palette.secondaryText else palette.text,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 165.dp),
+                )
+            }
+        }
+        Box(
+            Modifier
+                .width(1.dp)
+                .height(16.dp)
+                .background(palette.linkBlockDivider),
+        )
+        Row(
+            modifier = Modifier.padding(horizontal = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .clickable(role = Role.Button, onClick = onOpenSidebar)
+                    .semantics { contentDescription = "Open $host in sidebar" },
+                contentAlignment = Alignment.Center,
+            ) {
+                SidebarGlyph(color = palette.secondaryText)
+            }
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .clickable(role = Role.Button, onClick = onOpenExternal)
+                    .semantics { contentDescription = "Open $host in browser tab" },
+                contentAlignment = Alignment.Center,
+            ) {
+                ExternalArrowGlyph(color = palette.secondaryText)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlobeGlyph(color: Color) {
+    Canvas(Modifier.size(13.dp)) {
+        val stroke = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val r = size.minDimension / 2f - 1f
+        val c = Offset(size.width / 2f, size.height / 2f)
+        drawCircle(color = color, radius = r, center = c, style = stroke)
+        drawLine(color = color, start = Offset(c.x - r, c.y), end = Offset(c.x + r, c.y), strokeWidth = 1.1.dp.toPx())
+        drawOval(
+            color = color,
+            topLeft = Offset(c.x - r * 0.45f, c.y - r),
+            size = Size(r * 0.9f, r * 2f),
+            style = stroke,
+        )
+    }
+}
+
+@Composable
+private fun SidebarGlyph(color: Color) {
+    Canvas(Modifier.size(13.dp)) {
+        val w = size.width
+        val h = size.height
+        val inset = 1.dp.toPx()
+        val stroke = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(inset, inset),
+            size = Size(w - inset * 2, h - inset * 2),
+            cornerRadius = CornerRadius(2.dp.toPx()),
+            style = stroke,
+        )
+        val splitX = inset + (w - inset * 2) * 0.65f
+        drawLine(
+            color = color,
+            start = Offset(splitX, inset),
+            end = Offset(splitX, h - inset),
+            strokeWidth = 1.3.dp.toPx(),
+        )
+    }
+}
+
+@Composable
+private fun ExternalArrowGlyph(color: Color) {
+    Canvas(Modifier.size(13.dp)) {
+        val w = size.width
+        val h = size.height
+        val pad = 2.5.dp.toPx()
+        val sw = 1.4.dp.toPx()
+        drawLine(color, Offset(pad, h - pad), Offset(w - pad, pad), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.38f, pad), Offset(w - pad, pad), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w - pad, pad), Offset(w - pad, h * 0.62f), strokeWidth = sw, cap = StrokeCap.Round)
+    }
+}
+
 /// One line of block text with its inline markup styled
 /// (`MessageMarkup.inlines`): https links in the link colour, as
 /// `linkLabel` words them, mentions as a soft chip (gold for you and @all),
@@ -153,12 +486,20 @@ internal fun attributed(
     palette: com.sphinx.peel.ui.theme.PeelPalette,
     size: TextUnit,
     openLink: (String) -> Unit,
+): AnnotatedString = attributedInlines(MessageMarkup.inlines(text), myAliases, palette, size, openLink)
+
+internal fun attributedInlines(
+    inlines: List<Inline>,
+    myAliases: Set<String>,
+    palette: com.sphinx.peel.ui.theme.PeelPalette,
+    size: TextUnit,
+    openLink: (String) -> Unit,
 ): AnnotatedString = buildAnnotatedString {
     fun link(url: String) = LinkAnnotation.Url(
         url,
         TextLinkStyles(SpanStyle(color = palette.link)),
     ) { openLink(url) }
-    for (inline in MessageMarkup.inlines(text)) {
+    for (inline in inlines) {
         val emphasis = SpanStyle(
             fontWeight = if (Emphasis.BOLD in inline.emphasis) FontWeight.Bold else null,
             fontStyle = if (Emphasis.ITALIC in inline.emphasis) FontStyle.Italic else null,

@@ -19,6 +19,10 @@ val LocalLinkOpener = staticCompositionLocalOf<LinkOpener?> { null }
 /// it when its workspace is no longer in use. The default opens nothing.
 val LocalPageOpener = staticCompositionLocalOf<(OrgPageRequest) -> Unit> { {} }
 
+/// Opens an external web URL inside Peel's in-app web sheet (the sidebar/in-app
+/// action on a message link block). Null when no host is present.
+val LocalWebSheetOpener = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
 /// An address in the system's browser (a link that is not Peel's to open).
 fun openInBrowser(context: Context, url: String) {
     try {
