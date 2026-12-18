@@ -148,11 +148,13 @@ import kotlinx.coroutines.flow.map
 import com.sphinx.peel.engine.Engine
 import com.sphinx.peel.engine.TimeZones
 import com.sphinx.peel.engine.TribeInfo
+import com.sphinx.peel.engine.canPinInTribe
 import com.sphinx.peel.engine.isPinnable
 import com.sphinx.peel.engine.ownsTribe
 import com.sphinx.peel.engine.pinMessage
 import com.sphinx.peel.engine.tribeInfo
 import com.sphinx.peel.engine.SendRetry
+import com.sphinx.peel.storage.ContactRow
 import com.sphinx.peel.storage.MessageRow
 import com.sphinx.peel.storage.Storage
 import com.sphinx.peel.ui.components.Avatar
@@ -523,8 +525,8 @@ fun ConversationScreen(
         return
     }
 
-    // A tribe's registry entry: who owns it (the owner can pin) and which message is pinned.
-    // The pinned uuid itself is persisted in SQLite (`contact.pin`) and kept in sync by
+    // A tribe's registry entry: who owns it, whether anyone can pin, and which message is pinned.
+    // Both `pin` and `allowAnyonePin` are persisted in SQLite (`contact`) and kept in sync by
     // registry fetches, `Engine.pinMessage`, and registry refreshes triggered by live
     // `TribeRecord` (type 35) signals.
     val contactsVersion by storage.contactsVersion.collectAsState()
@@ -532,12 +534,24 @@ fun ConversationScreen(
         value = if (isTribe) withContext(Dispatchers.IO) { runCatching { engine.tribeInfo(chat) }.getOrNull() } else null
     }
     val isTribeOwner = isTribe && engine.ownsTribe(chat, registry)
-    val pinned by produceState<String?>(null, chat, isTribe, contactsVersion) {
-        value = if (isTribe) withContext(Dispatchers.Default) { storage.contact(chat)?.pin } else null
+    val tribeContact by produceState<ContactRow?>(null, chat, isTribe, contactsVersion) {
+        value = if (isTribe) withContext(Dispatchers.Default) { storage.contact(chat) } else null
     }
+    val pinned = tribeContact?.pin
+    val canPin = isTribe && canPinInTribe(tribeContact, isOwner = isTribeOwner)
     LaunchedEffect(registry) {
-        registry?.let { info ->
-            withContext(Dispatchers.Default) { storage.updateTribePin(chat, info.pin) }
+        registry?.takeIf { !it.deleted }?.let { info ->
+            withContext(Dispatchers.Default) {
+                storage.updateTribeInfo(
+                    chat,
+                    info.name,
+                    info.img,
+                    info.pricePerMessageMsat,
+                    info.escrowMsat,
+                    pin = info.pin,
+                    allowAnyonePin = info.allowAnyonePin,
+                )
+            }
         }
     }
     val pinnedEntry by produceState<Pair<MessageRow, String?>?>(null, chat, pinned, messages.size) {
@@ -553,7 +567,7 @@ fun ConversationScreen(
         scope.launch {
             error = null
             try {
-                engine.pinMessage(chat, uuid)
+                engine.pinMessage(chat, uuid, isOwner = isTribeOwner)
             } catch (e: Exception) {
                 error = e.message ?: context.str(R.string.conv_err_pin)
             }
@@ -728,7 +742,7 @@ fun ConversationScreen(
                             )
                         }
                     }
-                    if (isTribeOwner) {
+                    if (canPin) {
                         TextButton(onClick = { setPin(null) }) {
                             Text(stringResource(R.string.conv_unpin), color = Theme.colors.accent)
                         }
@@ -910,7 +924,7 @@ fun ConversationScreen(
                     onJoinCall = { link -> onJoinCall(chat, title, link, false) },
                     onDelete = { deleteMessage(row) },
                     pinned = row.uuid != null && row.uuid == pinned,
-                    onPin = if (isTribeOwner && row.isPinnable()) ({ setPin(if (row.uuid == pinned) null else row.uuid) }) else null,
+                    onPin = if (canPin && row.isPinnable()) ({ setPin(if (row.uuid == pinned) null else row.uuid) }) else null,
                     onMoneyError = { error = it },
                     highlight = highlight.alphaFor(row.uuid),
                 )

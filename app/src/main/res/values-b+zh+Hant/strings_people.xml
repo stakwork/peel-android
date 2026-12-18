@@ -115,6 +115,8 @@
     <string name="ppl_unlisted_detail">不會出現在部落目錄中；使用者需要透過連結加入。</string>
     <string name="ppl_approval">需要審核</string>
     <string name="ppl_approval_detail">私密：每位申請加入的成員都須經你核准。</string>
+    <string name="ppl_allow_anyone_pin">允許任何人釘選訊息</string>
+    <string name="ppl_allow_anyone_pin_detail">任何成員都可以釘選或取消釘選訊息。</string>
     <string name="ppl_create">建立</string>
     <string name="ppl_members_read_failed">無法讀取成員列表。</string>
     <string name="ppl_members_of">#%1$s 的成員</string>

@@ -2,9 +2,9 @@
 
 Source repo: https://github.com/stakwork/sphinx-rs
 
-Built from sphinx-rs commit: 70f3025db224828ddaba94367bd9c554a245fc37
+Built from sphinx-rs commit: b6375b67322bee26fffa77ee559533916b600f85
 
-That commit is the `v0.8.46` release tag — also what `sphinxrs/sphinxrs.lock`
+That commit is the `v0.8.47` release tag — also what `sphinxrs/sphinxrs.lock`
 pins (`scripts/build-ffi.sh`, which is how these binaries actually got here:
 downloaded from that release's own GitHub assets, not built locally). The
 lock is the automation-friendly record (a tag plus checksums
