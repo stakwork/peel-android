@@ -190,11 +190,14 @@ class BoxCalls(
     private var reads: Map<String, Read> by mutableStateOf(emptyMap())
     /// Whether the boxes are being asked.
     var reading: Boolean by mutableStateOf(false); private set
-    /// The call menu's options, one set for every chat (iOS `CallStartSettings`), as the last call left them or as changed since:
-    /// kept with the account ([open]) as they change and as a call starts.
-    var start: StartSettings by mutableStateOf(StartSettings()); private set
+    /// The call menu's options for each chat (iOS `CallStartSettings`), keyed by chat, as the last call in that chat left them or
+    /// as changed since: kept with the account ([open]) as they change and as a call starts.
+    var start: Map<String, StartSettings> by mutableStateOf(emptyMap()); private set
     /// Where [start] is kept: the open account's ([open]); none while no account is open.
     private var keep: ((String) -> Unit)? = null
+
+    /// The start-call options kept for [chat], or the defaults if none yet.
+    fun start(chat: String): StartSettings = start[chat] ?: StartSettings()
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private var current: Deferred<Unit>? = null
@@ -247,50 +250,52 @@ class BoxCalls(
         return boxes.asMember(box) { clientFor(it).talk(voice, TalkHome.newKey()) }
     }
 
-    /// The open account's kept [start] ([StartSettings.decode] of [saved]), and where changes to it go.
+    /// The open account's kept [start] ([StartSettings.decodeMap] of [saved]), and where changes to it go.
     fun open(saved: String?, keep: (String) -> Unit) {
-        start = StartSettings.decode(saved)
+        start = StartSettings.decodeMap(saved)
         this.keep = keep
     }
 
     /// The account closed: nothing kept here.
     fun close() {
-        start = StartSettings()
+        start = emptyMap()
         keep = null
     }
 
-    private fun save(next: StartSettings) {
-        if (next == start) return
-        start = next
-        keep?.invoke(next.encode())
+    private fun save(chat: String, change: (StartSettings) -> StartSettings) {
+        val next = change(start(chat))
+        if (next == start[chat]) return
+        val updated = start + (chat to next)
+        start = updated
+        keep?.invoke(StartSettings.encodeMap(updated))
     }
 
-    /// The box a call brings Jamie from, in any chat ([source]: the one chosen in the call menu, No Jamie included, else
+    /// The box a call in [chat] brings Jamie from ([source]: the one chosen in [chat]'s call menu, No Jamie included, else
     /// [answersFrom], the tribe's "Answers from" as [TribeJamie.pick] gives it), while it is offered on [callServer]; else none.
-    fun pick(callServer: String, answersFrom: String? = null): BoxLink? =
-        source(start.jamie, answersFrom)?.let { url -> offered(callServer).firstOrNull { it.url == url } }
+    fun pick(chat: String, callServer: String, answersFrom: String? = null): BoxLink? =
+        source(start(chat).jamie, answersFrom)?.let { url -> offered(callServer).firstOrNull { it.url == url } }
 
-    /// Calls, in every chat, bring Jamie from [box], or none, whatever a tribe answers from. Also what a call that starts keeps.
-    fun choose(box: BoxLink?) = save(start.copy(jamie = box?.url ?: TribeJamie.NONE))
+    /// Calls in [chat] bring Jamie from [box], or none, whatever the tribe answers from. Also what a call that starts keeps.
+    fun choose(chat: String, box: BoxLink?) = save(chat) { it.copy(jamie = box?.url ?: TribeJamie.NONE) }
 
-    /// A call started bringing Jamie from [box], or none: kept for the next call, in any chat. A call that went without the box
-    /// chosen because it could not come now (not ready, not read yet) leaves the choice as it was; before any was made, a call
-    /// without Jamie keeps No Jamie.
-    fun started(box: BoxLink?) {
-        if (box != null || start.jamie == null) choose(box)
+    /// A call started in [chat] bringing Jamie from [box], or none: kept for the next call in [chat]. A call that went without the
+    /// box chosen because it could not come now (not ready, not read yet) leaves the choice as it was; before any was made in
+    /// [chat], a call without Jamie keeps No Jamie.
+    fun started(chat: String, box: BoxLink?) {
+        if (box != null || start(chat).jamie == null) choose(chat, box)
     }
 
     /// Whether [box] can record a call on the canvas, as it last said ([BoxCallStatus.records]): "Record on the canvas" is offered
     /// with it only then.
     fun recordable(box: BoxLink): Boolean = reads[key(box)]?.status?.records ?: false
 
-    /// Whether calls with Jamie are recorded on the canvas, in every chat: chosen ([StartSettings.record]), with a box that can
+    /// Whether calls in [chat] with Jamie are recorded on the canvas: chosen ([StartSettings.record]), with a box that can
     /// ([answersFrom] as for [pick]).
-    fun records(answersFrom: String? = null): Boolean =
-        start.record && source(start.jamie, answersFrom)?.let { url -> boxes.links.firstOrNull { it.url == url } }?.let(::recordable) == true
+    fun records(chat: String, answersFrom: String? = null): Boolean =
+        start(chat).record && source(start(chat).jamie, answersFrom)?.let { url -> boxes.links.firstOrNull { it.url == url } }?.let(::recordable) == true
 
-    /// "Record on the canvas", on or off for every chat.
-    fun record(on: Boolean) = save(start.copy(record = on))
+    /// "Record on the canvas", on or off for [chat].
+    fun record(chat: String, on: Boolean) = save(chat) { it.copy(record = on) }
 
     /// Brings Jamie from [box] into [link]'s call, before the link is posted (group-calls.md §5): the box's token makes the room.
     /// [link] must be encrypted; a box never joins a call in the clear. Jamie's identity there; throws why not, in words.
@@ -346,20 +351,45 @@ class BoxCalls(
     }
 }
 
-/// The call menu's options, one set for every chat (iOS `CallStartSettings`; docs/phases/56-box-group-calls.md): the Jamie calls
-/// bring ([jamie]: a box's address, or [TribeJamie.NONE] for No Jamie; null before any was chosen, when a tribe's "Answers from"
-/// decides), and whether a call with a box's Jamie is recorded on the canvas. Kept as `Setting.CALL_START_SETTINGS`.
+/// The call menu's options for one chat (iOS `CallStartSettings`; docs/phases/56-box-group-calls.md): the Jamie calls
+/// bring ([jamie]: a box's address, or [TribeJamie.NONE] for No Jamie; null before any was chosen in that chat, when a tribe's
+/// "Answers from" decides), and whether a call with a box's Jamie is recorded on the canvas. Kept per chat as
+/// `Setting.CALL_START_SETTINGS`.
 data class StartSettings(val jamie: String? = null, val record: Boolean = false) {
-    fun encode(): String = org.json.JSONObject().apply {
+    fun toJson(): org.json.JSONObject = org.json.JSONObject().apply {
         jamie?.let { put("jamie", it) }
         put("record", record)
-    }.toString()
+    }
+
+    fun encode(): String = toJson().toString()
 
     companion object {
+        private fun fromJson(json: org.json.JSONObject): StartSettings = StartSettings(
+            jamie = if (json.has("jamie") && !json.isNull("jamie")) json.optString("jamie") else null,
+            record = json.optBoolean("record"),
+        )
+
         /// What [encode] wrote; none, or what can't be read, is the defaults.
         fun decode(text: String?): StartSettings {
             val json = text?.let { runCatching { org.json.JSONObject(it) }.getOrNull() } ?: return StartSettings()
-            return StartSettings(jamie = if (json.has("jamie") && !json.isNull("jamie")) json.optString("jamie") else null, record = json.optBoolean("record"))
+            return fromJson(json)
+        }
+
+        fun encodeMap(byChat: Map<String, StartSettings>): String = org.json.JSONObject().apply {
+            for ((chat, settings) in byChat.toSortedMap()) put(chat, settings.toJson())
+        }.toString()
+
+        /// What [encodeMap] wrote; none, a legacy flat object, or what can't be read is empty.
+        fun decodeMap(text: String?): Map<String, StartSettings> {
+            val json = text?.let { runCatching { org.json.JSONObject(it) }.getOrNull() } ?: return emptyMap()
+            val out = LinkedHashMap<String, StartSettings>()
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val chat = keys.next()
+                val entry = json.optJSONObject(chat) ?: continue
+                out[chat] = fromJson(entry)
+            }
+            return out
         }
     }
 }

@@ -45,14 +45,12 @@ own host or the one recorded for it, `livekit.sphinx.chat` for `chat.sphinx.chat
 debug build). A box on another LiveKit would never meet the call's other people.
 
 **The pick (`ui/dashboard/CallJamieItems.kt`):** under Audio call / Video call, when a box is offered: "Jamie", each box by host, "No
-Jamie", and with a box, "Record on the canvas" (a checkbox). Choosing keeps the menu open, as iOS's inline picker does. Since
-2026-12-16 (as iOS, stakwork/peel#732) the choice is **one for every chat and kept with the account** (`BoxCalls.start`,
-`Setting.CALL_START_SETTINGS`): the Jamie, No Jamie included, and Record on the canvas on or off, as the last call left them or as
-changed since. It wins over a tribe's "Answers from", which decides only before any choice was made. A call keeps the Jamie it
-brought (`BoxCalls.started`); one that went without the chosen box because it could not come leaves the choice. This reverses the
-earlier "kept per chat while Peel runs, not stored" (chosen so that a call with Jamie, which hears and with recording sends
-everything said to the box's model, was chosen again after a restart): the start-call options now carry over by decision. A box
-that is no longer offered brings none, the choice kept.
+Jamie", and with a box, "Record on the canvas" (a checkbox). Choosing keeps the menu open, as iOS's inline picker does. The choice
+is **kept per chat with the account** (`BoxCalls.start`, `Setting.CALL_START_SETTINGS` as `Map<String, StartSettings>`): the Jamie,
+No Jamie included, and Record on the canvas on or off, as the last call in that chat left them or as changed since. It wins over
+a tribe's "Answers from", which decides only before any choice was made in that chat. A call keeps the Jamie it brought for that
+chat (`BoxCalls.started`); one that went without the chosen box because it could not come leaves the choice. A box that is no
+longer offered brings none, the choice kept.
 
 **Starting (`ConversationScreen.startCall`), §5's order:** with a box picked: refused at once while Talk is on (nothing asked or
 posted); a new room (`CallLink.new`) and a fresh key (`TalkHome.newKey`: 32 `SecureRandom` bytes as base64); the box asked in
