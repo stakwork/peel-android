@@ -209,6 +209,8 @@ class ServerInboxWatcher(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private var store: ServerEventStore? = null
     @Volatile var promoter: ServerEventGraphPromoter? = null
+    @Volatile var ruleStore: ServerAlertRuleStore? = null
+    @Volatile var evaluator: ServerAlertEvaluator? = null
 
     private val currentLinks = LinkedHashMap<String, BoxLink>()
     private val workers = LinkedHashMap<String, Job>()
@@ -282,10 +284,11 @@ class ServerInboxWatcher(
                 cursor = parsed.cursor,
                 receivedAtMs = nowMs(),
             )
-            allResults += batch
-            onEvent?.let { handler ->
-                for (result in batch) {
-                    if (result.isFresh) handler(result)
+            for (item in batch) {
+                val evaluated = evaluateIfNeeded(activeStore, item, activeBox.shortName)
+                allResults += evaluated
+                if (evaluated.isFresh) {
+                    onEvent?.invoke(evaluated)
                 }
             }
             cursor = parsed.cursor
@@ -295,33 +298,62 @@ class ServerInboxWatcher(
     }
 
     /// Processes a single raw `GET /rooms` WebSocket frame: commits to SQLite first,
-    /// then notifies [onEvent] if the event is new or updated.
+    /// evaluates against local alert rules when an evaluator is active, then notifies
+    /// [onEvent] if the event is new or updated.
     suspend fun handleRoomFrame(text: String, box: BoxLink, caughtUp: Boolean): ServerEventIngestResult? {
         val activeStore = store ?: return null
         val (envelope, rawJson) = ServerInboxParser.parseRoomFrame(text) ?: return null
         val origin = envelope.resolvedOrigin(box.url)
-        val result = activeStore.ingestLiveServerEvent(
+        val ingested = activeStore.ingestLiveServerEvent(
             envelope = envelope,
             origin = origin,
             rawJson = rawJson,
             advanceCursor = caughtUp,
             receivedAtMs = nowMs(),
         )
+        val result = evaluateIfNeeded(activeStore, ingested, box.shortName)
         if (result.isFresh) {
             onEvent?.invoke(result)
         }
         return result
     }
 
+    /// Evaluates any logged events still in [ServerEventVerdict.PENDING] verdict.
+    suspend fun evaluatePendingEvents(limit: Int = 50): Int {
+        val activeStore = store ?: return 0
+        val activeEvaluator = evaluator ?: return 0
+        val pending = activeStore.serverEvents(verdict = ServerEventVerdict.PENDING, limit = limit)
+        var evaluated = 0
+        for (event in pending) {
+            val title = serverTitle(event.origin)
+            val outcome = activeEvaluator.evaluate(event, title)
+            if (outcome.verdict != ServerEventVerdict.PENDING) {
+                activeStore.updateServerEventVerdict(
+                    origin = event.origin,
+                    id = event.id,
+                    verdict = outcome.verdict,
+                    reason = outcome.reason,
+                )
+                evaluated++
+            }
+        }
+        return evaluated
+    }
+
     /// Interaction hook: records user interaction on `(origin, id)` in SQLite
-    /// immediately, then promotes the event into the user's graph DB (`ServerAlert`)
-    /// and stores `graph_ref_id` back on `server_event` so it is never duplicated.
+    /// immediately, promotes the event into the user's graph DB (`ServerAlert`)
+    /// storing `graph_ref_id` back on `server_event`, and for `WANTED`/`NOISY`
+    /// feedback appends/updates the matching `Personal` -> `Server Alerts`
+    /// Concept page so the local filter learns from the user.
     suspend fun recordInteraction(
         origin: String,
         id: String,
         interaction: ServerEventInteraction,
         atMs: Long = nowMs(),
+        note: String? = null,
+        serverTitleOverride: String? = null,
         promoterOverride: ServerEventGraphPromoter? = null,
+        ruleStoreOverride: ServerAlertRuleStore? = null,
     ): ServerEvent? {
         val activeStore = store ?: return null
         var event = activeStore.recordServerEventInteraction(origin, id, interaction, atMs) ?: return null
@@ -331,7 +363,50 @@ class ServerInboxWatcher(
             activeStore.setServerEventGraphRef(event.origin, event.id, refId)
             event = event.copy(graphRefId = refId)
         }
+        val feedback = interaction.feedback
+        val activeRuleStore = ruleStoreOverride ?: ruleStore
+        if (feedback != null && activeRuleStore != null) {
+            val resolvedTitle = serverTitleOverride ?: serverTitle(event.origin)
+            activeRuleStore.recordFeedback(
+                event = event,
+                feedback = feedback,
+                serverTitle = resolvedTitle,
+                note = note,
+                atMs = atMs,
+            )
+        }
         return event
+    }
+
+    private suspend fun evaluateIfNeeded(
+        activeStore: ServerEventStore,
+        result: ServerEventIngestResult,
+        serverTitle: String?,
+    ): ServerEventIngestResult {
+        val activeEvaluator = evaluator ?: return result
+        if (!result.isFresh) return result
+        val outcome = activeEvaluator.evaluate(result.event, serverTitle)
+        if (outcome.verdict == ServerEventVerdict.PENDING) return result
+        activeStore.updateServerEventVerdict(
+            origin = result.event.origin,
+            id = result.event.id,
+            verdict = outcome.verdict,
+            reason = outcome.reason,
+        )
+        return result.copy(
+            event = result.event.copy(
+                verdict = outcome.verdict,
+                verdictReason = outcome.reason,
+            ),
+        )
+    }
+
+    @Synchronized
+    private fun serverTitle(origin: String): String? {
+        val normalized = InboxEnvelope.normalizeOrigin(origin)
+        return currentLinks.values.firstOrNull {
+            InboxEnvelope.normalizeOrigin(it.url) == normalized
+        }?.shortName
     }
 
     /// Promotes any interacted events that do not yet have a `graph_ref_id`.

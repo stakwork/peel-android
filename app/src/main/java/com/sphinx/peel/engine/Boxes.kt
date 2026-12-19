@@ -531,6 +531,26 @@ object Boxes {
 
     /// The boxes' durable alert inbox push & catch-up client ([ServerInboxWatcher]): `GET /rooms` + `GET /inbox/changes`.
     val inbox: ServerInboxWatcher by lazy {
-        ServerInboxWatcher(renewLink = { url -> model.renewLink(url) })
+        ServerInboxWatcher(renewLink = { url -> model.renewLink(url) }).apply {
+            evaluator = LocalServerAlertEvaluator()
+        }
+    }
+
+    /// Connects or disconnects the user's graph DB (`GraphStepRunner`) for alert promotion,
+    /// `Personal` -> `Server Alerts` Concept storage, and model-backed alert classification.
+    fun configureAlertGraph(runner: GraphStepRunner?) {
+        if (runner != null) {
+            val store = StrutServerAlertConceptStore(runner)
+            inbox.promoter = StrutServerEventPromoter(runner)
+            inbox.ruleStore = store
+            inbox.evaluator = LocalServerAlertEvaluator(
+                ruleStore = store,
+                classifier = StrutLlmAlertClassifier(runner),
+            )
+        } else {
+            inbox.promoter = null
+            inbox.ruleStore = null
+            inbox.evaluator = LocalServerAlertEvaluator()
+        }
     }
 }
