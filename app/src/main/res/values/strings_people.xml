@@ -115,6 +115,8 @@
     <string name="ppl_unlisted_detail">Left out of the tribes directory; people need the link.</string>
     <string name="ppl_approval">Approval required</string>
     <string name="ppl_approval_detail">Private: you approve each member who asks to join.</string>
+    <string name="ppl_allow_anyone_pin">Allow anyone to pin messages</string>
+    <string name="ppl_allow_anyone_pin_detail">Any member can pin or unpin a message.</string>
     <string name="ppl_create">Create</string>
     <string name="ppl_members_read_failed">Could not read the members.</string>
     <string name="ppl_members_of">Members of #%1$s</string>

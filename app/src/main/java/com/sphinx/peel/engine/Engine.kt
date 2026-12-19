@@ -921,7 +921,15 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             fetch = fetch,
             onConfirmed = { pubkey, _, info, msgs ->
                 storage.upsertContact(pubkey, null, null, isTribe = true, ready = true)
-                storage.updateTribeInfo(pubkey, info.name, info.img, info.pricePerMessageMsat, info.escrowMsat, pin = info.pin)
+                storage.updateTribeInfo(
+                    pubkey,
+                    info.name,
+                    info.img,
+                    info.pricePerMessageMsat,
+                    info.escrowMsat,
+                    pin = info.pin,
+                    allowAnyonePin = info.allowAnyonePin,
+                )
                 storage.updateTribeMembership(pubkey, left = false, status = TribeStatus.PENDING)
                 info.isPrivate?.let { recordTribePrivacy(pubkey, it) }
                 processAndStoreMsgs(msgs, expectedSender = null, isLive = false, keepMembership = false)
@@ -2671,7 +2679,15 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
                 )
                 return true
             }
-            storage.updateTribeInfo(chat, info.name, info.img, info.pricePerMessageMsat, info.escrowMsat, pin = info.pin)
+            storage.updateTribeInfo(
+                chat,
+                info.name,
+                info.img,
+                info.pricePerMessageMsat,
+                info.escrowMsat,
+                pin = info.pin,
+                allowAnyonePin = info.allowAnyonePin,
+            )
             info.isPrivate?.let { recordTribePrivacy(chat, it) }
             true
         } catch (e: Exception) {

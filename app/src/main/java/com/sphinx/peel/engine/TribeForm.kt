@@ -21,6 +21,8 @@ data class TribeForm(
     val feedUrl: String = "",
     /// Members must be approved by the owner (or an admin) before they join.
     val approvalRequired: Boolean = false,
+    /// Any confirmed active member can pin or unpin messages (default false, owner-only).
+    val allowAnyonePin: Boolean = false,
     /// Set when editing: the tribe's own key and uuid, and the pinned message to keep.
     val pubkey: String? = null,
     val uuid: String? = null,
@@ -51,6 +53,7 @@ data class TribeForm(
         root.put("escrow_millis", escrowHours * MILLIS_PER_HOUR)
         root.put("unlisted", unlisted)
         root.put("private", approvalRequired)
+        root.put("allow_anyone_pin", allowAnyonePin)
         appUrl.trim().takeIf { it.isNotEmpty() }?.let { root.put("app_url", it) }
         feedUrl.trim().takeIf { it.isNotEmpty() }?.let { root.put("feed_url", it) }
         pubkey?.let { root.put("pubkey", it) }
@@ -90,6 +93,7 @@ data class TribeForm(
             appUrl = info.appUrl ?: "",
             feedUrl = info.feedUrl ?: "",
             approvalRequired = info.isPrivate ?: false,
+            allowAnyonePin = info.allowAnyonePin,
             pubkey = info.pubkey,
             uuid = info.uuid,
             pin = info.pin,
