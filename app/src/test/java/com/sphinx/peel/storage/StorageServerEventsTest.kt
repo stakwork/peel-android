@@ -145,4 +145,33 @@ class StorageServerEventsTest {
         assertNotNull(storage.serverEvent(origin, "old_interacted"))
         assertNotNull(storage.serverEvent(origin, "recent_silent"))
     }
+
+    @Test
+    fun `serverEventSummary computes allowedToday, totalSaved, and silentSaved per origin`() {
+        val storage = newStorage()
+        val origin = "https://strut.stakwork.stadeum.ai"
+        val nowMs = 1_766_200_000_000L
+        val startOfTodayMs = nowMs - 3_600_000L
+        val yesterdayMs = nowMs - 90_000_000L
+
+        val (e1, raw1) = envelope(id = "today_alert", dedupeKey = null, seq = 1L)
+        val (e2, raw2) = envelope(id = "today_silent", dedupeKey = null, seq = 2L)
+        val (e3, raw3) = envelope(id = "yesterday_urgent", dedupeKey = null, seq = 3L)
+
+        storage.ingestServerEvent(e1, origin, raw1, receivedAtMs = nowMs)
+        storage.ingestServerEvent(e2, origin, raw2, receivedAtMs = nowMs)
+        storage.ingestServerEvent(e3, origin, raw3, receivedAtMs = yesterdayMs)
+
+        storage.updateServerEventVerdict(origin, "today_alert", ServerEventVerdict.ALERT, "Important")
+        storage.updateServerEventVerdict(origin, "today_silent", ServerEventVerdict.SILENT, "Noisy")
+        storage.updateServerEventVerdict(origin, "yesterday_urgent", ServerEventVerdict.URGENT, "Urgent")
+
+        val summary = storage.serverEventSummary(origin, startOfTodayMs)
+        assertEquals(1, summary.allowedToday)
+        assertEquals(3, summary.totalSaved)
+        assertEquals(1, summary.silentSaved)
+
+        val grouped = storage.serverEventSummaries(startOfTodayMs)
+        assertEquals(summary, grouped[origin])
+    }
 }

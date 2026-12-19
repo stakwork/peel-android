@@ -2576,6 +2576,12 @@ class Storage(context: Context, account: String = "default") :
     override fun serverEventRevisions(origin: String, eventId: String): List<com.sphinx.peel.engine.ServerEventRevision> =
         StorageServerEvents.listRevisions(helper.readableDatabase, origin, eventId)
 
+    fun serverEventSummary(origin: String, sinceMs: Long): com.sphinx.peel.engine.ServerEventCounts =
+        StorageServerEvents.summaryForOrigin(helper.readableDatabase, origin, sinceMs)
+
+    fun serverEventSummaries(sinceMs: Long): Map<String, com.sphinx.peel.engine.ServerEventCounts> =
+        StorageServerEvents.summaries(helper.readableDatabase, sinceMs)
+
     override fun updateServerEventVerdict(
         origin: String,
         id: String,

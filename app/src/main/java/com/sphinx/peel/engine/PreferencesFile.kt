@@ -52,6 +52,11 @@ class PreferencesFile private constructor(private val root: JSONObject, private 
         /// and ignore these string items without ever seeing plaintext secrets.
         const val TOTP_KEY = AuthenticatorCrypto.PREFERENCE_KEY
 
+        /// Peel-only key for synced Stadeum server alert preferences (`"0"` for
+        /// global defaults, `"<server-host>"` for per-server overrides). Stored as
+        /// a compact JSON string so legacy Sphinx apps pass it through untouched.
+        const val ALERT_PREFS_KEY = "peel.alert_prefs"
+
         fun parse(text: String): PreferencesFile {
             val root = JSONObject(text)
             // PeelCore's `PreferencesFile.init(text:)`: a file the official
@@ -217,6 +222,49 @@ class PreferencesFile private constructor(private val root: JSONObject, private 
                 put("identifier", id)
                 put("date", dateSeconds.toString())
                 put("value", sealedValue)
+            },
+        )
+    }
+
+    /// One `peel.alert_prefs` item in the preferences file (`"0"` global or `"<server-host>"`).
+    data class AlertPrefsFileItem(val identifier: String, val jsonValue: String, val dateSeconds: Long?)
+
+    /// All `peel.alert_prefs` items in first-seen file order (when an identifier
+    /// appears more than once, the last copy wins, matching official Sphinx apps).
+    fun alertPrefsItems(): List<AlertPrefsFileItem> {
+        val byId = LinkedHashMap<String, JSONObject>()
+        for (item in items) {
+            if (item.optString("key") != ALERT_PREFS_KEY) continue
+            val id = item.optString("identifier")
+            if (id.isEmpty()) continue
+            byId[id] = item
+        }
+        val result = ArrayList<AlertPrefsFileItem>(byId.size)
+        for ((id, item) in byId) {
+            val value = item.opt("value") as? String ?: continue
+            result += AlertPrefsFileItem(id, value, readDate(item))
+        }
+        return result
+    }
+
+    /// One `peel.alert_prefs` item by [identifier] (last copy wins), or null if absent.
+    fun alertPrefsItem(identifier: String): AlertPrefsFileItem? {
+        val item = items.lastOrNull { it.optString("key") == ALERT_PREFS_KEY && it.optString("identifier") == identifier }
+            ?: return null
+        val value = item.opt("value") as? String ?: return null
+        return AlertPrefsFileItem(identifier, value, readDate(item))
+    }
+
+    /// Replaces every copy of `peel.alert_prefs` for [identifier] with one item
+    /// (`value` as a compact JSON string so legacy Sphinx apps pass it through untouched).
+    fun setAlertPrefsItem(identifier: String, jsonValue: String, dateSeconds: Long) {
+        items.removeAll { it.optString("key") == ALERT_PREFS_KEY && it.optString("identifier") == identifier }
+        items.add(
+            JSONObject().apply {
+                put("key", ALERT_PREFS_KEY)
+                put("identifier", identifier)
+                put("date", dateSeconds.toString())
+                put("value", jsonValue)
             },
         )
     }

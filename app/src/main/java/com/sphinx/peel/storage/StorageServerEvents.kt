@@ -195,6 +195,54 @@ internal object StorageServerEvents {
         }
     }
 
+    fun summaryForOrigin(db: SQLiteDatabase, origin: String, sinceMs: Long): com.sphinx.peel.engine.ServerEventCounts {
+        val normalized = InboxEnvelope.normalizeOrigin(origin)
+        return db.rawQuery(
+            """
+            SELECT
+                COUNT(*) AS total_saved,
+                COALESCE(SUM(CASE WHEN received_at >= ? AND verdict IN ('alert', 'urgent') THEN 1 ELSE 0 END), 0) AS allowed_today,
+                COALESCE(SUM(CASE WHEN verdict = 'silent' THEN 1 ELSE 0 END), 0) AS silent_saved
+            FROM server_event
+            WHERE origin = ?
+            """.trimIndent(),
+            arrayOf(sinceMs.toString(), normalized),
+        ).use { c ->
+            if (!c.moveToFirst()) return@use com.sphinx.peel.engine.ServerEventCounts.ZERO
+            com.sphinx.peel.engine.ServerEventCounts(
+                allowedToday = c.getInt(c.getColumnIndexOrThrow("allowed_today")),
+                totalSaved = c.getInt(c.getColumnIndexOrThrow("total_saved")),
+                silentSaved = c.getInt(c.getColumnIndexOrThrow("silent_saved")),
+            )
+        }
+    }
+
+    fun summaries(db: SQLiteDatabase, sinceMs: Long): Map<String, com.sphinx.peel.engine.ServerEventCounts> {
+        return db.rawQuery(
+            """
+            SELECT
+                origin,
+                COUNT(*) AS total_saved,
+                COALESCE(SUM(CASE WHEN received_at >= ? AND verdict IN ('alert', 'urgent') THEN 1 ELSE 0 END), 0) AS allowed_today,
+                COALESCE(SUM(CASE WHEN verdict = 'silent' THEN 1 ELSE 0 END), 0) AS silent_saved
+            FROM server_event
+            GROUP BY origin
+            """.trimIndent(),
+            arrayOf(sinceMs.toString()),
+        ).use { c ->
+            val out = LinkedHashMap<String, com.sphinx.peel.engine.ServerEventCounts>()
+            while (c.moveToNext()) {
+                val origin = c.getString(c.getColumnIndexOrThrow("origin"))
+                out[origin] = com.sphinx.peel.engine.ServerEventCounts(
+                    allowedToday = c.getInt(c.getColumnIndexOrThrow("allowed_today")),
+                    totalSaved = c.getInt(c.getColumnIndexOrThrow("total_saved")),
+                    silentSaved = c.getInt(c.getColumnIndexOrThrow("silent_saved")),
+                )
+            }
+            out
+        }
+    }
+
     fun listRevisions(db: SQLiteDatabase, origin: String, eventId: String): List<ServerEventRevision> {
         val normalized = InboxEnvelope.normalizeOrigin(origin)
         return db.rawQuery(
