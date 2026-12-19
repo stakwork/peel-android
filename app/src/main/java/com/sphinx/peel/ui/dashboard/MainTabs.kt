@@ -437,9 +437,11 @@ fun MainTabs(
         )
         com.sphinx.peel.ui.apps.LinkOpener { handler.open(it) }
     }
+    var webSheetUrl by remember { mutableStateOf<String?>(null) }
     androidx.compose.runtime.CompositionLocalProvider(
         com.sphinx.peel.ui.apps.LocalLinkOpener provides linkOpener,
         com.sphinx.peel.ui.apps.LocalPageOpener provides { page: com.sphinx.peel.engine.OrgPageRequest -> pages.openOrg(page) },
+        com.sphinx.peel.ui.apps.LocalWebSheetOpener provides { url: String -> webSheetUrl = url },
         com.sphinx.peel.ui.apps.LocalTalkOpener provides (if (talk.home != null) talkOpener else null),
     ) {
     Box(Modifier.fillMaxSize()) {
@@ -583,6 +585,9 @@ fun MainTabs(
     // A Talk card's page: a sheet over the call screen (iOS `.sheet(item: $opener.opened)`); the call goes on behind it.
     talkOpener.page?.takeIf { talk.home != null && boxes.shows(it) }?.let {
         com.sphinx.peel.ui.apps.OrgPageScreen(it, engine.walletHost, onClose = talkOpener::close, locations = storage)
+    }
+    webSheetUrl?.let { url ->
+        com.sphinx.peel.ui.apps.InAppWebSheet(url = url, onClose = { webSheetUrl = null })
     }
     }
     }
