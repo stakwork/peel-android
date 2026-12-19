@@ -20,7 +20,7 @@ enum class SignInKey(val wire: String) {
     }
 }
 
-/// A seller's `strut-visitor.<claims>.<hmac>` challenge. The whole [text] is what gets signed, as UTF-8.
+/// A seller's `strut-visitor.<claims>.<hmac>` challenge. The whole [text] is what gets signed, as UTF-8 ([message]).
 data class VisitorChallenge(
     val text: String,
     val host: String,
@@ -28,7 +28,16 @@ data class VisitorChallenge(
     val nonce: String,
     /// Unix milliseconds.
     val expiresAtMs: Long,
+    /// The seller checks a signature over `${text}\n${address}` (strut's `signAddress` claim, only when the JSON boolean `true`):
+    /// a sign-in that sends an address signs it with the challenge. An older strut has no claim and checks the challenge alone.
+    val signAddress: Boolean = false,
 ) {
+    /// What a sign-in signs, as UTF-8: `${text}\n${address}` when the challenge claims [signAddress] and there is an [address],
+    /// so nothing between Peel and the seller can change where a payout goes; else the challenge alone (strut's
+    /// `sphinxSignInMessage`).
+    fun message(address: String?): ByteArray =
+        (if (signAddress && address != null) "$text\n$address" else text).toByteArray(Charsets.UTF_8)
+
     companion object {
         const val PREFIX = "strut-visitor."
         const val MAX_LENGTH = 2048
@@ -40,7 +49,7 @@ data class VisitorChallenge(
             val exp = WalletProtocol.integer(json.opt("exp")) ?: return null
             if (exp < 1) return null
             val key = SignInKey.fromWire(json.opt("visitorKey") as? String) ?: return null
-            return VisitorChallenge(text, host, key, nonce, exp)
+            return VisitorChallenge(text, host, key, nonce, exp, signAddress = json.opt("signAddress") == true)
         }
     }
 }
