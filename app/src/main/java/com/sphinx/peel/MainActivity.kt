@@ -508,6 +508,9 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
         model.open(com.sphinx.peel.account.KeystoreBoxStore(context.applicationContext))
         // The proposal cards kept for this account's tribes (docs/phases/61-box-proposal-cards.md).
         com.sphinx.peel.engine.Boxes.proposals.open(storage)
+        // Durable server alert inbox push & catch-up (`server_event`, `server_event_revision`, `server_inbox_cursor`).
+        com.sphinx.peel.engine.Boxes.inbox.open(storage, model.links)
+        model.inboxLinksChanged = { links -> com.sphinx.peel.engine.Boxes.inbox.sync(links) }
         // The call menu's options, one set for every chat, kept with the account.
         com.sphinx.peel.engine.Boxes.calls.open(storage.value(com.sphinx.peel.storage.Setting.CALL_START_SETTINGS)) { text ->
             storage.apply(com.sphinx.peel.storage.Storage.Commit(settings = mapOf(com.sphinx.peel.storage.Setting.CALL_START_SETTINGS to text)))
@@ -520,6 +523,8 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            model.inboxLinksChanged = null
+            com.sphinx.peel.engine.Boxes.inbox.close()
             model.close()
             com.sphinx.peel.engine.Boxes.proposals.close()
             com.sphinx.peel.engine.Boxes.calls.close()
