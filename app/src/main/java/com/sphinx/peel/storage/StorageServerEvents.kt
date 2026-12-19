@@ -289,6 +289,12 @@ internal object StorageServerEvents {
         db.update("server_event", cv, "origin = ? AND id = ?", arrayOf(normalized, id))
     }
 
+    fun setDeliveredVia(db: SQLiteDatabase, origin: String, id: String, deliveredVia: String) {
+        val normalized = InboxEnvelope.normalizeOrigin(origin)
+        val cv = ContentValues().apply { put("delivered_via", deliveredVia) }
+        db.update("server_event", cv, "origin = ? AND id = ?", arrayOf(normalized, id))
+    }
+
     fun recordInteraction(
         db: SQLiteDatabase,
         origin: String,

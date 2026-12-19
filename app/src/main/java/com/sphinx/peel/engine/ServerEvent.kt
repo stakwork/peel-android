@@ -258,6 +258,11 @@ interface ServerEventStore {
         deliveredVia: String? = null,
     )
 
+    fun setServerEventDeliveredVia(origin: String, id: String, deliveredVia: String) {
+        val current = serverEvent(origin, id) ?: return
+        updateServerEventVerdict(origin, id, current.verdict, current.verdictReason, deliveredVia)
+    }
+
     fun recordServerEventInteraction(
         origin: String,
         id: String,

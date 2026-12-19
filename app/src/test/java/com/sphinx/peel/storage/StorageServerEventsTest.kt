@@ -174,4 +174,20 @@ class StorageServerEventsTest {
         val grouped = storage.serverEventSummaries(startOfTodayMs)
         assertEquals(summary, grouped[origin])
     }
+
+    @Test
+    fun `setServerEventDeliveredVia persists delivered_via without overwriting verdict`() {
+        val storage = newStorage()
+        val origin = "https://strut.stakwork.stadeum.ai"
+        val (e1, raw1) = envelope(id = "delivery_01", dedupeKey = "proposal:prop_77", seq = 1L)
+        storage.ingestServerEvent(e1, origin, raw1)
+        storage.updateServerEventVerdict(origin, "delivery_01", ServerEventVerdict.ALERT, "matched rule")
+
+        storage.setServerEventDeliveredVia(origin, "delivery_01", "voice")
+        val updated = storage.serverEvent(origin, "delivery_01")
+        assertNotNull(updated)
+        assertEquals("voice", updated!!.deliveredVia)
+        assertEquals(ServerEventVerdict.ALERT, updated.verdict)
+        assertEquals("matched rule", updated.verdictReason)
+    }
 }

@@ -201,16 +201,22 @@ class OkHttpServerInboxTransport(
 class ServerInboxWatcher(
     private val transport: ServerInboxTransport = OkHttpServerInboxTransport(),
     private val renewLink: (suspend (String) -> BoxLink?)? = null,
-    private val onEvent: (suspend (ServerEventIngestResult) -> Unit)? = null,
+    onEvent: (suspend (ServerEventIngestResult) -> Unit)? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
     private val sleepMs: suspend (Long) -> Unit = { delay(it) },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private var store: ServerEventStore? = null
+    @Volatile var onEvent: (suspend (ServerEventIngestResult) -> Unit)? = onEvent
     @Volatile var promoter: ServerEventGraphPromoter? = null
     @Volatile var ruleStore: ServerAlertRuleStore? = null
     @Volatile var evaluator: ServerAlertEvaluator? = null
+
+    /// Persists the resolved wave-one delivery channel (`delivered_via`) on a logged `server_event`.
+    fun recordDelivery(origin: String, id: String, deliveredVia: String) {
+        store?.setServerEventDeliveredVia(origin, id, deliveredVia)
+    }
 
     private val currentLinks = LinkedHashMap<String, BoxLink>()
     private val workers = LinkedHashMap<String, Job>()

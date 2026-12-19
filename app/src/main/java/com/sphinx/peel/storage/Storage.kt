@@ -2590,6 +2590,9 @@ class Storage(context: Context, account: String = "default") :
         deliveredVia: String?,
     ) = StorageServerEvents.updateVerdict(helper.writableDatabase, origin, id, verdict, reason, deliveredVia)
 
+    override fun setServerEventDeliveredVia(origin: String, id: String, deliveredVia: String) =
+        StorageServerEvents.setDeliveredVia(helper.writableDatabase, origin, id, deliveredVia)
+
     override fun recordServerEventInteraction(
         origin: String,
         id: String,
