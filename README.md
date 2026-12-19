@@ -28,7 +28,14 @@ its own data, account and keys, installed beside Peel. Unset, nothing changes.
 PEEL_DEV_APP=true ./gradlew installDebug
 ```
 
-Set it once for yourself with `PEEL_DEV_APP=true` in `~/.gradle/gradle.properties`. Both apps answer `peel://join`, `sphinx.chat://` and
+Set it once for yourself with `PEEL_DEV_APP=true` in `~/.gradle/gradle.properties`, then **File › Sync Project with Gradle
+Files** in Android Studio (changing that file doesn't prompt a sync). The IDE launches the app id its last sync saw: before
+that sync it installs Peel Dev but then runs `am start -n com.sphinx.peel/…`, which opens the release (or system) Peel. The Run
+window shows the line it used; it should read `com.sphinx.peel.dev/com.sphinx.peel.MainActivity`. On a device, check with
+`adb shell cmd package resolve-activity --brief com.sphinx.peel.dev` and `adb shell am start -n com.sphinx.peel.dev/com.sphinx.peel.MainActivity`.
+Keep the run configuration's Launch on "Default Activity": a launch by URL (`peel://…`) goes to whichever app Android picks.
+
+Both apps answer `peel://join`, `sphinx.chat://` and
 `peel://open` links, so Android asks which one opens a link. Peel Dev has no push (the Firebase plugin is not applied to it);
 it stays connected over MQTT while open. Being a debug build, its web views can be inspected from
 desktop Chrome (`chrome://inspect`).
