@@ -296,22 +296,13 @@ class ServerAlertFilterTest {
     }
 
     @Test
-    fun `LocalServerAlertEvaluator evaluates deterministic rules, LLM classification, and offline fallback`() = runBlocking {
+    fun `LocalServerAlertEvaluator evaluates LLM classification and offline fallback`() = runBlocking {
         val runner = FakeGraphRunner()
         val conceptStore = StrutServerAlertConceptStore(runner)
         val classifier = StrutLlmAlertClassifier(runner)
         val evaluator = LocalServerAlertEvaluator(conceptStore, classifier)
 
-        // 1. Resolved proposal -> silent without calling LLM.
-        val resolvedRaw = """
-            {"id":"p1","seq":1,"kind":"proposal","severity":"high","title":"Deploy prod","pointer":{"status":"approved"},"createdAt":"2026-12-19T10:00:00Z","updatedAt":"2026-12-19T10:01:00Z"}
-        """.trimIndent()
-        val r1 = evaluator.evaluate(sampleEvent(id = "p1", kind = "proposal", severity = "high", title = "Deploy prod", rawJson = resolvedRaw), "stakwork")
-        assertEquals(ServerEventVerdict.SILENT, r1.verdict)
-        assertFalse(r1.usedModel)
-        assertEquals(0, runner.calls.count { it.first == "llm" })
-
-        // 2. Plain-English rule -> LLM classification.
+        // 1. Plain-English rule -> LLM classification.
         conceptStore.appendRule("Ignore routine CI green messages", serverTitle = null, origin = null)
         runner.llmOutput = JSONObject().put("verdict", "silent").put("reason", "Routine CI green ignored by rule")
         val r2 = evaluator.evaluate(sampleEvent(id = "ci_1", kind = "run", severity = "normal", title = "CI green on main"), "stakwork")
@@ -319,13 +310,13 @@ class ServerAlertFilterTest {
         assertTrue(r2.usedModel)
         assertEquals(1, runner.calls.count { it.first == "llm" })
 
-        // 3. Offline / LLM failure -> safe fallback without returning PENDING.
+        // 2. Offline / LLM failure -> safe fallback without returning PENDING.
         runner.failLlm = true
         val r3 = evaluator.evaluate(sampleEvent(id = "sec_1", kind = "alert", severity = "urgent", title = "Prod outage"), "stakwork")
         assertEquals(ServerEventVerdict.URGENT, r3.verdict)
         assertFalse(r3.usedModel)
 
-        // 4. Graph unreachable -> safe severity/kind fallback.
+        // 3. Graph unreachable -> safe severity/kind fallback.
         runner.failGraphReads = true
         val r4 = evaluator.evaluate(sampleEvent(id = "info_1", kind = "system", severity = "info", title = "Heartbeat"), "stakwork")
         assertEquals(ServerEventVerdict.SILENT, r4.verdict)

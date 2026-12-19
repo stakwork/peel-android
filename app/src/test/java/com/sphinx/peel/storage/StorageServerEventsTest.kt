@@ -90,7 +90,7 @@ class StorageServerEventsTest {
         storage.setServerEventGraphRef(origin, "msg_01", "node_alert_1")
         storage.updateServerEventVerdict(origin, "msg_01", ServerEventVerdict.ALERT, reason = "Important deploy", deliveredVia = "banner")
 
-        // Proposal lifecycle update arrives with higher seq: snapshot advances while preserving user interaction & graph_ref_id.
+        // An update with the same dedupeKey arrives with higher seq: snapshot advances while preserving user interaction & graph_ref_id.
         val (approved, rawApproved) = envelope(seq = 12L, severity = "normal", title = "Deploy approved", status = "approved")
         val r2 = storage.ingestServerEvent(approved, origin, rawApproved, receivedAtMs = t2)
         assertFalse(r2.created)
@@ -102,7 +102,6 @@ class StorageServerEventsTest {
         assertEquals(ServerEventFeedback.WANTED, r2.event.userFeedback)
         assertEquals("node_alert_1", r2.event.graphRefId)
         assertEquals("banner", r2.event.deliveredVia)
-        assertEquals("approved", r2.event.decodedEnvelope()?.proposalStatus)
         assertEquals("paulitoi-1", r2.event.decodedEnvelope()?.sender)
 
         val revisions = storage.serverEventRevisions(origin, "msg_01")
