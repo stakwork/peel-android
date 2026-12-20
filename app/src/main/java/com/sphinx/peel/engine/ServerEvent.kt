@@ -1,21 +1,19 @@
 package com.sphinx.peel.engine
 
-import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
 import org.json.JSONObject
 
-// Stadeum server alert inbox models (work item `peel-storage`; ported from
-// `peel`'s `Sources/PeelCore/ServerEvent.swift` and `Sources/PeelAgent/ServerEventPromoter.swift`).
-// Pure JVM logic — no Android SDK dependency.
+// Stadeum server alert inbox models (ported from `peel`'s
+// `Sources/PeelCore/ServerEvent.swift`). Pure JVM logic — no Android SDK
+// dependency. Alerts are stored natively as `StrutMessage` nodes in the user's
+// personal Strut graph (or read live from linked Stadeum servers when no
+// personal Strut is connected).
 
 /// Severity of an inbound server alert, matching Strut's `INBOX_SEVERITIES`.
 enum class ServerEventSeverity(val raw: String) {
@@ -31,7 +29,7 @@ enum class ServerEventSeverity(val raw: String) {
     }
 }
 
-/// Filter verdict assigned to a logged `server_event` row.
+/// Filter verdict assigned to an ingested server alert (`StrutMessage.meta.verdict`).
 /// Raw events always land as [PENDING] and are never deleted on rejection.
 enum class ServerEventVerdict(val raw: String) {
     PENDING("pending"),
@@ -47,7 +45,7 @@ enum class ServerEventVerdict(val raw: String) {
     }
 }
 
-/// Explicit user feedback recorded on a `server_event` row.
+/// Explicit user feedback recorded on a `StrutMessage` alert (`meta.userFeedback`).
 enum class ServerEventFeedback(val raw: String) {
     WANTED("wanted"),
     NOISY("noisy"),
@@ -59,8 +57,8 @@ enum class ServerEventFeedback(val raw: String) {
     }
 }
 
-/// User interactions that promote a `server_event` into the user's graph DB
-/// (`workspace/graph/graph.lbug` as a `ServerAlert` node).
+/// User interactions recorded directly on the alert's `StrutMessage` node
+/// (`readAt`, `resolvedAt`, `status`, and `meta`).
 enum class ServerEventInteraction(val raw: String) {
     OPENED("opened"),
     REPLIED("replied"),
@@ -143,7 +141,9 @@ data class InboxEnvelope(
     }
 }
 
-/// Latest snapshot row in `server_event` for `(origin, id)`.
+/// Latest snapshot of an ingested server alert, backed by a `StrutMessage` node
+/// in the user's personal Strut graph (or read live from the origin server's
+/// `GET /inbox` in memory when no personal Strut is connected).
 data class ServerEvent(
     val origin: String,
     val id: String,
@@ -160,41 +160,39 @@ data class ServerEvent(
     val deliveredVia: String? = null,
     val userFeedback: ServerEventFeedback? = null,
     val interactedAtMs: Long? = null,
+    /// `StrutMessage` `ref_id` in the user's personal Strut graph (null in live-only fallback).
     val graphRefId: String? = null,
+    /// `StrutMessage` lifecycle status (`scheduled | open | snoozed | done | archived`).
+    val status: String = "open",
+    val readAtMs: Long? = null,
+    val resolvedAtMs: Long? = null,
 ) {
     val storageKey: String get() = "$origin#$id"
 
     fun decodedEnvelope(): InboxEnvelope? =
         runCatching { InboxEnvelope.fromJson(JSONObject(rawJson)) }.getOrNull()
+
+    companion object {
+        /// Canonical `StrutMessage.dedupeKey` used when upserting a remote server alert
+        /// into the user's personal Strut graph (`"remote:<origin>:<id>"`).
+        fun remoteDedupeKey(origin: String, id: String): String =
+            "remote:${InboxEnvelope.normalizeOrigin(origin)}:$id"
+    }
 }
 
-/// Immutable append-only revision row in `server_event_revision`.
-/// Every raw payload update from the server creates a new revision so zero
-/// server data is ever lost on `dedupeKey` updates (`d1 = a`).
-data class ServerEventRevision(
-    val revisionId: Long,
-    val origin: String,
-    val eventId: String,
-    val dedupeKey: String? = null,
-    val seq: Long,
-    val rawJson: String,
-    val receivedAtMs: Long,
-)
-
-/// Outcome of committing an inbound server event to SQLite.
+/// Outcome of upserting an inbound server event into the active [ServerEventStore].
 data class ServerEventIngestResult(
     val event: ServerEvent,
-    /// True when `(origin, id)` was newly inserted into `server_event`.
+    /// True when `(origin, id)` was newly created in the store.
     val created: Boolean,
     /// True when an existing `(origin, id)` snapshot was advanced to a newer `seq`.
     val updated: Boolean,
-    /// True when a new immutable row was appended to `server_event_revision`.
-    val revisionInserted: Boolean,
 ) {
     val isFresh: Boolean get() = created || updated
 }
 
-/// Retention defaults for silently filtered, un-interacted raw events (`q1 = 30`).
+/// Retention defaults for silently filtered, un-interacted alerts (`q1 = 30`).
+/// Eligible `StrutMessage` nodes are archived in place (`status = "archived"`).
 object ServerEventRetention {
     const val DEFAULT_SILENT_RETENTION_DAYS = 30
     private const val DAY_MS = 24L * 60L * 60L * 1000L
@@ -205,87 +203,9 @@ object ServerEventRetention {
     }
 }
 
-/// Storage contract implemented by [com.sphinx.peel.storage.Storage] (`v25`).
-/// Pure interface so [ServerInboxWatcher] stays JVM-testable.
-interface ServerEventStore {
-    fun ingestServerEvent(
-        envelope: InboxEnvelope,
-        origin: String,
-        rawJson: String,
-        receivedAtMs: Long = System.currentTimeMillis(),
-    ): ServerEventIngestResult
-
-    fun ingestServerEventsBatch(
-        items: List<Pair<InboxEnvelope, String>>,
-        origin: String,
-        cursor: String,
-        receivedAtMs: Long = System.currentTimeMillis(),
-    ): List<ServerEventIngestResult>
-
-    fun ingestLiveServerEvent(
-        envelope: InboxEnvelope,
-        origin: String,
-        rawJson: String,
-        advanceCursor: Boolean,
-        receivedAtMs: Long = System.currentTimeMillis(),
-    ): ServerEventIngestResult
-
-    fun serverInboxCursor(origin: String): String?
-    fun setServerInboxCursor(origin: String, cursor: String, atMs: Long = System.currentTimeMillis())
-
-    fun serverEvent(origin: String, id: String): ServerEvent?
-    fun serverEventByDedupeKey(origin: String, dedupeKey: String): ServerEvent?
-    fun serverEvents(
-        origin: String? = null,
-        verdict: ServerEventVerdict? = null,
-        limit: Int = 100,
-        beforeReceivedAtMs: Long? = null,
-    ): List<ServerEvent>
-
-    fun serverEventRevisions(origin: String, eventId: String): List<ServerEventRevision>
-
-    fun updateServerEventVerdict(
-        origin: String,
-        id: String,
-        verdict: ServerEventVerdict,
-        reason: String? = null,
-        deliveredVia: String? = null,
-    )
-
-    fun setServerEventDeliveredVia(origin: String, id: String, deliveredVia: String) {
-        val current = serverEvent(origin, id) ?: return
-        updateServerEventVerdict(origin, id, current.verdict, current.verdictReason, deliveredVia)
-    }
-
-    fun recordServerEventInteraction(
-        origin: String,
-        id: String,
-        interaction: ServerEventInteraction,
-        atMs: Long = System.currentTimeMillis(),
-    ): ServerEvent?
-
-    fun setServerEventGraphRef(origin: String, id: String, graphRefId: String)
-    fun unpromotedInteractedServerEvents(limit: Int = 50): List<ServerEvent>
-
-    fun archivableSilentServerEvents(
-        olderThanDays: Int = ServerEventRetention.DEFAULT_SILENT_RETENTION_DAYS,
-        nowMs: Long = System.currentTimeMillis(),
-    ): List<ServerEvent>
-
-    fun archiveSilentServerEvents(
-        olderThanDays: Int = ServerEventRetention.DEFAULT_SILENT_RETENTION_DAYS,
-        nowMs: Long = System.currentTimeMillis(),
-    ): Int
-}
-
-/// Promotes an interacted [ServerEvent] into the user's graph DB
-/// (`workspace/graph/graph.lbug` as a `ServerAlert` node linked to the owner).
-interface ServerEventGraphPromoter {
-    suspend fun promote(event: ServerEvent, interaction: ServerEventInteraction, atMs: Long): String
-}
-
 /// Minimal HTTP seam over Strut's `POST /steps/<step>/run` endpoint so
-/// [StrutServerEventPromoter] can be unit-tested without network I/O.
+/// [StrutServerAlertConceptStore] and [StrutLlmAlertClassifier] can be
+/// unit-tested without network I/O.
 interface GraphStepRunner {
     suspend fun runStep(step: String, arguments: JSONObject): JSONObject
 }
@@ -336,119 +256,5 @@ class OkHttpGraphStepRunner(
                 .readTimeout(30, TimeUnit.SECONDS)
                 .build()
         }
-    }
-}
-
-/// Promotes interacted [ServerEvent] rows into the user's graph DB
-/// (`workspace/graph/graph.lbug`) via Strut's `graph/create-schema`,
-/// `graph/create-node` / `graph/edit-node`, `graph/graph-get` (`owner: true`),
-/// and `graph/assert` (`INTERACTED_WITH_ALERT`).
-class StrutServerEventPromoter(
-    private val runner: GraphStepRunner,
-) : ServerEventGraphPromoter {
-    private val schemaMutex = Mutex()
-    private var schemaEnsured = false
-
-    override suspend fun promote(event: ServerEvent, interaction: ServerEventInteraction, atMs: Long): String {
-        ensureSchema()
-        val isoAt = Instant.ofEpochMilli(atMs).toString()
-
-        val alertRefId = if (!event.graphRefId.isNullOrEmpty()) {
-            val editData = JSONObject()
-                .put("title", event.title)
-                .put("interaction", interaction.raw)
-                .put("at", isoAt)
-            if (!event.summary.isNullOrEmpty()) editData.put("summary", event.summary)
-            runner.runStep(
-                "graph/edit-node",
-                JSONObject()
-                    .put("ref_id", event.graphRefId)
-                    .put("node_data", editData),
-            )
-            event.graphRefId
-        } else {
-            val nodeData = JSONObject()
-                .put("origin", event.origin)
-                .put("event_id", event.id)
-                .put("kind", event.kind)
-                .put("title", event.title)
-                .put("interaction", interaction.raw)
-                .put("at", isoAt)
-            if (!event.summary.isNullOrEmpty()) nodeData.put("summary", event.summary)
-            val created = runner.runStep(
-                "graph/create-node",
-                JSONObject()
-                    .put("node_type", "ServerAlert")
-                    .put("node_data", nodeData),
-            )
-            extractRefId(created) ?: throw BoxException("graph/create-node returned no ref_id for ServerAlert")
-        }
-
-        // Best-effort link to the owner node (`is_owner: true`).
-        val owner = runCatching { fetchOwner() }.getOrNull()
-        if (owner != null) {
-            val host = Seller.host(event.origin) ?: event.origin
-            val actorLabel = owner.second ?: "User"
-            val sentence = "$actorLabel ${interaction.raw} alert \"${event.title}\" from $host"
-            runCatching {
-                runner.runStep(
-                    "graph/assert",
-                    JSONObject()
-                        .put("source_ref_id", owner.first)
-                        .put("edge_type", "INTERACTED_WITH_ALERT")
-                        .put("target_ref_id", alertRefId)
-                        .put("text", sentence)
-                        .put("valid_at", isoAt)
-                        .put("create_schema_if_missing", true)
-                        .put("cardinality", "many"),
-                )
-            }
-        }
-
-        return alertRefId
-    }
-
-    private suspend fun ensureSchema() {
-        schemaMutex.withLock {
-            if (schemaEnsured) return
-            runner.runStep(
-                "graph/create-schema",
-                JSONObject()
-                    .put("type", "ServerAlert")
-                    .put("type_description", "A Stadeum server alert that the user interacted with in Peel.")
-                    .put(
-                        "attributes",
-                        JSONObject()
-                            .put("origin", "string")
-                            .put("event_id", "string")
-                            .put("kind", "string")
-                            .put("title", "string")
-                            .put("summary", "?string")
-                            .put("interaction", "string")
-                            .put("at", "string"),
-                    )
-                    .put("key_spec", "origin-event_id")
-                    .put("title_key", "title")
-                    .put("description_key", "summary")
-                    .put("index", JSONArray(listOf("title", "summary", "origin", "kind")))
-                    .put("role", "record"),
-            )
-            schemaEnsured = true
-        }
-    }
-
-    private suspend fun fetchOwner(): Pair<String, String?>? {
-        val output = runner.runStep("graph/graph-get", JSONObject().put("owner", true))
-        val refId = extractRefId(output) ?: return null
-        val name = output.optString("name").takeIf { it.isNotEmpty() }
-            ?: output.optJSONObject("properties")?.optString("name")?.takeIf { it.isNotEmpty() }
-        return refId to name
-    }
-
-    private fun extractRefId(obj: JSONObject): String? {
-        val direct = obj.optString("ref_id").takeIf { !obj.isNull("ref_id") && it.isNotEmpty() }
-        if (direct != null) return direct
-        val nested = obj.optJSONObject("node")?.optString("ref_id")?.takeIf { it.isNotEmpty() }
-        return nested
     }
 }

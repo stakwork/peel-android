@@ -508,7 +508,8 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
         model.open(com.sphinx.peel.account.KeystoreBoxStore(context.applicationContext))
         // The proposal cards kept for this account's tribes (docs/phases/61-box-proposal-cards.md).
         com.sphinx.peel.engine.Boxes.proposals.open(storage)
-        // Durable server alert inbox push & catch-up (`server_event`, `server_event_revision`, `server_inbox_cursor`).
+        // Graph-native server alert inbox push & catch-up (`StrutMessage` in personal Strut or live fallback;
+        // per-origin catch-up cursors stored in device-local `device.server_inbox_cursor`).
         val appContext = context.applicationContext
         val alertSpeaker = com.sphinx.peel.push.ServerAlertSpeaker(appContext)
         com.sphinx.peel.engine.Boxes.inbox.onEvent = { result ->

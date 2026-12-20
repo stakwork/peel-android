@@ -1467,7 +1467,12 @@ private fun BoxesSection(
     val lines = listOfNotNull(model.notice, model.problem)
     val openPage = com.sphinx.peel.ui.apps.LocalPageOpener.current
     val scope = rememberCoroutineScope()
-    val summaries = remember(links) { storage.serverEventSummaries(startOfTodayMs()) }
+    var summaries by remember { mutableStateOf<Map<String, com.sphinx.peel.engine.ServerEventCounts>>(emptyMap()) }
+    LaunchedEffect(links) {
+        summaries = withContext(Dispatchers.IO) {
+            com.sphinx.peel.engine.Boxes.inbox.summaries(startOfTodayMs())
+        }
+    }
     // The box whose page is being opened, and the one whose menu is open.
     var opening by remember { mutableStateOf<String?>(null) }
     var menuFor by remember { mutableStateOf<String?>(null) }

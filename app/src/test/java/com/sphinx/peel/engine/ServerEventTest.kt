@@ -16,242 +16,399 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class ServerEventTest {
-    private fun makeBox(
+    private fun box(
         url: String = "https://strut.stakwork.stadeum.ai",
-        token: String = "strut-person.tok1",
+        token: String = "tok-1",
     ): BoxLink {
-        val now = Instant.ofEpochSecond(1_766_140_800)
+        val now = Instant.ofEpochMilli(1_766_140_800_000L)
         return BoxLink(
             url = url,
-            actor = "alice",
-            name = "Alice",
+            actor = "paul",
+            name = "Paul",
             token = token,
-            exp = now.plusSeconds(7 * 24 * 3600),
+            exp = now.plusSeconds(3600),
             linkedAt = now,
             renewedAt = now,
         )
     }
 
-    private class InMemoryServerEventStore : ServerEventStore {
-        val events = LinkedHashMap<Pair<String, String>, ServerEvent>()
-        val revisions = mutableListOf<ServerEventRevision>()
-        val cursors = LinkedHashMap<String, String>()
-        private var nextRevId = 1L
+    private fun makeEnvelope(
+        id: String = "msg_01",
+        dedupeKey: String? = "proposal:prop_123",
+        origin: String = "https://strut.stakwork.stadeum.ai",
+        seq: Long = 10L,
+        kind: String = "proposal",
+        severity: String = "high",
+        title: String = "Deploy waiting",
+        summary: String? = "PR #1430 needs approval",
+        sender: String? = "paulitoi-1",
+        pointer: JSONObject? = JSONObject().put("proposalId", "prop_123").put("status", "pending"),
+    ): Pair<InboxEnvelope, String> {
+        val env = InboxEnvelope(
+            id = id,
+            dedupeKey = dedupeKey,
+            origin = origin,
+            seq = seq,
+            kind = kind,
+            severity = severity,
+            title = title,
+            summary = summary,
+            pointerJson = pointer?.toString(),
+            sender = sender,
+            createdAt = "2026-12-19T10:15:00Z",
+            updatedAt = "2026-12-19T10:15:00Z",
+        )
+        val raw = JSONObject()
+            .put("id", id)
+            .put("origin", origin)
+            .put("seq", seq)
+            .put("kind", kind)
+            .put("severity", severity)
+            .put("title", title)
+            .put("createdAt", env.createdAt)
+            .put("updatedAt", env.updatedAt)
+        if (dedupeKey != null) raw.put("dedupeKey", dedupeKey)
+        if (summary != null) raw.put("summary", summary)
+        if (sender != null) raw.put("sender", sender)
+        if (pointer != null) raw.put("pointer", pointer)
+        return env to raw.toString()
+    }
 
-        override fun ingestServerEvent(
-            envelope: InboxEnvelope,
-            origin: String,
-            rawJson: String,
-            receivedAtMs: Long,
-        ): ServerEventIngestResult {
-            val norm = InboxEnvelope.normalizeOrigin(origin)
-            val dupRev = revisions.any { it.origin == norm && it.eventId == envelope.id && it.seq == envelope.seq }
-            if (!dupRev) {
-                revisions += ServerEventRevision(nextRevId++, norm, envelope.id, envelope.dedupeKey, envelope.seq, rawJson, receivedAtMs)
+    /// In-memory stub implementing [StrutServerEventClient] (simulating Strut's
+    /// graph-backed `StrutMessage` upsert, `GET /inbox?full=1`, and `PATCH /inbox/:id`).
+    private class StubStrutClient : StrutServerEventClient {
+        private var nextSeq = 1L
+        private val byDedupeKey = LinkedHashMap<String, String>()
+        private val messages = LinkedHashMap<String, JSONObject>()
+        val deliverCalls = mutableListOf<JSONObject>()
+        val patchCalls = mutableListOf<Pair<String, JSONObject>>()
+
+        override suspend fun deliver(input: JSONObject): JSONObject = synchronized(this) {
+            deliverCalls += JSONObject(input.toString())
+            val dedupeKey = input.optString("dedupeKey").takeIf { !input.isNull("dedupeKey") && it.isNotEmpty() }
+            val existingId = dedupeKey?.let { byDedupeKey[it] }
+            val id = existingId ?: "sm_$nextSeq"
+            val created = existingId == null
+            val seq = nextSeq++
+
+            val existingMeta = existingId?.let { messages[it]?.optJSONObject("meta") }?.let { JSONObject(it.toString()) } ?: JSONObject()
+            input.optJSONObject("meta")?.let { incomingMeta ->
+                val keys = incomingMeta.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    if (incomingMeta.isNull(k)) existingMeta.remove(k) else existingMeta.put(k, incomingMeta.get(k))
+                }
             }
-            val key = norm to envelope.id
-            val existing = events[key]
-            val created: Boolean
-            val updated: Boolean
-            if (existing == null) {
-                events[key] = ServerEvent(
-                    origin = norm,
-                    id = envelope.id,
-                    dedupeKey = envelope.dedupeKey,
-                    seq = envelope.seq,
-                    kind = envelope.kind,
-                    severity = envelope.severity,
-                    title = envelope.title,
-                    summary = envelope.summary,
-                    rawJson = rawJson,
-                    receivedAtMs = receivedAtMs,
-                )
-                created = true
-                updated = false
-            } else if (envelope.seq > existing.seq) {
-                events[key] = existing.copy(
-                    dedupeKey = envelope.dedupeKey,
-                    seq = envelope.seq,
-                    kind = envelope.kind,
-                    severity = envelope.severity,
-                    title = envelope.title,
-                    summary = envelope.summary,
-                    rawJson = rawJson,
-                    receivedAtMs = receivedAtMs,
-                    verdict = ServerEventVerdict.PENDING,
-                    verdictReason = null,
-                )
-                created = false
-                updated = true
-            } else {
-                created = false
-                updated = false
+
+            val record = existingId?.let { messages[it] }?.let { JSONObject(it.toString()) } ?: JSONObject()
+            record.put("id", id)
+            record.put("seq", seq)
+            record.put("title", input.optString("title"))
+            record.put("kind", input.optString("kind", "alert"))
+            record.put("severity", input.optString("severity", "normal"))
+            record.put("status", input.optString("status", "open"))
+            if (input.has("summary") && !input.isNull("summary")) record.put("summary", input.get("summary"))
+            if (input.has("origin") && !input.isNull("origin")) record.put("origin", input.get("origin"))
+            if (input.has("originId") && !input.isNull("originId")) record.put("originId", input.get("originId"))
+            if (dedupeKey != null) {
+                record.put("dedupeKey", dedupeKey)
+                byDedupeKey[dedupeKey] = id
             }
-            return ServerEventIngestResult(events.getValue(key), created, updated, !dupRev)
+            record.put("meta", existingMeta)
+            messages[id] = record
+
+            JSONObject()
+                .put("id", id)
+                .put("seq", seq)
+                .put("created", created)
+                .put("message", JSONObject(record.toString()))
         }
 
-        override fun ingestServerEventsBatch(
-            items: List<Pair<InboxEnvelope, String>>,
-            origin: String,
-            cursor: String,
-            receivedAtMs: Long,
-        ): List<ServerEventIngestResult> {
-            val results = items.map { (env, raw) -> ingestServerEvent(env, origin, raw, receivedAtMs) }
-            setServerInboxCursor(origin, cursor, receivedAtMs)
-            return results
+        override suspend fun listMessages(
+            origin: String?,
+            status: String?,
+            limit: Int,
+            beforeSeq: Long?,
+        ): List<JSONObject> = synchronized(this) {
+            messages.values
+                .filter { msg ->
+                    (origin == null || msg.optString("origin") == origin) &&
+                        (status == null || msg.optString("status") == status)
+                }
+                .take(limit)
+                .map { JSONObject(it.toString()) }
         }
 
-        override fun ingestLiveServerEvent(
-            envelope: InboxEnvelope,
-            origin: String,
-            rawJson: String,
-            advanceCursor: Boolean,
-            receivedAtMs: Long,
-        ): ServerEventIngestResult {
-            val result = ingestServerEvent(envelope, origin, rawJson, receivedAtMs)
-            if (advanceCursor) {
-                val existingSeq = serverInboxCursor(origin)?.toLongOrNull() ?: 0L
-                if (envelope.seq > existingSeq) setServerInboxCursor(origin, envelope.seq.toString(), receivedAtMs)
+        override suspend fun patchMessage(id: String, patch: JSONObject): JSONObject = synchronized(this) {
+            patchCalls += id to JSONObject(patch.toString())
+            val record = messages[id] ?: return@synchronized JSONObject().put("id", id)
+            val keys = patch.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                if (k == "meta" && patch.optJSONObject("meta") != null) {
+                    val metaPatch = patch.getJSONObject("meta")
+                    val existingMeta = record.optJSONObject("meta") ?: JSONObject()
+                    val mKeys = metaPatch.keys()
+                    while (mKeys.hasNext()) {
+                        val mk = mKeys.next()
+                        if (metaPatch.isNull(mk)) existingMeta.remove(mk) else existingMeta.put(mk, metaPatch.get(mk))
+                    }
+                    record.put("meta", existingMeta)
+                } else if (patch.isNull(k)) {
+                    record.remove(k)
+                } else {
+                    record.put(k, patch.get(k))
+                }
             }
-            return result
-        }
-
-        override fun serverInboxCursor(origin: String): String? = cursors[InboxEnvelope.normalizeOrigin(origin)]
-        override fun setServerInboxCursor(origin: String, cursor: String, atMs: Long) {
-            cursors[InboxEnvelope.normalizeOrigin(origin)] = cursor
-        }
-
-        override fun serverEvent(origin: String, id: String): ServerEvent? =
-            events[InboxEnvelope.normalizeOrigin(origin) to id]
-
-        override fun serverEventByDedupeKey(origin: String, dedupeKey: String): ServerEvent? =
-            events.values.filter { it.origin == InboxEnvelope.normalizeOrigin(origin) && it.dedupeKey == dedupeKey }
-                .maxByOrNull { it.seq }
-
-        override fun serverEvents(origin: String?, verdict: ServerEventVerdict?, limit: Int, beforeReceivedAtMs: Long?): List<ServerEvent> =
-            events.values.filter {
-                (origin == null || it.origin == InboxEnvelope.normalizeOrigin(origin)) &&
-                    (verdict == null || it.verdict == verdict) &&
-                    (beforeReceivedAtMs == null || it.receivedAtMs < beforeReceivedAtMs)
-            }.sortedWith(compareByDescending<ServerEvent> { it.receivedAtMs }.thenByDescending { it.seq }).take(limit)
-
-        override fun serverEventRevisions(origin: String, eventId: String): List<ServerEventRevision> =
-            revisions.filter { it.origin == InboxEnvelope.normalizeOrigin(origin) && it.eventId == eventId }.sortedBy { it.seq }
-
-        override fun updateServerEventVerdict(origin: String, id: String, verdict: ServerEventVerdict, reason: String?, deliveredVia: String?) {
-            val key = InboxEnvelope.normalizeOrigin(origin) to id
-            val cur = events[key] ?: return
-            events[key] = cur.copy(verdict = verdict, verdictReason = reason, deliveredVia = deliveredVia ?: cur.deliveredVia)
-        }
-
-        override fun recordServerEventInteraction(origin: String, id: String, interaction: ServerEventInteraction, atMs: Long): ServerEvent? {
-            val key = InboxEnvelope.normalizeOrigin(origin) to id
-            val cur = events[key] ?: return null
-            val next = cur.copy(interactedAtMs = atMs, userFeedback = interaction.feedback ?: cur.userFeedback)
-            events[key] = next
-            return next
-        }
-
-        override fun setServerEventGraphRef(origin: String, id: String, graphRefId: String) {
-            val key = InboxEnvelope.normalizeOrigin(origin) to id
-            val cur = events[key] ?: return
-            events[key] = cur.copy(graphRefId = graphRefId)
-        }
-
-        override fun unpromotedInteractedServerEvents(limit: Int): List<ServerEvent> =
-            events.values.filter { it.interactedAtMs != null && it.graphRefId == null }.sortedBy { it.interactedAtMs }.take(limit)
-
-        override fun archivableSilentServerEvents(olderThanDays: Int, nowMs: Long): List<ServerEvent> {
-            val cutoff = ServerEventRetention.cutoffMs(olderThanDays, nowMs) ?: return emptyList()
-            return events.values.filter {
-                it.verdict == ServerEventVerdict.SILENT && it.interactedAtMs == null && it.graphRefId == null && it.receivedAtMs < cutoff
-            }
-        }
-
-        override fun archiveSilentServerEvents(olderThanDays: Int, nowMs: Long): Int {
-            val doomed = archivableSilentServerEvents(olderThanDays, nowMs)
-            for (e in doomed) {
-                events.remove(e.origin to e.id)
-                revisions.removeAll { it.origin == e.origin && it.eventId == e.id }
-            }
-            return doomed.size
+            messages[id] = record
+            JSONObject(record.toString())
         }
     }
 
     @Test
-    fun `parses inbox message room frame with sender and pointer and ignores non-inbox frames`() {
+    fun `StrutServerEventStore upserts StrutMessage with remote dedupeKey, preserves metadata on updates, and updates in place on interaction`() = runBlocking {
+        val client = StubStrutClient()
+        val store = StrutServerEventStore(client = client, actor = "owner")
+        val origin = "https://strut.stakwork.stadeum.ai"
+        val t1 = 1_766_140_800_000L
+        val t2 = 1_766_141_400_000L
+
+        val (pending, rawPending) = makeEnvelope(seq = 10L, severity = "high", title = "Deploy waiting")
+        val r1 = store.ingest(pending, origin, rawPending, receivedAtMs = t1)
+        assertTrue(r1.created)
+        assertFalse(r1.updated)
+        assertEquals(ServerEventVerdict.PENDING, r1.event.verdict)
+        assertEquals(10L, r1.event.seq)
+        assertEquals("sm_1", r1.event.graphRefId)
+
+        // Verify deliver payload uses remote:<origin>:<id>, originId, and meta.
+        val deliver1 = client.deliverCalls.first()
+        assertEquals("remote:$origin:msg_01", deliver1.getString("dedupeKey"))
+        assertEquals(origin, deliver1.getString("origin"))
+        assertEquals("msg_01", deliver1.getString("originId"))
+        assertEquals(10L, deliver1.getJSONObject("meta").getLong("remoteSeq"))
+        assertEquals("pending", deliver1.getJSONObject("meta").getString("verdict"))
+
+        // Duplicate delivery of the exact same (origin, id, seq) is idempotent with no extra deliver call.
+        val dup = store.ingest(pending, origin, rawPending, receivedAtMs = t1)
+        assertFalse(dup.created)
+        assertFalse(dup.updated)
+        assertFalse(dup.isFresh)
+        assertEquals(1, client.deliverCalls.size)
+
+        // Update verdict, delivery channel, and user interaction directly on the StrutMessage node.
+        store.updateVerdict(origin, "msg_01", ServerEventVerdict.ALERT, "Important deploy", "banner")
+        val interacted = store.recordInteraction(origin, "msg_01", ServerEventInteraction.WANTED, atMs = t1)
+        assertEquals("sm_1", interacted?.graphRefId)
+        assertEquals(ServerEventFeedback.WANTED, interacted?.userFeedback)
+        assertEquals(t1, interacted?.interactedAtMs)
+        assertEquals(t1, interacted?.readAtMs)
+
+        // Higher seq upserts latest state only (d2 = a), preserving userFeedback, interactedAtMs, deliveredVia, and graphRefId.
+        val (approved, rawApproved) = makeEnvelope(
+            seq = 12L,
+            severity = "normal",
+            title = "Deploy approved",
+            pointer = JSONObject().put("proposalId", "prop_123").put("status", "approved"),
+        )
+        val r2 = store.ingest(approved, origin, rawApproved, receivedAtMs = t2)
+        assertFalse(r2.created)
+        assertTrue(r2.updated)
+        assertEquals("Deploy approved", r2.event.title)
+        assertEquals(12L, r2.event.seq)
+        assertEquals(ServerEventVerdict.PENDING, r2.event.verdict)
+        assertEquals(ServerEventFeedback.WANTED, r2.event.userFeedback)
+        assertEquals("banner", r2.event.deliveredVia)
+        assertEquals("sm_1", r2.event.graphRefId)
+        assertEquals("paulitoi-1", r2.event.decodedEnvelope()?.sender)
+
+        // A fresh StrutServerEventStore instance hydrates the same state from StrutMessage nodes.
+        val reloadedStore = StrutServerEventStore(client = client, actor = "owner")
+        val reloaded = reloadedStore.event(origin, "msg_01")
+        assertEquals("Deploy approved", reloaded?.title)
+        assertEquals(12L, reloaded?.seq)
+        assertEquals(ServerEventFeedback.WANTED, reloaded?.userFeedback)
+        assertEquals("banner", reloaded?.deliveredVia)
+        assertEquals("sm_1", reloaded?.graphRefId)
+    }
+
+    @Test
+    fun `30-day silent retention archives silent un-interacted StrutMessage nodes in place`() = runBlocking {
+        val client = StubStrutClient()
+        val store = StrutServerEventStore(client = client, actor = "owner")
+        val origin = "https://strut.stakwork.stadeum.ai"
+        val nowMs = 1_766_140_800_000L
+        val oldMs = nowMs - 35L * 24L * 3600L * 1000L
+        val recentMs = nowMs - 5L * 24L * 3600L * 1000L
+
+        // 1. Old silent, un-interacted -> archivable
+        val (e1, r1) = makeEnvelope(id = "old_silent", seq = 1L)
+        store.ingest(e1, origin, r1, receivedAtMs = oldMs)
+        store.updateVerdict(origin, "old_silent", ServerEventVerdict.SILENT)
+
+        // 2. Old silent, interacted -> MUST NOT be archived
+        val (e2, r2) = makeEnvelope(id = "old_interacted", seq = 2L)
+        store.ingest(e2, origin, r2, receivedAtMs = oldMs)
+        store.updateVerdict(origin, "old_interacted", ServerEventVerdict.SILENT)
+        store.recordInteraction(origin, "old_interacted", ServerEventInteraction.OPENED, atMs = oldMs)
+
+        // 3. Recent silent -> MUST NOT be archived
+        val (e3, r3) = makeEnvelope(id = "recent_silent", seq = 3L)
+        store.ingest(e3, origin, r3, receivedAtMs = recentMs)
+        store.updateVerdict(origin, "recent_silent", ServerEventVerdict.SILENT)
+
+        val archivable = store.archivableSilentEvents(olderThanDays = 30, nowMs = nowMs)
+        assertEquals(listOf("old_silent"), archivable.map { it.id })
+
+        val archivedCount = store.archiveSilentEvents(olderThanDays = 30, nowMs = nowMs)
+        assertEquals(1, archivedCount)
+
+        // Active listing excludes archived items, while the StrutMessage node itself is archived in place.
+        val active = store.events(origin = origin, includeArchived = false, limit = 50)
+        assertEquals(setOf("old_interacted", "recent_silent"), active.map { it.id }.toSet())
+
+        val allIncludingArchived = store.events(origin = origin, includeArchived = true, limit = 50)
+        val archivedItem = allIncludingArchived.firstOrNull { it.id == "old_silent" }
+        assertEquals("archived", archivedItem?.status)
+    }
+
+    @Test
+    fun `LiveServerEventStore fallback reads live from linked Stadeum GET inbox with zero SQLite storage`() = runBlocking {
+        val linked = box()
+        val patched = mutableListOf<Pair<String, JSONObject>>()
+        val transport = object : ServerInboxTransport {
+            override suspend fun fetchChanges(box: BoxLink, cursor: String?, limit: Int): String =
+                """{"cursor":"0","messages":[]}"""
+
+            override fun openRoom(box: BoxLink): Flow<String> = emptyFlow()
+
+            override suspend fun fetchInbox(box: BoxLink, limit: Int): String = """
+                {
+                  "cursor": "9",
+                  "messages": [{
+                    "id": "remote_9",
+                    "origin": "https://strut.stakwork.stadeum.ai",
+                    "seq": 9,
+                    "kind": "alert",
+                    "severity": "urgent",
+                    "status": "open",
+                    "title": "Build server unreachable",
+                    "createdAt": "2026-12-20T10:00:00Z",
+                    "updatedAt": "2026-12-20T10:00:00Z"
+                  }]
+                }
+            """.trimIndent()
+
+            override suspend fun patchInboxMessage(box: BoxLink, id: String, patch: JSONObject) {
+                patched += id to patch
+            }
+        }
+
+        val liveStore = LiveServerEventStore(transport = transport, linksProvider = { listOf(linked) })
+        val listed = liveStore.events(limit = 50)
+        assertEquals(1, listed.size)
+        assertEquals("remote_9", listed[0].id)
+        assertEquals("Build server unreachable", listed[0].title)
+        assertNull(listed[0].graphRefId)
+
+        val updated = liveStore.recordInteraction(
+            origin = linked.url,
+            id = "remote_9",
+            interaction = ServerEventInteraction.APPROVED,
+        )
+        assertEquals("done", updated?.status)
+        assertNotNull(updated?.resolvedAtMs)
+        assertEquals("remote_9", patched.firstOrNull()?.first)
+    }
+
+    @Test
+    fun `parseRoomFrame extracts inbox message with sender and pointer status and ignores other room events`() {
         val frame = """
             {
               "event": "inbox.message",
               "message": {
-                "id": "msg_42",
-                "dedupeKey": "proposal:p_9",
-                "origin": "https://strut.stakwork.stadeum.ai",
+                "id": "msg_99",
+                "dedupeKey": "proposal:prop_99",
+                "origin": "https://strut.stakwork.stadeum.ai/",
                 "seq": 42,
                 "kind": "proposal",
                 "severity": "high",
-                "title": "Approve release",
-                "sender": "tom-1",
-                "pointer": { "proposalId": "p_9", "status": "pending" },
-                "createdAt": "2026-12-19T10:15:00Z",
-                "updatedAt": "2026-12-19T10:15:00Z"
+                "title": "Approve PR #759",
+                "summary": "Server alert storage",
+                "pointer": { "proposalId": "prop_99", "status": "pending" },
+                "sender": "paulitoi-1",
+                "createdAt": "2026-12-19T12:00:00Z",
+                "updatedAt": "2026-12-19T12:00:00Z"
               }
             }
         """.trimIndent()
+
         val parsed = ServerInboxParser.parseRoomFrame(frame)
         assertNotNull(parsed)
-        assertEquals("msg_42", parsed!!.first.id)
-        assertEquals("tom-1", parsed.first.sender)
-        assertEquals("pending", JSONObject(parsed.first.pointerJson!!).getString("status"))
-        assertTrue(parsed.second.contains("Approve release"))
+        val (env, rawJson) = parsed!!
+        assertEquals("msg_99", env.id)
+        assertEquals("proposal:prop_99", env.dedupeKey)
+        assertEquals(42L, env.seq)
+        assertEquals("paulitoi-1", env.sender)
+        assertEquals("https://strut.stakwork.stadeum.ai", env.resolvedOrigin("https://fallback.example"))
+        assertTrue(rawJson.contains("Approve PR #759"))
 
-        assertNull(ServerInboxParser.parseRoomFrame("""{"event":"run.end","runId":"r1"}"""))
+        val nonInbox = """{"event":"run.end","runId":"r1","status":"success"}"""
+        assertNull(ServerInboxParser.parseRoomFrame(nonInbox))
     }
 
     @Test
-    fun `catchUp paginates, commits to SQLite before firing onEvent, and auto-renews token once on 401`() = runBlocking {
-        val store = InMemoryServerEventStore()
-        val expired = makeBox(token = "expired-token")
-        val fresh = makeBox(token = "fresh-token")
-        val calls = mutableListOf<Pair<String, String?>>()
+    fun `catchUp paginates, persists to ServerEventStore before firing onEvent, saves device cursor, and renews token once on 401`() = runBlocking {
+        val client = StubStrutClient()
+        val eventStore = StrutServerEventStore(client = client, actor = "owner")
+        val cursorStore = InMemoryServerInboxCursorStore()
+        val expiredBox = box(token = "expired-token")
+        val freshBox = box(token = "fresh-token")
 
-        val page1 = """
-            {
-              "cursor": "1",
-              "more": true,
-              "messages": [{
-                "id": "msg_1",
-                "origin": "https://strut.stakwork.stadeum.ai",
-                "seq": 1,
-                "kind": "alert",
-                "severity": "normal",
-                "title": "First",
-                "createdAt": "2026-12-19T10:00:00Z",
-                "updatedAt": "2026-12-19T10:00:00Z"
-              }]
-            }
-        """.trimIndent()
-        val page2 = """
-            {
-              "cursor": "2",
-              "messages": [{
-                "id": "msg_2",
-                "origin": "https://strut.stakwork.stadeum.ai",
-                "seq": 2,
-                "kind": "job",
-                "severity": "urgent",
-                "title": "Second",
-                "createdAt": "2026-12-19T10:01:00Z",
-                "updatedAt": "2026-12-19T10:01:00Z"
-              }]
-            }
-        """.trimIndent()
-
+        val calls = mutableListOf<Pair<String?, String>>()
         val transport = object : ServerInboxTransport {
             override suspend fun fetchChanges(box: BoxLink, cursor: String?, limit: Int): String {
-                calls += box.token to cursor
-                if (box.token == "expired-token") throw ServerInboxException.Unauthorized()
-                return if (cursor == null) page1 else page2
+                calls += cursor to box.token
+                if (box.token == "expired-token") {
+                    throw ServerInboxException.Unauthorized()
+                }
+                return if (cursor == null) {
+                    """
+                    {
+                      "cursor": "1",
+                      "reset": false,
+                      "more": true,
+                      "messages": [{
+                        "id": "m1",
+                        "origin": "https://strut.stakwork.stadeum.ai",
+                        "seq": 1,
+                        "kind": "alert",
+                        "severity": "normal",
+                        "title": "First",
+                        "createdAt": "2026-12-19T10:00:00Z",
+                        "updatedAt": "2026-12-19T10:00:00Z"
+                      }]
+                    }
+                    """.trimIndent()
+                } else {
+                    """
+                    {
+                      "cursor": "2",
+                      "reset": false,
+                      "more": false,
+                      "messages": [{
+                        "id": "m2",
+                        "origin": "https://strut.stakwork.stadeum.ai",
+                        "seq": 2,
+                        "kind": "alert",
+                        "severity": "urgent",
+                        "title": "Second",
+                        "createdAt": "2026-12-19T10:05:00Z",
+                        "updatedAt": "2026-12-19T10:05:00Z"
+                      }]
+                    }
+                    """.trimIndent()
+                }
             }
 
             override fun openRoom(box: BoxLink): Flow<String> = emptyFlow()
@@ -261,92 +418,25 @@ class ServerEventTest {
         var persistedBeforeCallback = true
         val watcher = ServerInboxWatcher(
             transport = transport,
-            renewLink = { fresh },
+            renewLink = { freshBox },
             onEvent = { res ->
-                if (store.serverEvent(res.event.origin, res.event.id) == null) {
+                if (eventStore.event(res.event.origin, res.event.id) == null) {
                     persistedBeforeCallback = false
                 }
                 seenInCallback += res.event.id
             },
         )
-        watcher.open(store)
+        watcher.open(cursorStore = cursorStore, store = eventStore)
 
-        val results = watcher.catchUp(expired)
-        assertEquals(listOf("msg_1", "msg_2"), results.map { it.event.id })
-        assertEquals(listOf("msg_1", "msg_2"), seenInCallback)
+        val results = watcher.catchUp(expiredBox)
+        assertEquals(2, results.size)
+        assertEquals(listOf("m1", "m2"), seenInCallback)
         assertTrue(persistedBeforeCallback)
-        assertEquals("2", store.serverInboxCursor(expired.url))
+        assertEquals("2", cursorStore.serverInboxCursor(expiredBox.url))
         assertEquals(3, calls.size)
-        assertEquals("expired-token", calls[0].first)
-        assertEquals("fresh-token", calls[1].first)
-        assertEquals("1", calls[2].second)
+        assertEquals(null to "expired-token", calls[0])
+        assertEquals(null to "fresh-token", calls[1])
+        assertEquals("1" to "fresh-token", calls[2])
         watcher.close()
-    }
-
-    @Test
-    fun `StrutServerEventPromoter creates schema once, creates node and links owner, then edits existing node without duplicating`() = runBlocking {
-        val store = InMemoryServerEventStore()
-        val origin = "https://strut.stakwork.stadeum.ai"
-        val env = InboxEnvelope(
-            id = "msg_01",
-            dedupeKey = "proposal:prop_123",
-            origin = origin,
-            seq = 5,
-            kind = "proposal",
-            severity = "high",
-            title = "Prod deploy waiting",
-            summary = "PR #1430 passed checks",
-            createdAt = "2026-12-19T10:15:00Z",
-            updatedAt = "2026-12-19T10:15:00Z",
-        )
-        store.ingestServerEvent(env, origin, "{}", receivedAtMs = 1_766_140_800_000L)
-
-        val steps = mutableListOf<Pair<String, JSONObject>>()
-        val runner = object : GraphStepRunner {
-            override suspend fun runStep(step: String, arguments: JSONObject): JSONObject {
-                steps += step to arguments
-                return when (step) {
-                    "graph/create-schema" -> JSONObject().put("status", "ok")
-                    "graph/create-node" -> JSONObject().put("ref_id", "alert_ref_100")
-                    "graph/edit-node" -> JSONObject().put("ref_id", "alert_ref_100")
-                    "graph/graph-get" -> JSONObject().put("ref_id", "owner_ref_1").put("name", "Paul")
-                    "graph/assert" -> JSONObject().put("edge_ref_id", "edge_ref_1")
-                    else -> JSONObject()
-                }
-            }
-        }
-
-        val promoter = StrutServerEventPromoter(runner)
-        val watcher = ServerInboxWatcher()
-        watcher.promoter = promoter
-        watcher.open(store)
-
-        val first = watcher.recordInteraction(origin, "msg_01", ServerEventInteraction.OPENED, atMs = 1_766_140_900_000L)
-        assertEquals("alert_ref_100", first?.graphRefId)
-        assertEquals(
-            listOf("graph/create-schema", "graph/create-node", "graph/graph-get", "graph/assert"),
-            steps.map { it.first },
-        )
-        assertEquals("ServerAlert", steps[1].second.getString("node_type"))
-        assertEquals("owner_ref_1", steps[3].second.getString("source_ref_id"))
-        assertEquals("alert_ref_100", steps[3].second.getString("target_ref_id"))
-        assertEquals("INTERACTED_WITH_ALERT", steps[3].second.getString("edge_type"))
-
-        // Second interaction reuses graph_ref_id via graph/edit-node and does not duplicate node or re-run create-schema.
-        val second = watcher.recordInteraction(origin, "msg_01", ServerEventInteraction.WANTED, atMs = 1_766_141_000_000L)
-        assertEquals("alert_ref_100", second?.graphRefId)
-        assertEquals(ServerEventFeedback.WANTED, second?.userFeedback)
-        assertEquals(
-            listOf("graph/edit-node", "graph/graph-get", "graph/assert"),
-            steps.drop(4).map { it.first },
-        )
-        assertEquals("alert_ref_100", steps[4].second.getString("ref_id"))
-        watcher.close()
-    }
-
-    @Test
-    fun `toWebSocketUrl maps https to wss and http to ws`() {
-        assertEquals("wss://strut.example.com/rooms", OkHttpServerInboxTransport.toWebSocketUrl("https://strut.example.com/rooms"))
-        assertEquals("ws://127.0.0.1:3000/rooms", OkHttpServerInboxTransport.toWebSocketUrl("http://127.0.0.1:3000/rooms"))
     }
 }

@@ -16,8 +16,10 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -25,10 +27,11 @@ import org.json.JSONObject
 
 // Push & catch-up client for Stadeum server alerts (`GET /rooms` WebSocket +
 // `GET /inbox/changes?cursor=<seq>`). Ported from `peel`'s `ServerInboxClient.swift`.
-// Per linked [BoxLink], commits every raw event to SQLite (`server_event` +
-// `server_event_revision`) before firing any downstream filtering callback, and
-// provides the interaction hook that promotes interacted alerts into the user's
-// graph DB ([ServerEventGraphPromoter]).
+// Per linked [BoxLink], writes every raw event to the active [ServerEventStore]
+// (`StrutMessage` in the user's personal Strut graph, or live in-memory fallback
+// when no personal Strut is connected) before firing any downstream filtering
+// callback, persists per-origin catch-up cursors in device-local preferences,
+// and updates the existing `StrutMessage` node directly on user interactions.
 
 /// Transport-level failures for inbox HTTP and WebSocket calls.
 sealed class ServerInboxException(message: String) : Exception(message) {
@@ -93,10 +96,14 @@ object ServerInboxParser {
 interface ServerInboxTransport {
     suspend fun fetchChanges(box: BoxLink, cursor: String?, limit: Int): String
     fun openRoom(box: BoxLink): Flow<String>
+
+    suspend fun fetchInbox(box: BoxLink, limit: Int): String = """{"messages":[]}"""
+    suspend fun patchInboxMessage(box: BoxLink, id: String, patch: JSONObject) {}
 }
 
-/// Production [ServerInboxTransport] over OkHttp (`GET /inbox/changes` and
-/// `GET /rooms` WebSocket with `Authorization: Bearer <token>`, no redirects).
+/// Production [ServerInboxTransport] over OkHttp (`GET /inbox/changes`,
+/// `GET /inbox?full=1`, `PATCH /inbox/:id`, and `GET /rooms` WebSocket with
+/// `Authorization: Bearer <token>`, no redirects).
 class OkHttpServerInboxTransport(
     private val httpClient: OkHttpClient = defaultHttpClient,
     private val wsClient: OkHttpClient = defaultWsClient,
@@ -119,6 +126,44 @@ class OkHttpServerInboxTransport(
             val body = response.body?.string().orEmpty()
             when (response.code) {
                 200 -> body
+                401 -> throw ServerInboxException.Unauthorized()
+                403 -> throw ServerInboxException.Forbidden(extractError(body))
+                else -> throw ServerInboxException.HttpStatus(response.code, extractError(body))
+            }
+        }
+    }
+
+    override suspend fun fetchInbox(box: BoxLink, limit: Int): String = withContext(Dispatchers.IO) {
+        val base = box.url.trimEnd('/')
+        val clamped = limit.coerceIn(1, 200)
+        val request = Request.Builder()
+            .url("$base/inbox?full=1&limit=$clamped")
+            .header("Authorization", "Bearer ${box.token}")
+            .get()
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            when (response.code) {
+                200 -> body
+                401 -> throw ServerInboxException.Unauthorized()
+                403 -> throw ServerInboxException.Forbidden(extractError(body))
+                else -> throw ServerInboxException.HttpStatus(response.code, extractError(body))
+            }
+        }
+    }
+
+    override suspend fun patchInboxMessage(box: BoxLink, id: String, patch: JSONObject) = withContext(Dispatchers.IO) {
+        val base = box.url.trimEnd('/')
+        val encodedId = URLEncoder.encode(id, "UTF-8")
+        val request = Request.Builder()
+            .url("$base/inbox/$encodedId")
+            .header("Authorization", "Bearer ${box.token}")
+            .patch(patch.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            when (response.code) {
+                in 200..299 -> return@use
                 401 -> throw ServerInboxException.Unauthorized()
                 403 -> throw ServerInboxException.Forbidden(extractError(body))
                 else -> throw ServerInboxException.HttpStatus(response.code, extractError(body))
@@ -164,6 +209,8 @@ class OkHttpServerInboxTransport(
     }
 
     companion object {
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
         internal fun toWebSocketUrl(httpUrl: String): String = when {
             httpUrl.startsWith("https://", ignoreCase = true) -> "wss://" + httpUrl.substring(8)
             httpUrl.startsWith("http://", ignoreCase = true) -> "ws://" + httpUrl.substring(7)
@@ -195,11 +242,13 @@ class OkHttpServerInboxTransport(
 }
 
 /// Maintains one `GET /rooms` WebSocket + `GET /inbox/changes` catch-up loop per
-/// linked [BoxLink], committing every raw event to SQLite ([ServerEventStore])
-/// before firing [onEvent], and exposing the user-interaction graph promotion
-/// hook ([recordInteraction], [promotePendingInteractions]).
+/// linked [BoxLink], writing every raw event to the active [ServerEventStore]
+/// (`StrutMessage` in the user's personal Strut graph, or live in-memory fallback
+/// when no personal Strut is connected) before firing [onEvent], and updating the
+/// same `StrutMessage` node directly on user interactions.
 class ServerInboxWatcher(
     private val transport: ServerInboxTransport = OkHttpServerInboxTransport(),
+    fallbackStore: ServerEventStore? = null,
     private val renewLink: (suspend (String) -> BoxLink?)? = null,
     onEvent: (suspend (ServerEventIngestResult) -> Unit)? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -207,25 +256,79 @@ class ServerInboxWatcher(
     private val sleepMs: suspend (Long) -> Unit = { delay(it) },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    private var store: ServerEventStore? = null
+    private val fallbackStore: ServerEventStore = fallbackStore ?: LiveServerEventStore(transport = transport)
+    @Volatile private var store: ServerEventStore = this.fallbackStore
+    @Volatile private var cursorStore: ServerInboxCursorStore = InMemoryServerInboxCursorStore()
+    @Volatile private var opened: Boolean = false
     @Volatile var onEvent: (suspend (ServerEventIngestResult) -> Unit)? = onEvent
-    @Volatile var promoter: ServerEventGraphPromoter? = null
     @Volatile var ruleStore: ServerAlertRuleStore? = null
     @Volatile var evaluator: ServerAlertEvaluator? = null
-
-    /// Persists the resolved wave-one delivery channel (`delivered_via`) on a logged `server_event`.
-    fun recordDelivery(origin: String, id: String, deliveredVia: String) {
-        store?.setServerEventDeliveredVia(origin, id, deliveredVia)
-    }
 
     private val currentLinks = LinkedHashMap<String, BoxLink>()
     private val workers = LinkedHashMap<String, Job>()
 
+    /// Switches the active [ServerEventStore] (e.g. when the user's personal Strut
+    /// connects/disconnects; null reverts to the live fallback store).
+    fun setStore(store: ServerEventStore?) {
+        this.store = store ?: fallbackStore
+        if (store != null && opened) {
+            scope.launch {
+                runCatching { evaluatePendingEvents() }
+                runCatching { archiveSilentEvents() }
+            }
+        }
+    }
+
+    /// Persists the resolved wave-one delivery channel (`deliveredVia`) on a stored alert.
+    suspend fun recordDelivery(origin: String, id: String, deliveredVia: String) {
+        store.setDeliveredVia(origin, id, deliveredVia)
+    }
+
+    /// Lists non-archived server alerts newest first from the active [ServerEventStore].
+    suspend fun events(
+        origin: String? = null,
+        verdict: ServerEventVerdict? = null,
+        includeArchived: Boolean = false,
+        limit: Int = 200,
+    ): List<ServerEvent> = runCatching {
+        store.events(origin = origin, verdict = verdict, includeArchived = includeArchived, limit = limit)
+    }.getOrDefault(emptyList())
+
+    /// Returns alert counts for one origin since [sinceMs] from the active [ServerEventStore].
+    suspend fun summary(origin: String, sinceMs: Long): ServerEventCounts = runCatching {
+        store.summary(origin, sinceMs)
+    }.getOrDefault(ServerEventCounts.ZERO)
+
+    /// Returns per-origin server alert counts since [sinceMs] from the active [ServerEventStore].
+    suspend fun summaries(sinceMs: Long): Map<String, ServerEventCounts> = runCatching {
+        store.summaries(sinceMs)
+    }.getOrDefault(emptyMap())
+
+    /// Archives silently filtered, un-interacted alerts older than [olderThanDays]
+    /// (`status = "archived"` in place on their `StrutMessage` nodes).
+    suspend fun archiveSilentEvents(
+        olderThanDays: Int = ServerEventRetention.DEFAULT_SILENT_RETENTION_DAYS,
+    ): Int = runCatching {
+        store.archiveSilentEvents(olderThanDays = olderThanDays, nowMs = nowMs())
+    }.getOrDefault(0)
+
     @Synchronized
-    fun open(store: ServerEventStore, initialLinks: List<BoxLink> = emptyList()) {
+    fun open(
+        cursorStore: ServerInboxCursorStore,
+        initialLinks: List<BoxLink> = emptyList(),
+        store: ServerEventStore? = null,
+    ) {
         close()
-        this.store = store
+        this.cursorStore = cursorStore
+        if (store != null) {
+            this.store = store
+        }
+        this.opened = true
         sync(initialLinks)
+        scope.launch {
+            runCatching { evaluatePendingEvents() }
+            runCatching { archiveSilentEvents() }
+        }
     }
 
     @Synchronized
@@ -233,13 +336,13 @@ class ServerInboxWatcher(
         for (job in workers.values) job.cancel()
         workers.clear()
         currentLinks.clear()
-        store = null
+        opened = false
     }
 
     /// Reconciles active per-box watchers against the currently linked boxes.
     @Synchronized
     fun sync(links: List<BoxLink>) {
-        if (store == null) return
+        if (!opened) return
         val nextByUrl = links.associateBy { it.url }
         // Stop watchers for forgotten/unlinked boxes.
         val removed = workers.keys.filter { it !in nextByUrl }
@@ -261,14 +364,15 @@ class ServerInboxWatcher(
     }
 
     /// Runs a single catch-up pass for [box] via `GET /inbox/changes?cursor=<saved>`,
-    /// paginating while `more == true` and committing each page + cursor atomically
-    /// to SQLite before firing [onEvent] for fresh events.
+    /// paginating while `more == true`, upserting each event into the active
+    /// [ServerEventStore] and advancing the device-local cursor before firing
+    /// [onEvent] for fresh events.
     suspend fun catchUp(box: BoxLink): List<ServerEventIngestResult> {
-        val activeStore = store ?: return emptyList()
+        val activeStore = store
         var activeBox = box
         var renewed = false
         val origin = InboxEnvelope.normalizeOrigin(activeBox.url)
-        var cursor = activeStore.serverInboxCursor(origin)
+        var cursor = cursorStore.serverInboxCursor(origin)
         val allResults = mutableListOf<ServerEventIngestResult>()
 
         while (true) {
@@ -284,12 +388,18 @@ class ServerInboxWatcher(
             }
 
             val parsed = ServerInboxParser.parseChangesResponse(body)
-            val batch = activeStore.ingestServerEventsBatch(
-                items = parsed.items,
-                origin = origin,
-                cursor = parsed.cursor,
-                receivedAtMs = nowMs(),
-            )
+            val batchTimestamp = nowMs()
+            val batch = ArrayList<ServerEventIngestResult>(parsed.items.size)
+            for ((envelope, rawJson) in parsed.items) {
+                batch += activeStore.ingest(
+                    envelope = envelope,
+                    origin = origin,
+                    rawJson = rawJson,
+                    receivedAtMs = batchTimestamp,
+                )
+            }
+            cursorStore.setServerInboxCursor(origin, parsed.cursor, batchTimestamp)
+
             for (item in batch) {
                 val evaluated = evaluateIfNeeded(activeStore, item, activeBox.shortName)
                 allResults += evaluated
@@ -303,20 +413,27 @@ class ServerInboxWatcher(
         return allResults
     }
 
-    /// Processes a single raw `GET /rooms` WebSocket frame: commits to SQLite first,
+    /// Processes a single raw `GET /rooms` WebSocket frame: upserts into the active
+    /// [ServerEventStore] first, advances the device-local cursor when caught up,
     /// evaluates against local alert rules when an evaluator is active, then notifies
     /// [onEvent] if the event is new or updated.
     suspend fun handleRoomFrame(text: String, box: BoxLink, caughtUp: Boolean): ServerEventIngestResult? {
-        val activeStore = store ?: return null
+        val activeStore = store
         val (envelope, rawJson) = ServerInboxParser.parseRoomFrame(text) ?: return null
         val origin = envelope.resolvedOrigin(box.url)
-        val ingested = activeStore.ingestLiveServerEvent(
+        val timestamp = nowMs()
+        val ingested = activeStore.ingest(
             envelope = envelope,
             origin = origin,
             rawJson = rawJson,
-            advanceCursor = caughtUp,
-            receivedAtMs = nowMs(),
+            receivedAtMs = timestamp,
         )
+        if (caughtUp) {
+            val existingSeq = cursorStore.serverInboxCursor(origin)?.toLongOrNull() ?: 0L
+            if (envelope.seq > existingSeq) {
+                cursorStore.setServerInboxCursor(origin, envelope.seq.toString(), timestamp)
+            }
+        }
         val result = evaluateIfNeeded(activeStore, ingested, box.shortName)
         if (result.isFresh) {
             onEvent?.invoke(result)
@@ -324,21 +441,27 @@ class ServerInboxWatcher(
         return result
     }
 
-    /// Evaluates any logged events still in [ServerEventVerdict.PENDING] verdict.
+    /// Evaluates any stored events still in [ServerEventVerdict.PENDING] verdict.
     suspend fun evaluatePendingEvents(limit: Int = 50): Int {
-        val activeStore = store ?: return 0
+        val activeStore = store
         val activeEvaluator = evaluator ?: return 0
-        val pending = activeStore.serverEvents(verdict = ServerEventVerdict.PENDING, limit = limit)
+        val pending = activeStore.events(
+            origin = null,
+            verdict = ServerEventVerdict.PENDING,
+            includeArchived = false,
+            limit = limit,
+        )
         var evaluated = 0
         for (event in pending) {
             val title = serverTitle(event.origin)
             val outcome = activeEvaluator.evaluate(event, title)
             if (outcome.verdict != ServerEventVerdict.PENDING) {
-                activeStore.updateServerEventVerdict(
+                activeStore.updateVerdict(
                     origin = event.origin,
                     id = event.id,
                     verdict = outcome.verdict,
                     reason = outcome.reason,
+                    deliveredVia = null,
                 )
                 evaluated++
             }
@@ -346,11 +469,10 @@ class ServerInboxWatcher(
         return evaluated
     }
 
-    /// Interaction hook: records user interaction on `(origin, id)` in SQLite
-    /// immediately, promotes the event into the user's graph DB (`ServerAlert`)
-    /// storing `graph_ref_id` back on `server_event`, and for `WANTED`/`NOISY`
-    /// feedback appends/updates the matching `Personal` -> `Server Alerts`
-    /// Concept page so the local filter learns from the user.
+    /// Interaction hook: updates the alert's `StrutMessage` node directly (`readAt`,
+    /// `resolvedAt`, `status`, and `meta`) in the active [ServerEventStore], and for
+    /// `WANTED`/`NOISY` feedback appends/updates the matching `Personal` ->
+    /// `Server Alerts` Concept page so the local filter learns from the user.
     suspend fun recordInteraction(
         origin: String,
         id: String,
@@ -358,17 +480,10 @@ class ServerInboxWatcher(
         atMs: Long = nowMs(),
         note: String? = null,
         serverTitleOverride: String? = null,
-        promoterOverride: ServerEventGraphPromoter? = null,
         ruleStoreOverride: ServerAlertRuleStore? = null,
     ): ServerEvent? {
-        val activeStore = store ?: return null
-        var event = activeStore.recordServerEventInteraction(origin, id, interaction, atMs) ?: return null
-        val activePromoter = promoterOverride ?: promoter
-        if (activePromoter != null) {
-            val refId = activePromoter.promote(event, interaction, atMs)
-            activeStore.setServerEventGraphRef(event.origin, event.id, refId)
-            event = event.copy(graphRefId = refId)
-        }
+        val activeStore = store
+        val event = activeStore.recordInteraction(origin, id, interaction, atMs) ?: return null
         val feedback = interaction.feedback
         val activeRuleStore = ruleStoreOverride ?: ruleStore
         if (feedback != null && activeRuleStore != null) {
@@ -393,11 +508,12 @@ class ServerInboxWatcher(
         if (!result.isFresh) return result
         val outcome = activeEvaluator.evaluate(result.event, serverTitle)
         if (outcome.verdict == ServerEventVerdict.PENDING) return result
-        activeStore.updateServerEventVerdict(
+        activeStore.updateVerdict(
             origin = result.event.origin,
             id = result.event.id,
             verdict = outcome.verdict,
             reason = outcome.reason,
+            deliveredVia = null,
         )
         return result.copy(
             event = result.event.copy(
@@ -413,29 +529,6 @@ class ServerInboxWatcher(
         return currentLinks.values.firstOrNull {
             InboxEnvelope.normalizeOrigin(it.url) == normalized
         }?.shortName
-    }
-
-    /// Promotes any interacted events that do not yet have a `graph_ref_id`.
-    suspend fun promotePendingInteractions(
-        promoterOverride: ServerEventGraphPromoter? = null,
-        limit: Int = 50,
-    ): Int {
-        val activeStore = store ?: return 0
-        val activePromoter = promoterOverride ?: promoter ?: return 0
-        val pending = activeStore.unpromotedInteractedServerEvents(limit)
-        var promoted = 0
-        for (event in pending) {
-            val interaction = when (event.userFeedback) {
-                ServerEventFeedback.WANTED -> ServerEventInteraction.WANTED
-                ServerEventFeedback.NOISY -> ServerEventInteraction.NOISY
-                null -> ServerEventInteraction.OPENED
-            }
-            val atMs = event.interactedAtMs ?: nowMs()
-            val refId = runCatching { activePromoter.promote(event, interaction, atMs) }.getOrNull() ?: continue
-            activeStore.setServerEventGraphRef(event.origin, event.id, refId)
-            promoted++
-        }
-        return promoted
     }
 
     private suspend fun runLoop(url: String) {

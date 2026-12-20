@@ -169,4 +169,8 @@ enum class Setting(val key: String) {
 
     /// Device-local hardware toggle: allow incoming call-style ring for urgent server alerts (`device.alert_call_ring`).
     DEVICE_ALERT_CALL_RING("device.alert_call_ring"),
+
+    /// Device-local `GET /inbox/changes` catch-up cursors keyed by normalized
+    /// server origin (`device.server_inbox_cursor`, JSON map `{ "<origin>": "<cursor>" }`).
+    DEVICE_SERVER_INBOX_CURSOR("device.server_inbox_cursor"),
 }
