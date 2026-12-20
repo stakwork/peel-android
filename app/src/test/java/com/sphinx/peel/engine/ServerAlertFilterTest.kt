@@ -133,86 +133,6 @@ class ServerAlertFilterTest {
         }
     }
 
-    private class SimpleMemoryStore : ServerEventStore {
-        val events = LinkedHashMap<String, ServerEvent>()
-        val cursors = LinkedHashMap<String, String>()
-
-        private fun key(origin: String, id: String) = "${InboxEnvelope.normalizeOrigin(origin)}#$id"
-
-        override fun ingestServerEvent(envelope: InboxEnvelope, origin: String, rawJson: String, receivedAtMs: Long): ServerEventIngestResult {
-            val norm = InboxEnvelope.normalizeOrigin(origin)
-            val k = key(norm, envelope.id)
-            val existing = events[k]
-            val row = ServerEvent(
-                origin = norm,
-                id = envelope.id,
-                dedupeKey = envelope.dedupeKey,
-                seq = envelope.seq,
-                kind = envelope.kind,
-                severity = envelope.severity,
-                title = envelope.title,
-                summary = envelope.summary,
-                rawJson = rawJson,
-                receivedAtMs = receivedAtMs,
-                verdict = ServerEventVerdict.PENDING,
-            )
-            events[k] = row
-            return ServerEventIngestResult(row, created = existing == null, updated = existing != null && envelope.seq > existing.seq, revisionInserted = true)
-        }
-
-        override fun ingestServerEventsBatch(items: List<Pair<InboxEnvelope, String>>, origin: String, cursor: String, receivedAtMs: Long): List<ServerEventIngestResult> {
-            setServerInboxCursor(origin, cursor, receivedAtMs)
-            return items.map { (env, raw) -> ingestServerEvent(env, env.resolvedOrigin(origin), raw, receivedAtMs) }
-        }
-
-        override fun ingestLiveServerEvent(envelope: InboxEnvelope, origin: String, rawJson: String, advanceCursor: Boolean, receivedAtMs: Long): ServerEventIngestResult {
-            val res = ingestServerEvent(envelope, origin, rawJson, receivedAtMs)
-            if (advanceCursor) setServerInboxCursor(origin, envelope.seq.toString(), receivedAtMs)
-            return res
-        }
-
-        override fun serverInboxCursor(origin: String): String? = cursors[InboxEnvelope.normalizeOrigin(origin)]
-        override fun setServerInboxCursor(origin: String, cursor: String, atMs: Long) {
-            cursors[InboxEnvelope.normalizeOrigin(origin)] = cursor
-        }
-
-        override fun serverEvent(origin: String, id: String): ServerEvent? = events[key(origin, id)]
-        override fun serverEventByDedupeKey(origin: String, dedupeKey: String): ServerEvent? =
-            events.values.firstOrNull { it.origin == InboxEnvelope.normalizeOrigin(origin) && it.dedupeKey == dedupeKey }
-
-        override fun serverEvents(origin: String?, verdict: ServerEventVerdict?, limit: Int, beforeReceivedAtMs: Long?): List<ServerEvent> =
-            events.values.filter {
-                (origin == null || it.origin == InboxEnvelope.normalizeOrigin(origin)) &&
-                    (verdict == null || it.verdict == verdict)
-            }.take(limit)
-
-        override fun serverEventRevisions(origin: String, eventId: String): List<ServerEventRevision> = emptyList()
-
-        override fun updateServerEventVerdict(origin: String, id: String, verdict: ServerEventVerdict, reason: String?, deliveredVia: String?) {
-            val k = key(origin, id)
-            events[k] = events[k]?.copy(verdict = verdict, verdictReason = reason, deliveredVia = deliveredVia) ?: return
-        }
-
-        override fun recordServerEventInteraction(origin: String, id: String, interaction: ServerEventInteraction, atMs: Long): ServerEvent? {
-            val k = key(origin, id)
-            val cur = events[k] ?: return null
-            val updated = cur.copy(userFeedback = interaction.feedback ?: cur.userFeedback, interactedAtMs = atMs)
-            events[k] = updated
-            return updated
-        }
-
-        override fun setServerEventGraphRef(origin: String, id: String, graphRefId: String) {
-            val k = key(origin, id)
-            events[k] = events[k]?.copy(graphRefId = graphRefId) ?: return
-        }
-
-        override fun unpromotedInteractedServerEvents(limit: Int): List<ServerEvent> =
-            events.values.filter { it.interactedAtMs != null && it.graphRefId == null }.take(limit)
-
-        override fun archivableSilentServerEvents(olderThanDays: Int, nowMs: Long): List<ServerEvent> = emptyList()
-        override fun archiveSilentServerEvents(olderThanDays: Int, nowMs: Long): Int = 0
-    }
-
     private fun sampleEvent(
         origin: String = "https://strut.stakwork.stadeum.ai",
         id: String = "msg_01",
@@ -325,7 +245,8 @@ class ServerAlertFilterTest {
 
     @Test
     fun `ServerInboxWatcher evaluates fresh events into verdicts without deleting rows and trains Concepts on feedback`() = runBlocking {
-        val db = SimpleMemoryStore()
+        val eventStore = LiveServerEventStore()
+        val cursorStore = InMemoryServerInboxCursorStore()
         val runner = FakeGraphRunner()
         val conceptStore = StrutServerAlertConceptStore(runner)
         conceptStore.appendRule("Silence routine CI builds", serverTitle = null, origin = null)
@@ -333,10 +254,9 @@ class ServerAlertFilterTest {
 
         val seen = mutableListOf<Pair<String, ServerEventVerdict>>()
         val watcher = ServerInboxWatcher(onEvent = { res -> seen += res.event.id to res.event.verdict })
-        watcher.promoter = StrutServerEventPromoter(runner)
         watcher.ruleStore = conceptStore
         watcher.evaluator = LocalServerAlertEvaluator(conceptStore, StrutLlmAlertClassifier(runner))
-        watcher.open(db)
+        watcher.open(cursorStore = cursorStore, store = eventStore)
 
         val now = Instant.ofEpochMilli(1_766_140_800_000L)
         val box = BoxLink(
@@ -370,12 +290,12 @@ class ServerAlertFilterTest {
         assertEquals("Matches routine CI rule", result?.event?.verdictReason)
         assertEquals(listOf("msg_eval_1" to ServerEventVerdict.SILENT), seen)
 
-        // Raw row is preserved in SQLite even when silently filtered.
-        val stored = db.serverEvent(box.url, "msg_eval_1")
+        // Raw alert is preserved in the active ServerEventStore even when silently filtered.
+        val stored = eventStore.event(box.url, "msg_eval_1")
         assertNotNull(stored)
         assertEquals(ServerEventVerdict.SILENT, stored?.verdict)
 
-        // Recording NOISY feedback promotes to graph DB AND appends to `stakwork alerts` Concept page.
+        // Recording NOISY feedback updates the alert in place AND appends to `stakwork alerts` Concept page.
         val afterNoisy = watcher.recordInteraction(
             origin = box.url,
             id = "msg_eval_1",
@@ -383,8 +303,18 @@ class ServerAlertFilterTest {
             note = "never alert for green CI",
             serverTitleOverride = "stakwork",
         )
-        assertNotNull(afterNoisy?.graphRefId)
         assertEquals(ServerEventFeedback.NOISY, afterNoisy?.userFeedback)
+        assertEquals("done", afterNoisy?.status)
+        assertNotNull(afterNoisy?.resolvedAtMs)
+
+        // Recording non-feedback interaction (OPENED) updates readAtMs without appending feedback.
+        val afterOpened = watcher.recordInteraction(
+            origin = box.url,
+            id = "msg_eval_1",
+            interaction = ServerEventInteraction.OPENED,
+            serverTitleOverride = "stakwork",
+        )
+        assertNotNull(afterOpened?.readAtMs)
 
         val rules = conceptStore.readRules("stakwork", box.url)
         assertTrue(rules.serverPage?.docs?.contains("Show less like this (noisy)") == true)

@@ -331,7 +331,7 @@ data class MessageRow(
 class Storage(context: Context, account: String = "default") :
     com.sphinx.peel.engine.SiteLocationStore,
     com.sphinx.peel.engine.ProposalStore,
-    com.sphinx.peel.engine.ServerEventStore {
+    com.sphinx.peel.engine.ServerInboxCursorStore {
     private val appContext = context.applicationContext
     private val dbName = "peel-$account.db"
     private val helper = Helper(appContext, dbName)
@@ -2526,96 +2526,31 @@ class Storage(context: Context, account: String = "default") :
         }
     }
 
-    // ServerEventStore (`server_event`, `server_event_revision`, `server_inbox_cursor`, v25)
+    // ServerInboxCursorStore (device-local `device.server_inbox_cursor` in `setting`)
 
-    override fun ingestServerEvent(
-        envelope: com.sphinx.peel.engine.InboxEnvelope,
-        origin: String,
-        rawJson: String,
-        receivedAtMs: Long,
-    ): com.sphinx.peel.engine.ServerEventIngestResult =
-        StorageServerEvents.ingest(helper.writableDatabase, envelope, origin, rawJson, receivedAtMs)
+    @Synchronized
+    override fun serverInboxCursor(origin: String): String? {
+        val normalized = com.sphinx.peel.engine.InboxEnvelope.normalizeOrigin(origin)
+        if (normalized.isEmpty()) return null
+        val raw = value(Setting.DEVICE_SERVER_INBOX_CURSOR) ?: return null
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        return obj.optString(normalized).takeIf { !obj.isNull(normalized) && it.isNotEmpty() }
+    }
 
-    override fun ingestServerEventsBatch(
-        items: List<Pair<com.sphinx.peel.engine.InboxEnvelope, String>>,
-        origin: String,
-        cursor: String,
-        receivedAtMs: Long,
-    ): List<com.sphinx.peel.engine.ServerEventIngestResult> =
-        StorageServerEvents.ingestBatch(helper.writableDatabase, items, origin, cursor, receivedAtMs)
-
-    override fun ingestLiveServerEvent(
-        envelope: com.sphinx.peel.engine.InboxEnvelope,
-        origin: String,
-        rawJson: String,
-        advanceCursor: Boolean,
-        receivedAtMs: Long,
-    ): com.sphinx.peel.engine.ServerEventIngestResult =
-        StorageServerEvents.ingestLive(helper.writableDatabase, envelope, origin, rawJson, advanceCursor, receivedAtMs)
-
-    override fun serverInboxCursor(origin: String): String? =
-        StorageServerEvents.readCursor(helper.readableDatabase, origin)
-
-    override fun setServerInboxCursor(origin: String, cursor: String, atMs: Long) =
-        StorageServerEvents.writeCursor(helper.writableDatabase, origin, cursor, atMs)
-
-    override fun serverEvent(origin: String, id: String): com.sphinx.peel.engine.ServerEvent? =
-        StorageServerEvents.getEvent(helper.readableDatabase, origin, id)
-
-    override fun serverEventByDedupeKey(origin: String, dedupeKey: String): com.sphinx.peel.engine.ServerEvent? =
-        StorageServerEvents.getEventByDedupeKey(helper.readableDatabase, origin, dedupeKey)
-
-    override fun serverEvents(
-        origin: String?,
-        verdict: com.sphinx.peel.engine.ServerEventVerdict?,
-        limit: Int,
-        beforeReceivedAtMs: Long?,
-    ): List<com.sphinx.peel.engine.ServerEvent> =
-        StorageServerEvents.listEvents(helper.readableDatabase, origin, verdict, limit, beforeReceivedAtMs)
-
-    override fun serverEventRevisions(origin: String, eventId: String): List<com.sphinx.peel.engine.ServerEventRevision> =
-        StorageServerEvents.listRevisions(helper.readableDatabase, origin, eventId)
-
-    fun serverEventSummary(origin: String, sinceMs: Long): com.sphinx.peel.engine.ServerEventCounts =
-        StorageServerEvents.summaryForOrigin(helper.readableDatabase, origin, sinceMs)
-
-    fun serverEventSummaries(sinceMs: Long): Map<String, com.sphinx.peel.engine.ServerEventCounts> =
-        StorageServerEvents.summaries(helper.readableDatabase, sinceMs)
-
-    override fun updateServerEventVerdict(
-        origin: String,
-        id: String,
-        verdict: com.sphinx.peel.engine.ServerEventVerdict,
-        reason: String?,
-        deliveredVia: String?,
-    ) = StorageServerEvents.updateVerdict(helper.writableDatabase, origin, id, verdict, reason, deliveredVia)
-
-    override fun setServerEventDeliveredVia(origin: String, id: String, deliveredVia: String) =
-        StorageServerEvents.setDeliveredVia(helper.writableDatabase, origin, id, deliveredVia)
-
-    override fun recordServerEventInteraction(
-        origin: String,
-        id: String,
-        interaction: com.sphinx.peel.engine.ServerEventInteraction,
-        atMs: Long,
-    ): com.sphinx.peel.engine.ServerEvent? =
-        StorageServerEvents.recordInteraction(helper.writableDatabase, origin, id, interaction, atMs)
-
-    override fun setServerEventGraphRef(origin: String, id: String, graphRefId: String) =
-        StorageServerEvents.setGraphRef(helper.writableDatabase, origin, id, graphRefId)
-
-    override fun unpromotedInteractedServerEvents(limit: Int): List<com.sphinx.peel.engine.ServerEvent> =
-        StorageServerEvents.unpromotedInteracted(helper.readableDatabase, limit)
-
-    override fun archivableSilentServerEvents(olderThanDays: Int, nowMs: Long): List<com.sphinx.peel.engine.ServerEvent> =
-        StorageServerEvents.archivableSilent(helper.readableDatabase, olderThanDays, nowMs)
-
-    override fun archiveSilentServerEvents(olderThanDays: Int, nowMs: Long): Int =
-        StorageServerEvents.archiveSilent(helper.writableDatabase, olderThanDays, nowMs)
+    @Synchronized
+    override fun setServerInboxCursor(origin: String, cursor: String, atMs: Long) {
+        val normalized = com.sphinx.peel.engine.InboxEnvelope.normalizeOrigin(origin)
+        if (normalized.isEmpty()) return
+        val existing = value(Setting.DEVICE_SERVER_INBOX_CURSOR)?.let {
+            runCatching { JSONObject(it) }.getOrNull()
+        } ?: JSONObject()
+        existing.put(normalized, cursor)
+        apply(Commit(settings = mapOf(Setting.DEVICE_SERVER_INBOX_CURSOR to existing.toString())))
+    }
 
     companion object {
         /// The schema version the app's database is at (a seam: tests assert it rather than a number of their own).
-        const val VERSION = 25
+        const val VERSION = 26
     }
 
     fun deleteAccount() {
@@ -2657,6 +2592,7 @@ class Storage(context: Context, account: String = "default") :
             v23(db)
             v24(db)
             v25(db)
+            v26(db)
         }
 
         // Append only, same rule PeelCore's migrator follows: a new version
@@ -2687,6 +2623,7 @@ class Storage(context: Context, account: String = "default") :
             if (oldVersion < 23) v23(db)
             if (oldVersion < 24) v24(db)
             if (oldVersion < 25) v25(db)
+            if (oldVersion < 26) v26(db)
         }
 
         private fun v1(db: SQLiteDatabase) {
@@ -2730,9 +2667,18 @@ class Storage(context: Context, account: String = "default") :
             if ("tribeStatus" !in cols) db.execSQL("ALTER TABLE contact ADD COLUMN tribeStatus INTEGER NOT NULL DEFAULT 0")
         }
 
-        // Append-only Stadeum server alert log (`server_event`, `server_event_revision`, `server_inbox_cursor`; PeelCore v49).
-        private fun v25(db: SQLiteDatabase) {
-            StorageServerEvents.createTables(db)
+        // Superseded by v26 (graph-native inbox refactor).
+        private fun v25(@Suppress("UNUSED_PARAMETER") db: SQLiteDatabase) {}
+
+        // Graph-native inbox refactor (PeelCore v50): server alerts are now stored
+        // as `StrutMessage` nodes in the user's personal Strut graph (or read live
+        // from linked Stadeum servers when no personal Strut is connected), and
+        // per-origin catch-up cursors live in device-local `setting`
+        // (`device.server_inbox_cursor`). Drop the obsolete SQLite tables.
+        private fun v26(db: SQLiteDatabase) {
+            db.execSQL("DROP TABLE IF EXISTS server_event_revision")
+            db.execSQL("DROP TABLE IF EXISTS server_event")
+            db.execSQL("DROP TABLE IF EXISTS server_inbox_cursor")
         }
 
         private fun v2(db: SQLiteDatabase) {

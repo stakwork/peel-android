@@ -115,10 +115,10 @@ internal fun PerServerAlertsScreen(
 
     var prefs by remember(box.host) { mutableStateOf(engine.serverAlertPreferences(box.host)) }
     var counts by remember(normalizedOrigin) {
-        mutableStateOf(storage.serverEventSummary(normalizedOrigin, startOfTodayMs()))
+        mutableStateOf(ServerEventCounts.ZERO)
     }
     var events by remember(normalizedOrigin) {
-        mutableStateOf(storage.serverEvents(origin = normalizedOrigin, verdict = null, limit = 50, beforeReceivedAtMs = null))
+        mutableStateOf<List<ServerEvent>>(emptyList())
     }
     var rulesText by remember(normalizedOrigin) { mutableStateOf("") }
     var serverConceptName by remember(normalizedOrigin) {
@@ -128,13 +128,18 @@ internal fun PerServerAlertsScreen(
     var savingRules by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
-    fun refreshLocal() {
+    suspend fun refreshLocal() {
         prefs = engine.serverAlertPreferences(box.host)
-        counts = storage.serverEventSummary(normalizedOrigin, startOfTodayMs())
-        events = storage.serverEvents(origin = normalizedOrigin, verdict = null, limit = 50, beforeReceivedAtMs = null)
+        val (loadedCounts, loadedEvents) = withContext(Dispatchers.IO) {
+            Boxes.inbox.summary(normalizedOrigin, startOfTodayMs()) to
+                Boxes.inbox.events(origin = normalizedOrigin, verdict = null, includeArchived = false, limit = 50)
+        }
+        counts = loadedCounts
+        events = loadedEvents
     }
 
     LaunchedEffect(normalizedOrigin) {
+        refreshLocal()
         val store = Boxes.inbox.ruleStore
         rulesAvailable = store != null
         if (store != null) {
@@ -371,17 +376,23 @@ internal fun GlobalServerAlertsScreen(
     var savingRules by remember { mutableStateOf(false) }
     var selectedOrigin by remember { mutableStateOf<String?>(null) }
     var selectedVerdict by remember { mutableStateOf<ServerEventVerdict?>(null) }
-    var events by remember { mutableStateOf(storage.serverEvents(null, null, 200, null)) }
+    var events by remember { mutableStateOf<List<ServerEvent>>(emptyList()) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
-    fun reloadEvents() {
-        events = storage.serverEvents(selectedOrigin, selectedVerdict, 200, null)
+    suspend fun reloadEvents(origin: String? = selectedOrigin, verdict: ServerEventVerdict? = selectedVerdict) {
+        events = withContext(Dispatchers.IO) {
+            Boxes.inbox.events(origin = origin, verdict = verdict, includeArchived = false, limit = 200)
+        }
     }
 
     fun updateGlobalPrefs(updated: GlobalServerAlertPreferences) {
         globalPrefs = updated
         engine.setGlobalServerAlertPreferences(updated)
         statusMessage = null
+    }
+
+    LaunchedEffect(selectedOrigin, selectedVerdict) {
+        reloadEvents(selectedOrigin, selectedVerdict)
     }
 
     LaunchedEffect(Unit) {
@@ -616,14 +627,14 @@ internal fun GlobalServerAlertsScreen(
                         ) {
                             FilterChip(
                                 selected = selectedOrigin == null,
-                                onClick = { selectedOrigin = null; reloadEvents() },
+                                onClick = { selectedOrigin = null },
                                 label = { Text("All servers") },
                             )
                             Boxes.model.links.forEach { box ->
                                 val origin = InboxEnvelope.normalizeOrigin(box.url)
                                 FilterChip(
                                     selected = selectedOrigin == origin,
-                                    onClick = { selectedOrigin = origin; reloadEvents() },
+                                    onClick = { selectedOrigin = origin },
                                     label = { Text(box.shortName) },
                                 )
                             }
@@ -634,13 +645,13 @@ internal fun GlobalServerAlertsScreen(
                         ) {
                             FilterChip(
                                 selected = selectedVerdict == null,
-                                onClick = { selectedVerdict = null; reloadEvents() },
+                                onClick = { selectedVerdict = null },
                                 label = { Text("All verdicts") },
                             )
                             ServerEventVerdict.entries.forEach { verdict ->
                                 FilterChip(
                                     selected = selectedVerdict == verdict,
-                                    onClick = { selectedVerdict = verdict; reloadEvents() },
+                                    onClick = { selectedVerdict = verdict },
                                     label = { Text(verdict.displayLabel()) },
                                 )
                             }

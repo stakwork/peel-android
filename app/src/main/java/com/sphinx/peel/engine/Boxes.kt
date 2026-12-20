@@ -529,28 +529,59 @@ object Boxes {
     /// The boxes' Jamies' proposals in tribes ([BoxProposals]): the cards under their posts, filled and decided on the box.
     val proposals: BoxProposals by lazy { BoxProposals(model, dispatcher = Dispatchers.Main.immediate) }
 
-    /// The boxes' durable alert inbox push & catch-up client ([ServerInboxWatcher]): `GET /rooms` + `GET /inbox/changes`.
+    /// The boxes' alert inbox push & catch-up client ([ServerInboxWatcher]): `GET /rooms` + `GET /inbox/changes`.
+    /// Defaults to [LiveServerEventStore] (zero SQLite fallback reading live from linked Stadeum servers)
+    /// until a personal Strut [ServerEventStore] is connected via [configureAlertGraph].
     val inbox: ServerInboxWatcher by lazy {
-        ServerInboxWatcher(renewLink = { url -> model.renewLink(url) }).apply {
+        val transport = OkHttpServerInboxTransport()
+        val fallbackStore = LiveServerEventStore(
+            transport = transport,
+            linksProvider = { model.links },
+        )
+        ServerInboxWatcher(
+            transport = transport,
+            fallbackStore = fallbackStore,
+            renewLink = { url -> model.renewLink(url) },
+        ).apply {
             evaluator = LocalServerAlertEvaluator()
         }
     }
 
-    /// Connects or disconnects the user's graph DB (`GraphStepRunner`) for alert promotion,
+    /// Connects or disconnects the user's personal Strut graph (`GraphStepRunner` +
+    /// optional [ServerEventStore]) for graph-native `StrutMessage` alert storage,
     /// `Personal` -> `Server Alerts` Concept storage, and model-backed alert classification.
-    fun configureAlertGraph(runner: GraphStepRunner?) {
+    fun configureAlertGraph(
+        runner: GraphStepRunner?,
+        eventStore: ServerEventStore? = null,
+    ) {
+        inbox.setStore(eventStore)
         if (runner != null) {
-            val store = StrutServerAlertConceptStore(runner)
-            inbox.promoter = StrutServerEventPromoter(runner)
-            inbox.ruleStore = store
+            val ruleStore = StrutServerAlertConceptStore(runner)
+            inbox.ruleStore = ruleStore
             inbox.evaluator = LocalServerAlertEvaluator(
-                ruleStore = store,
+                ruleStore = ruleStore,
                 classifier = StrutLlmAlertClassifier(runner),
             )
         } else {
-            inbox.promoter = null
             inbox.ruleStore = null
             inbox.evaluator = LocalServerAlertEvaluator()
+        }
+    }
+
+    /// Convenience overload connecting a personal Strut server (e.g. Peel Home)
+    /// for both graph-native `StrutMessage` alerts and `Personal` -> `Server Alerts` Concepts.
+    fun configurePersonalStrut(
+        baseUrl: String?,
+        bearerToken: String?,
+        actor: String? = "owner",
+    ) {
+        if (!baseUrl.isNullOrBlank() && !bearerToken.isNullOrBlank()) {
+            configureAlertGraph(
+                runner = OkHttpGraphStepRunner(baseUrl = baseUrl, bearerToken = bearerToken),
+                eventStore = StrutServerEventStore(baseUrl = baseUrl, bearerToken = bearerToken, actor = actor),
+            )
+        } else {
+            configureAlertGraph(runner = null, eventStore = null)
         }
     }
 }
