@@ -2659,11 +2659,9 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         private fun v25(db: SQLiteDatabase) {}
 
         // `contact.allowAnyonePin`: whether any confirmed active member may pin/unpin a message
-        // (`TribeInfo.allowAnyonePin`, default 0 / owner-only). A test build of this change shipped
-        // it as v25, before main's server alert log took that number: such a database is at 25 with
-        // the column and without the alert tables, so this adds whichever is missing.
+        // (`TribeInfo.allowAnyonePin`, default 0 / owner-only). A test build of this change ran it
+        // as v25, so a database can be at 25 with the column already there: add it only if missing.
         private fun v26(db: SQLiteDatabase) {
-            StorageServerEvents.createTables(db)
             val hasCol = db.rawQuery("PRAGMA table_info(contact)", null).use { c ->
                 generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow("name")) else null }.any { it == "allowAnyonePin" }
             }
