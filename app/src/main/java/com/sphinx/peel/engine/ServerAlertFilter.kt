@@ -193,7 +193,7 @@ interface ServerAlertEvaluator {
 }
 
 /// Local alert evaluator wired into [ServerInboxWatcher]:
-/// 1. Fast deterministic rule/feedback checks (zero latency, works offline).
+/// 1. Fast deterministic lifecycle & explicit rule/feedback checks (zero latency, works offline).
 /// 2. Optional model-backed classification ([ServerAlertClassifier]) when plain-English
 ///    Concept rules exist and a model is reachable.
 /// 3. Safe severity/kind fallback when offline, unconfigured, or if classification fails.
@@ -202,7 +202,19 @@ class LocalServerAlertEvaluator(
     private val classifier: ServerAlertClassifier? = null,
 ) : ServerAlertEvaluator {
     override suspend fun evaluate(event: ServerEvent, serverTitle: String?): ServerAlertEvaluation {
-        // 1. Load Personal -> Server Alerts (+ per-server child) Concept rules best-effort.
+        // 1. Resolved proposal lifecycle updates never need a fresh alert.
+        if (event.kind == "proposal") {
+            val status = event.decodedEnvelope()?.proposalStatus?.lowercase()
+            if (status != null && status in RESOLVED_PROPOSAL_STATUSES) {
+                return ServerAlertEvaluation(
+                    verdict = ServerEventVerdict.SILENT,
+                    reason = "Proposal already $status",
+                    usedModel = false,
+                )
+            }
+        }
+
+        // 2. Load Personal -> Server Alerts (+ per-server child) Concept rules best-effort.
         val activeStore = ruleStore
         val rules = if (activeStore != null) {
             runCatching { activeStore.readRules(serverTitle, event.origin) }.getOrNull()
@@ -210,12 +222,12 @@ class LocalServerAlertEvaluator(
             null
         }
 
-        // 2. Fast deterministic checks on loaded Concept docs (per-server overrides global).
+        // 3. Fast deterministic checks on loaded Concept docs (per-server overrides global).
         if (rules != null) {
             deterministicMatch(event, rules)?.let { return it }
         }
 
-        // 3. Model-backed classification when plain-English rules exist and a classifier is configured.
+        // 4. Model-backed classification when plain-English rules exist and a classifier is configured.
         val activeClassifier = classifier
         if (rules != null && rules.hasRules && activeClassifier != null) {
             val classified = runCatching { activeClassifier.classify(event, serverTitle, rules) }.getOrNull()
@@ -224,11 +236,15 @@ class LocalServerAlertEvaluator(
             }
         }
 
-        // 4. Safe offline / default fallback.
+        // 5. Safe offline / default fallback.
         return defaultFallback(event, offlineFallback = rules?.hasRules == true && classifier != null)
     }
 
     companion object {
+        private val RESOLVED_PROPOSAL_STATUSES = setOf(
+            "approved", "accepted", "rejected", "declined", "expired", "cancelled", "canceled",
+        )
+
         private val MUTE_ALL_DIRECTIVES = listOf(
             "mute all",
             "silence all",
@@ -312,7 +328,7 @@ class LocalServerAlertEvaluator(
                 ServerEventSeverity.HIGH ->
                     ServerAlertEvaluation(ServerEventVerdict.ALERT, "High-severity ${event.kind}$suffix", usedModel = false)
                 ServerEventSeverity.NORMAL -> {
-                    if (event.kind == "mention") {
+                    if (event.kind == "proposal" || event.kind == "mention") {
                         ServerAlertEvaluation(ServerEventVerdict.ALERT, "Actionable ${event.kind}$suffix", usedModel = false)
                     } else {
                         ServerAlertEvaluation(ServerEventVerdict.DIGEST, "Normal ${event.kind}$suffix", usedModel = false)

@@ -179,7 +179,7 @@ class ServerEventTest {
     }
 
     @Test
-    fun `parses inbox message room frame with sender and pointer and ignores non-inbox frames`() {
+    fun `parses inbox message room frame with sender and proposal status and ignores non-inbox frames`() {
         val frame = """
             {
               "event": "inbox.message",
@@ -202,7 +202,7 @@ class ServerEventTest {
         assertNotNull(parsed)
         assertEquals("msg_42", parsed!!.first.id)
         assertEquals("tom-1", parsed.first.sender)
-        assertEquals("pending", JSONObject(parsed.first.pointerJson!!).getString("status"))
+        assertEquals("pending", parsed.first.proposalStatus)
         assertTrue(parsed.second.contains("Approve release"))
 
         assertNull(ServerInboxParser.parseRoomFrame("""{"event":"run.end","runId":"r1"}"""))

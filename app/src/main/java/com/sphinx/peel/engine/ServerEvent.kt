@@ -100,6 +100,12 @@ data class InboxEnvelope(
     val parsedSeverity: ServerEventSeverity
         get() = ServerEventSeverity.fromRaw(severity)
 
+    /// Proposal lifecycle status from `pointer.status`, when present.
+    val proposalStatus: String?
+        get() = pointerJson?.let { raw ->
+            runCatching { JSONObject(raw).optString("status").takeIf { it.isNotEmpty() } }.getOrNull()
+        }
+
     /// Canonical origin string: uses [origin] when present, falling back to the
     /// linked server's normalized base URL (trailing slashes trimmed).
     fun resolvedOrigin(fallback: String): String {
