@@ -159,14 +159,4 @@ enum class Setting(val key: String) {
     /// The call menu's options for each chat (`Map<String, StartSettings>` as JSON; iOS `Setting.callStartSettings`): the
     /// Jamie calls in that chat bring, No Jamie included, and whether they record on the canvas. This device's, not synced.
     CALL_START_SETTINGS("callStartSettings"),
-
-    /// Synced Stadeum server alert preferences (`peel.alert_prefs`, encoded via `ServerAlertPrefsStore`):
-    /// maps `"0"` (global defaults) and `"<server-host>"` (per-server overrides) to `{ value, date }`.
-    ALERT_PREFS("alertPrefs"),
-
-    /// Device-local hardware toggle: read urgent server alerts aloud on car audio (`device.alert_voice_in_car`).
-    DEVICE_ALERT_VOICE_IN_CAR("device.alert_voice_in_car"),
-
-    /// Device-local hardware toggle: allow incoming call-style ring for urgent server alerts (`device.alert_call_ring`).
-    DEVICE_ALERT_CALL_RING("device.alert_call_ring"),
 }
