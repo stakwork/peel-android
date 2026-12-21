@@ -118,6 +118,8 @@ data class ContactRow(
     val left: Boolean = false,
     /// This account's membership status in the tribe (`Tribe.status`, `Storage.v24`). Always `ACTIVE` for a direct contact.
     val tribeStatus: TribeStatus = TribeStatus.ACTIVE,
+    /// Whether any confirmed active member may pin or unpin messages in the tribe (`TribeInfo.allowAnyonePin`, `Storage.v26`). Always false for a direct contact.
+    val allowAnyonePin: Boolean = false,
 )
 
 /// The message types that count as unread (and that "Mark unread" can sit
@@ -333,10 +335,7 @@ data class MessageRow(
 /// back). Ported from PeelCore's Storage.swift; no `tribe`/`chatState`/
 /// `payment` tables yet — nothing reads them (no chat UI), so there is
 /// nothing to port them for.
-class Storage(context: Context, account: String = "default") :
-    com.sphinx.peel.engine.SiteLocationStore,
-    com.sphinx.peel.engine.ProposalStore,
-    com.sphinx.peel.engine.ServerEventStore {
+class Storage(context: Context, account: String = "default") : com.sphinx.peel.engine.SiteLocationStore, com.sphinx.peel.engine.ProposalStore {
     private val appContext = context.applicationContext
     private val dbName = "peel-$account.db"
     private val helper = Helper(appContext, dbName)
@@ -1404,6 +1403,7 @@ class Storage(context: Context, account: String = "default") :
             put("pin", existing?.pin)
             put("tribeLeft", if (existing?.left == true) 1 else 0)
             put("tribeStatus", existing?.tribeStatus?.raw ?: TribeStatus.ACTIVE.raw)
+            put("allowAnyonePin", if (existing?.allowAnyonePin == true) 1 else 0)
         }
         db.insertWithOnConflict("contact", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         contactsVersionFlow.value += 1
@@ -1437,6 +1437,7 @@ class Storage(context: Context, account: String = "default") :
         pricePerMessageMsat: Long = 0,
         escrowMsat: Long = 0,
         pin: String? = null,
+        allowAnyonePin: Boolean = false,
     ) {
         val db = helper.writableDatabase
         val existing = readContact(db, pubkey) ?: return
@@ -1454,6 +1455,7 @@ class Storage(context: Context, account: String = "default") :
             put("pin", pin?.trim()?.takeIf { it.isNotEmpty() })
             put("tribeLeft", if (existing.left) 1 else 0)
             put("tribeStatus", existing.tribeStatus.raw)
+            put("allowAnyonePin", if (allowAnyonePin) 1 else 0)
         }
         db.insertWithOnConflict("contact", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         contactsVersionFlow.value += 1
@@ -1507,6 +1509,7 @@ class Storage(context: Context, account: String = "default") :
                     put("pin", existing?.pin)
                     put("tribeLeft", if (existing?.left == true) 1 else 0)
                     put("tribeStatus", existing?.tribeStatus?.raw ?: TribeStatus.ACTIVE.raw)
+                    put("allowAnyonePin", if (existing?.allowAnyonePin == true) 1 else 0)
                 }
                 db.insertWithOnConflict("contact", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         contactsVersionFlow.value += 1
@@ -1670,7 +1673,7 @@ class Storage(context: Context, account: String = "default") :
     private fun readContact(db: SQLiteDatabase, pubkey: String): ContactRow? {
         db.query(
             "contact",
-            arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt", "pin", "tribeLeft", "tribeStatus"),
+            arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt", "pin", "tribeLeft", "tribeStatus", "allowAnyonePin"),
             "pubkey = ?", arrayOf(pubkey), null, null, null,
         ).use { cursor ->
             if (!cursor.moveToFirst()) return null
@@ -1691,6 +1694,7 @@ class Storage(context: Context, account: String = "default") :
         pin = if (cursor.isNull(9)) null else cursor.getString(9)?.takeIf { it.isNotEmpty() },
         left = cursor.getInt(10) != 0,
         tribeStatus = TribeStatus.fromRaw(cursor.getInt(11)),
+        allowAnyonePin = cursor.getInt(12) != 0,
     )
 
     /// Every stored tribe, joined or left, keyed by pubkey (PeelCore's `Storage.tribes()`).
@@ -1698,7 +1702,7 @@ class Storage(context: Context, account: String = "default") :
         val result = LinkedHashMap<String, ContactRow>()
         helper.readableDatabase.query(
             "contact",
-            arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt", "pin", "tribeLeft", "tribeStatus"),
+            arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt", "pin", "tribeLeft", "tribeStatus", "allowAnyonePin"),
             "isTribe = 1", null, null, null, null,
         ).use { cursor ->
             while (cursor.moveToNext()) {
@@ -2575,96 +2579,9 @@ class Storage(context: Context, account: String = "default") :
         }
     }
 
-    // ServerEventStore (`server_event`, `server_event_revision`, `server_inbox_cursor`, v25)
-
-    override fun ingestServerEvent(
-        envelope: com.sphinx.peel.engine.InboxEnvelope,
-        origin: String,
-        rawJson: String,
-        receivedAtMs: Long,
-    ): com.sphinx.peel.engine.ServerEventIngestResult =
-        StorageServerEvents.ingest(helper.writableDatabase, envelope, origin, rawJson, receivedAtMs)
-
-    override fun ingestServerEventsBatch(
-        items: List<Pair<com.sphinx.peel.engine.InboxEnvelope, String>>,
-        origin: String,
-        cursor: String,
-        receivedAtMs: Long,
-    ): List<com.sphinx.peel.engine.ServerEventIngestResult> =
-        StorageServerEvents.ingestBatch(helper.writableDatabase, items, origin, cursor, receivedAtMs)
-
-    override fun ingestLiveServerEvent(
-        envelope: com.sphinx.peel.engine.InboxEnvelope,
-        origin: String,
-        rawJson: String,
-        advanceCursor: Boolean,
-        receivedAtMs: Long,
-    ): com.sphinx.peel.engine.ServerEventIngestResult =
-        StorageServerEvents.ingestLive(helper.writableDatabase, envelope, origin, rawJson, advanceCursor, receivedAtMs)
-
-    override fun serverInboxCursor(origin: String): String? =
-        StorageServerEvents.readCursor(helper.readableDatabase, origin)
-
-    override fun setServerInboxCursor(origin: String, cursor: String, atMs: Long) =
-        StorageServerEvents.writeCursor(helper.writableDatabase, origin, cursor, atMs)
-
-    override fun serverEvent(origin: String, id: String): com.sphinx.peel.engine.ServerEvent? =
-        StorageServerEvents.getEvent(helper.readableDatabase, origin, id)
-
-    override fun serverEventByDedupeKey(origin: String, dedupeKey: String): com.sphinx.peel.engine.ServerEvent? =
-        StorageServerEvents.getEventByDedupeKey(helper.readableDatabase, origin, dedupeKey)
-
-    override fun serverEvents(
-        origin: String?,
-        verdict: com.sphinx.peel.engine.ServerEventVerdict?,
-        limit: Int,
-        beforeReceivedAtMs: Long?,
-    ): List<com.sphinx.peel.engine.ServerEvent> =
-        StorageServerEvents.listEvents(helper.readableDatabase, origin, verdict, limit, beforeReceivedAtMs)
-
-    override fun serverEventRevisions(origin: String, eventId: String): List<com.sphinx.peel.engine.ServerEventRevision> =
-        StorageServerEvents.listRevisions(helper.readableDatabase, origin, eventId)
-
-    fun serverEventSummary(origin: String, sinceMs: Long): com.sphinx.peel.engine.ServerEventCounts =
-        StorageServerEvents.summaryForOrigin(helper.readableDatabase, origin, sinceMs)
-
-    fun serverEventSummaries(sinceMs: Long): Map<String, com.sphinx.peel.engine.ServerEventCounts> =
-        StorageServerEvents.summaries(helper.readableDatabase, sinceMs)
-
-    override fun updateServerEventVerdict(
-        origin: String,
-        id: String,
-        verdict: com.sphinx.peel.engine.ServerEventVerdict,
-        reason: String?,
-        deliveredVia: String?,
-    ) = StorageServerEvents.updateVerdict(helper.writableDatabase, origin, id, verdict, reason, deliveredVia)
-
-    override fun setServerEventDeliveredVia(origin: String, id: String, deliveredVia: String) =
-        StorageServerEvents.setDeliveredVia(helper.writableDatabase, origin, id, deliveredVia)
-
-    override fun recordServerEventInteraction(
-        origin: String,
-        id: String,
-        interaction: com.sphinx.peel.engine.ServerEventInteraction,
-        atMs: Long,
-    ): com.sphinx.peel.engine.ServerEvent? =
-        StorageServerEvents.recordInteraction(helper.writableDatabase, origin, id, interaction, atMs)
-
-    override fun setServerEventGraphRef(origin: String, id: String, graphRefId: String) =
-        StorageServerEvents.setGraphRef(helper.writableDatabase, origin, id, graphRefId)
-
-    override fun unpromotedInteractedServerEvents(limit: Int): List<com.sphinx.peel.engine.ServerEvent> =
-        StorageServerEvents.unpromotedInteracted(helper.readableDatabase, limit)
-
-    override fun archivableSilentServerEvents(olderThanDays: Int, nowMs: Long): List<com.sphinx.peel.engine.ServerEvent> =
-        StorageServerEvents.archivableSilent(helper.readableDatabase, olderThanDays, nowMs)
-
-    override fun archiveSilentServerEvents(olderThanDays: Int, nowMs: Long): Int =
-        StorageServerEvents.archiveSilent(helper.writableDatabase, olderThanDays, nowMs)
-
     companion object {
         /// The schema version the app's database is at (a seam: tests assert it rather than a number of their own).
-        const val VERSION = 25
+        const val VERSION = 26
     }
 
     fun deleteAccount() {
@@ -2706,6 +2623,7 @@ class Storage(context: Context, account: String = "default") :
             v23(db)
             v24(db)
             v25(db)
+            v26(db)
         }
 
         // Append only, same rule PeelCore's migrator follows: a new version
@@ -2736,6 +2654,7 @@ class Storage(context: Context, account: String = "default") :
             if (oldVersion < 23) v23(db)
             if (oldVersion < 24) v24(db)
             if (oldVersion < 25) v25(db)
+            if (oldVersion < 26) v26(db)
         }
 
         private fun v1(db: SQLiteDatabase) {
@@ -2779,9 +2698,23 @@ class Storage(context: Context, account: String = "default") :
             if ("tribeStatus" !in cols) db.execSQL("ALTER TABLE contact ADD COLUMN tribeStatus INTEGER NOT NULL DEFAULT 0")
         }
 
-        // Append-only Stadeum server alert log (`server_event`, `server_event_revision`, `server_inbox_cursor`; PeelCore v49).
-        private fun v25(db: SQLiteDatabase) {
-            StorageServerEvents.createTables(db)
+        // Empty on purpose. #211 used v25 for the server alert tables (`server_event`,
+        // `server_event_revision`, `server_inbox_cursor`) and was reverted before a release
+        // shipped it, but a database opened by a build of main in between is at 25 with those
+        // tables. Staying at 25 keeps such a database from failing to open (SQLiteOpenHelper
+        // refuses to downgrade) and keeps the number from being reused and skipped there.
+        // The server alerts PR drops the tables.
+        @Suppress("UNUSED_PARAMETER")
+        private fun v25(db: SQLiteDatabase) {}
+
+        // `contact.allowAnyonePin`: whether any confirmed active member may pin/unpin a message
+        // (`TribeInfo.allowAnyonePin`, default 0 / owner-only). A test build of this change ran it
+        // as v25, so a database can be at 25 with the column already there: add it only if missing.
+        private fun v26(db: SQLiteDatabase) {
+            val hasCol = db.rawQuery("PRAGMA table_info(contact)", null).use { c ->
+                generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow("name")) else null }.any { it == "allowAnyonePin" }
+            }
+            if (!hasCol) db.execSQL("ALTER TABLE contact ADD COLUMN allowAnyonePin INTEGER NOT NULL DEFAULT 0")
         }
 
         private fun v2(db: SQLiteDatabase) {

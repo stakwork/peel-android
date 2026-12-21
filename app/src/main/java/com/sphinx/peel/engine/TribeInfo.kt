@@ -48,6 +48,8 @@ data class TribeInfo(
     val feedUrl: String? = null,
     /// `"pin"`: the uuid of the message pinned in the tribe, if any.
     val pin: String? = null,
+    /// `"allow_anyone_pin"`: whether any confirmed active member may pin/unpin messages (default false, owner-only).
+    val allowAnyonePin: Boolean = false,
     /// `"owner_pubkey"` and `"owner_route_hint"`: who runs the tribe, and how to reach
     /// them (what a join needs as its route hint).
     val ownerPubkey: String? = null,
@@ -110,6 +112,7 @@ data class TribeInfo(
                 appUrl = text("app_url"),
                 feedUrl = text("feed_url"),
                 pin = text("pin"),
+                allowAnyonePin = !root.isNull("allow_anyone_pin") && root.optBoolean("allow_anyone_pin", false),
                 ownerPubkey = text("owner_pubkey"),
                 ownerRouteHint = text("owner_route_hint"),
                 deleted = root.optBoolean("deleted", false),

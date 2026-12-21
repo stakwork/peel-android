@@ -199,11 +199,6 @@
     <string name="misc_notif_payments">支付</string>
     <string name="misc_notif_calls">通话</string>
     <string name="misc_notif_ongoing">正在通话</string>
-    <string name="misc_notif_server_alerts">服务器提醒</string>
-    <string name="misc_notif_server_alerts_urgent">紧急服务器提醒</string>
-    <string name="misc_notif_server_alert_hidden">新的服务器提醒</string>
-    <string name="misc_notif_server_alert_wanted">始终提醒</string>
-    <string name="misc_notif_server_alert_noisy">减少此类提醒</string>
     <string name="misc_notif_started_call">发起了通话</string>
     <string name="misc_notif_join">加入</string>
     <string name="misc_notif_new_messages">你有新消息</string>

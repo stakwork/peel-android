@@ -15,10 +15,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.sphinx.peel.MainActivity
 import com.sphinx.peel.R
-import com.sphinx.peel.engine.ServerAlertDeliveryChannel
-import com.sphinx.peel.engine.ServerAlertDeliveryDecision
-import com.sphinx.peel.engine.ServerEvent
-import com.sphinx.peel.engine.ServerEventInteraction
 
 /// What a notification is about; one channel each, so the system's own
 /// settings can silence them separately (iOS: message, payments thread,
@@ -29,10 +25,6 @@ enum class NotificationKind(val channelId: String, @StringRes val label: Int, va
     CALLS("calls", R.string.misc_notif_calls, NotificationManager.IMPORTANCE_HIGH),
     /// The quiet, ongoing one a running call holds (`CallService`).
     ONGOING_CALL("ongoing_call", R.string.misc_notif_ongoing, NotificationManager.IMPORTANCE_LOW),
-    /// Stadeum server alerts (normal priority).
-    SERVER_ALERTS("server_alerts", R.string.misc_notif_server_alerts, NotificationManager.IMPORTANCE_DEFAULT),
-    /// Stadeum server alerts marked urgent (high priority, bypasses quiet hours).
-    SERVER_ALERTS_URGENT("server_alerts_urgent", R.string.misc_notif_server_alerts_urgent, NotificationManager.IMPORTANCE_HIGH),
 }
 
 /// Posts Peel's notifications. Ported from PeelUI's `Notifier.swift` in
@@ -45,10 +37,6 @@ object Notifications {
     const val EXTRA_CHAT = "com.sphinx.peel.extra.CHAT"
     const val EXTRA_OPEN_PAYMENTS = "com.sphinx.peel.extra.PAYMENTS"
     const val EXTRA_JOIN_CALL = "com.sphinx.peel.extra.JOIN_CALL"
-    const val EXTRA_SERVER_ALERT_ORIGIN = "com.sphinx.peel.extra.SERVER_ALERT_ORIGIN"
-    const val EXTRA_SERVER_ALERT_ID = "com.sphinx.peel.extra.SERVER_ALERT_ID"
-    const val EXTRA_SERVER_ALERT_INTERACTION = "com.sphinx.peel.extra.SERVER_ALERT_INTERACTION"
-    const val EXTRA_SERVER_ALERT_NOTIF_ID = "com.sphinx.peel.extra.SERVER_ALERT_NOTIF_ID"
 
     private val GENERIC_ID = "generic".hashCode()
     const val CALL_NOTIFICATION_ID = 7001
@@ -104,97 +92,6 @@ object Notifications {
             .setContentIntent(if (chat != null) openIntent(context, chat = chat) else openIntent(context, payments = true))
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .build())
-    }
-
-    /// Posts an evaluated Stadeum server alert notification honoring wave-one
-    /// [ServerAlertDeliveryDecision] (channel priority, sound, lockscreen visibility,
-    /// tap-to-open interaction, and quick feedback actions).
-    fun showServerAlert(
-        context: Context,
-        event: ServerEvent,
-        decision: ServerAlertDeliveryDecision,
-    ) {
-        if (!decision.postsNotification) return
-        val kind = if (decision.channel == ServerAlertDeliveryChannel.URGENT || decision.isTimeSensitive) {
-            NotificationKind.SERVER_ALERTS_URGENT
-        } else {
-            NotificationKind.SERVER_ALERTS
-        }
-        val notificationId = ("server_alert:" + event.storageKey).hashCode()
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_SERVER_ALERT_ORIGIN, event.origin)
-            putExtra(EXTRA_SERVER_ALERT_ID, event.id)
-            putExtra(EXTRA_SERVER_ALERT_INTERACTION, ServerEventInteraction.OPENED.raw)
-        }
-        val contentPendingIntent = PendingIntent.getActivity(
-            context,
-            notificationId,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        fun feedbackIntent(interaction: ServerEventInteraction, salt: Int): PendingIntent {
-            val intent = Intent(context, ServerAlertActionReceiver::class.java).apply {
-                putExtra(EXTRA_SERVER_ALERT_ORIGIN, event.origin)
-                putExtra(EXTRA_SERVER_ALERT_ID, event.id)
-                putExtra(EXTRA_SERVER_ALERT_INTERACTION, interaction.raw)
-                putExtra(EXTRA_SERVER_ALERT_NOTIF_ID, notificationId)
-            }
-            return PendingIntent.getBroadcast(
-                context,
-                notificationId xor salt,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-        }
-
-        val notifBuilder = builder(context, kind, decision.notificationTitle, decision.notificationBody)
-            .setContentIntent(contentPendingIntent)
-            .setGroup("server_alerts")
-            .setSilent(!decision.playsSound)
-            .setPriority(
-                if (kind == NotificationKind.SERVER_ALERTS_URGENT) {
-                    NotificationCompat.PRIORITY_HIGH
-                } else {
-                    NotificationCompat.PRIORITY_DEFAULT
-                },
-            )
-            .setCategory(
-                if (kind == NotificationKind.SERVER_ALERTS_URGENT) {
-                    NotificationCompat.CATEGORY_ALARM
-                } else {
-                    NotificationCompat.CATEGORY_STATUS
-                },
-            )
-            .setVisibility(
-                if (decision.redactBody) {
-                    NotificationCompat.VISIBILITY_PRIVATE
-                } else {
-                    NotificationCompat.VISIBILITY_PUBLIC
-                },
-            )
-            .addAction(
-                0,
-                context.getString(R.string.misc_notif_server_alert_wanted),
-                feedbackIntent(ServerEventInteraction.WANTED, 0x101),
-            )
-            .addAction(
-                0,
-                context.getString(R.string.misc_notif_server_alert_noisy),
-                feedbackIntent(ServerEventInteraction.NOISY, 0x202),
-            )
-
-        if (decision.redactBody) {
-            val publicVersion = NotificationCompat.Builder(context, kind.channelId)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(context.getString(R.string.misc_notif_server_alerts))
-                .setContentText(context.getString(R.string.misc_notif_server_alert_hidden))
-                .build()
-            notifBuilder.setPublicVersion(publicVersion)
-        }
-
-        post(context, notificationId, notifBuilder.build())
     }
 
     /// A call someone started: full-screen on a locked screen, with a Join

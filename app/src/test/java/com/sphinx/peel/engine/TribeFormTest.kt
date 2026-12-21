@@ -15,6 +15,7 @@ class TribeFormTest {
         name = " Peel fans ", description = " about peels ", img = "https://x/y.jpg",
         priceToJoinSat = 21, pricePerMessageSat = 2, escrowSat = 5, escrowHours = 2,
         unlisted = true, appUrl = "https://app", feedUrl = "https://feed", approvalRequired = true,
+        allowAnyonePin = true,
     )
 
     @Test
@@ -30,6 +31,7 @@ class TribeFormTest {
         assertEquals(7_200_000L, json.getLong("escrow_millis"))
         assertTrue(json.getBoolean("unlisted"))
         assertTrue(json.getBoolean("private"))
+        assertTrue(json.getBoolean("allow_anyone_pin"))
         assertEquals("https://app", json.getString("app_url"))
         assertEquals("https://feed", json.getString("feed_url"))
         assertFalse(json.has("pubkey"))
@@ -84,12 +86,12 @@ class TribeFormTest {
         val info = TribeInfo(
             pubkey = "k", name = "Peel", img = null, pricePerMessageMsat = 2_000, escrowMsat = 5_000, description = "d",
             isPrivate = true, priceToJoinMsat = 21_000, escrowMillis = 7_200_000, uuid = "u",
-            unlisted = true, appUrl = "https://app", pin = "p",
+            unlisted = true, appUrl = "https://app", pin = "p", allowAnyonePin = true,
         )
         val form = TribeForm.from(info)
         assertEquals(TribeForm(
             name = "Peel", description = "d", priceToJoinSat = 21, pricePerMessageSat = 2, escrowSat = 5, escrowHours = 2,
-            unlisted = true, appUrl = "https://app", approvalRequired = true, pubkey = "k", uuid = "u", pin = "p",
+            unlisted = true, appUrl = "https://app", approvalRequired = true, allowAnyonePin = true, pubkey = "k", uuid = "u", pin = "p",
         ), form)
     }
 
@@ -97,7 +99,7 @@ class TribeFormTest {
     fun `a registry answer is read, with the fields the form and join need`() {
         val info = TribeInfo.parse(
             """{"pubkey":"k","name":"Peel","uuid":"u","price_to_join":21000,"private":true,"unlisted":true,
-               "app_url":"https://app","pin":"p","owner_pubkey":"o","owner_route_hint":"03aa_1"}""",
+               "app_url":"https://app","pin":"p","allow_anyone_pin":true,"owner_pubkey":"o","owner_route_hint":"03aa_1"}""",
         )
         assertEquals("u", info.uuid)
         assertEquals(21_000L, info.priceToJoinMsat)
@@ -106,8 +108,17 @@ class TribeFormTest {
         assertEquals("https://app", info.appUrl)
         assertNull(info.feedUrl)
         assertEquals("p", info.pin)
+        assertTrue(info.allowAnyonePin)
         assertEquals("o", info.ownerPubkey)
         assertEquals("03aa_1", info.ownerRouteHint)
+    }
+
+    @Test
+    fun `a registry answer with null or missing allow_anyone_pin defaults to false`() {
+        assertFalse(TribeInfo.parse("""{"pubkey":"k","name":"Peel"}""").allowAnyonePin)
+        assertFalse(TribeInfo.parse("""{"pubkey":"k","name":"Peel","allow_anyone_pin":null}""").allowAnyonePin)
+        assertFalse(TribeInfo.parse("""{"pubkey":"k","name":"Peel","allow_anyone_pin":false}""").allowAnyonePin)
+        assertFalse(JSONObject(TribeForm(name = "Peel").toJson()).getBoolean("allow_anyone_pin"))
     }
 
     @Test
