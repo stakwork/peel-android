@@ -2525,7 +2525,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
 
     companion object {
         /// The schema version the app's database is at (a seam: tests assert it rather than a number of their own).
-        const val VERSION = 24
+        const val VERSION = 25
     }
 
     fun deleteAccount() {
@@ -2566,6 +2566,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             v22(db)
             v23(db)
             v24(db)
+            v25(db)
         }
 
         // Append only, same rule PeelCore's migrator follows: a new version
@@ -2595,6 +2596,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             if (oldVersion < 22) v22(db)
             if (oldVersion < 23) v23(db)
             if (oldVersion < 24) v24(db)
+            if (oldVersion < 25) v25(db)
         }
 
         private fun v1(db: SQLiteDatabase) {
@@ -2637,6 +2639,15 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             if ("tribeLeft" !in cols) db.execSQL("ALTER TABLE contact ADD COLUMN tribeLeft INTEGER NOT NULL DEFAULT 0")
             if ("tribeStatus" !in cols) db.execSQL("ALTER TABLE contact ADD COLUMN tribeStatus INTEGER NOT NULL DEFAULT 0")
         }
+
+        // Empty on purpose. #211 used v25 for the server alert tables (`server_event`,
+        // `server_event_revision`, `server_inbox_cursor`) and was reverted before a release
+        // shipped it, but a database opened by a build of main in between is at 25 with those
+        // tables. Staying at 25 keeps such a database from failing to open (SQLiteOpenHelper
+        // refuses to downgrade) and keeps the number from being reused and skipped there.
+        // The server alerts PR drops the tables.
+        @Suppress("UNUSED_PARAMETER")
+        private fun v25(db: SQLiteDatabase) {}
 
         private fun v2(db: SQLiteDatabase) {
             db.execSQL(
