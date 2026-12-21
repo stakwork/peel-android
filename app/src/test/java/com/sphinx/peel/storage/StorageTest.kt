@@ -334,7 +334,7 @@ class StorageTest {
     }
 
     @Test
-    fun `v25 migration adds allowAnyonePin with default false and is idempotent`() {
+    fun `v26 migration adds allowAnyonePin with default false and is idempotent`() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
 
         fun createV24Db(account: String, alreadyHasColumn: Boolean) {
@@ -361,8 +361,8 @@ class StorageTest {
             db.close()
         }
 
-        // Standard v24 -> v25 migration: adds column defaulting to false.
-        val acct1 = "v25-migrate-${System.nanoTime()}"
+        // Standard v24 -> v26 upgrade: adds column defaulting to false.
+        val acct1 = "v26-migrate-${System.nanoTime()}"
         createV24Db(acct1, alreadyHasColumn = false)
         val s1 = Storage(context, account = acct1)
         s1.value(Setting.NETWORK) // Warm connection so Robolectric SQLite runs onUpgrade before reading new columns.
@@ -372,8 +372,8 @@ class StorageTest {
         assertEquals(false, row1.allowAnyonePin)
         s1.close()
 
-        // Idempotent v24 -> v25 migration when column is already present: succeeds and keeps value.
-        val acct2 = "v25-idempotent-${System.nanoTime()}"
+        // Idempotent when the column is already present: succeeds and keeps value.
+        val acct2 = "v26-idempotent-${System.nanoTime()}"
         createV24Db(acct2, alreadyHasColumn = true)
         val s2 = Storage(context, account = acct2)
         s2.value(Setting.NETWORK)

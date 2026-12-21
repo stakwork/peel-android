@@ -472,16 +472,16 @@ fun ConversationScreen(
                 var brought: com.sphinx.peel.engine.BoxLink? = null
                 val made = engine.callServer()?.let { server ->
                     val answersFrom = callAnswersFrom()
-                    val box = Boxes.calls.pick(server, answersFrom) ?: return@let null
+                    val box = Boxes.calls.pick(chat, server, answersFrom) ?: return@let null
                     brought = box
                     // One call at a time: never a Jamie waiting in a call this device then won't join.
                     if (CallController.talk.isOn) throw IllegalStateException(context.str(R.string.call_hang_up_jamie_first))
                     sendingLabel = context.str(R.string.conv_call_bringing_jamie)
-                    CallLink.new(server, audioOnly, TalkHome.newKey()).also { Boxes.calls.bring(box, it, Boxes.calls.records(answersFrom)) }
+                    CallLink.new(server, audioOnly, TalkHome.newKey()).also { Boxes.calls.bring(box, it, Boxes.calls.records(chat, answersFrom)) }
                 }
                 sendingLabel = null
-                // The next call, in any chat, starts as this one does (`BoxCalls.started`).
-                Boxes.calls.started(brought)
+                // The next call in this chat starts as this one does (`BoxCalls.started`).
+                Boxes.calls.started(chat, brought)
                 val row = engine.startCall(chat, isTribe, audioOnly, made)
                 reload()
                 val server = engine.callServer()

@@ -55,10 +55,10 @@ class BoxCallsTest {
         assertEquals(listOf(a.url), calls.offered(callServer).map { it.url })
         assertEquals(listOf("GET https://strut.alpha.example.com/voice/calls ${a.token}"), strutA.seen)
 
-        calls.choose(calls.offered(callServer).first())
-        calls.record(true)
-        assertEquals(a.url, calls.pick(callServer)?.url)
-        assertTrue(calls.records())
+        calls.choose("chat1", calls.offered(callServer).first())
+        calls.record("chat1", true)
+        assertEquals(a.url, calls.pick("chat1", callServer)?.url)
+        assertTrue(calls.records("chat1"))
 
         // Read again within the minute: not asked.
         calls.read(ifOlderThanMs = 60_000)
@@ -68,14 +68,14 @@ class BoxCallsTest {
         strutA.group = false
         calls.read()
         assertTrue(calls.offered(callServer).isEmpty())
-        assertNull(calls.pick(callServer))
+        assertNull(calls.pick("chat1", callServer))
 
         // No Jamie: none, and nothing recorded.
         strutA.group = true
         calls.read()
-        calls.choose(null)
-        assertFalse(calls.records())
-        assertNull(calls.pick(callServer))
+        calls.choose("chat1", null)
+        assertFalse(calls.records("chat1"))
+        assertNull(calls.pick("chat1", callServer))
     }
 
     @Test fun `a tribe's calls bring Jamie from where it answers from until the call menu picks otherwise`() = runBlocking {
@@ -89,51 +89,60 @@ class BoxCallsTest {
 
         val calls = boxCalls(a to VoiceStrut(a), b to VoiceStrut(b))
         calls.read()
-        assertEquals(a.url, calls.pick(callServer, answersFrom = a.url)?.url)
+        assertEquals(a.url, calls.pick("tribe1", callServer, answersFrom = a.url)?.url)
         // A box that can't join calls on this server is not brought.
-        assertNull(calls.pick(callServer, answersFrom = "https://strut.gone.example.com"))
+        assertNull(calls.pick("tribe1", callServer, answersFrom = "https://strut.gone.example.com"))
 
-        // Record on the canvas is one setting: it stays on when another box is chosen.
-        calls.record(true)
-        assertTrue(calls.records(answersFrom = a.url))
-        calls.choose(b)
-        assertEquals(b.url, calls.pick(callServer, answersFrom = a.url)?.url)
-        assertTrue(calls.records(answersFrom = a.url))
+        // Record on the canvas stays on for that tribe when another box is chosen, without affecting other tribes.
+        calls.record("tribe1", true)
+        assertTrue(calls.records("tribe1", answersFrom = a.url))
+        assertFalse(calls.records("tribe2", answersFrom = a.url))
+        calls.choose("tribe1", b)
+        assertEquals(b.url, calls.pick("tribe1", callServer, answersFrom = a.url)?.url)
+        assertEquals(a.url, calls.pick("tribe2", callServer, answersFrom = a.url)?.url)
+        assertTrue(calls.records("tribe1", answersFrom = a.url))
 
-        // No Jamie chosen stays none, whatever the tribe answers from.
-        calls.choose(null)
-        assertNull(calls.pick(callServer, answersFrom = a.url))
+        // No Jamie chosen stays none for that tribe, whatever the tribe answers from.
+        calls.choose("tribe1", null)
+        assertNull(calls.pick("tribe1", callServer, answersFrom = a.url))
+        assertEquals(a.url, calls.pick("tribe2", callServer, answersFrom = a.url)?.url)
     }
 
-    /// The call menu's choice is one for every chat, kept with the account (iOS `CallStartSettings`): what was chosen comes back
-    /// when the account opens again, and a call keeps the Jamie it brought.
-    @Test fun `the call menu's choice is kept with the account and a call keeps what it brought`() = runBlocking {
+    /// The call menu's choice is kept per chat with the account (iOS `CallStartSettings`): what was chosen in one tribe comes back
+    /// when the account opens again without affecting other tribes, and a call keeps the Jamie it brought for that tribe.
+    @Test fun `the call menu's choice is kept per chat with the account and a call keeps what it brought`() = runBlocking {
         val calls = boxCalls(a to VoiceStrut(a), b to VoiceStrut(b))
         calls.read()
         var kept: String? = null
         calls.open(null) { kept = it }
-        calls.choose(a)
-        calls.record(true)
-        assertEquals(StartSettings(jamie = a.url, record = true), StartSettings.decode(kept))
+        calls.choose("tribe1", a)
+        calls.record("tribe1", true)
+        assertEquals(mapOf("tribe1" to StartSettings(jamie = a.url, record = true)), StartSettings.decodeMap(kept))
+        assertNull(calls.pick("tribe2", callServer))
+        assertFalse(calls.records("tribe2"))
 
         calls.close()
-        assertEquals(StartSettings(), calls.start)
+        assertTrue(calls.start.isEmpty())
         calls.open(kept) { kept = it }
-        assertEquals(a.url, calls.pick(callServer)?.url)
-        assertTrue(calls.records())
+        assertEquals(a.url, calls.pick("tribe1", callServer)?.url)
+        assertTrue(calls.records("tribe1"))
+        assertNull(calls.pick("tribe2", callServer))
+        assertFalse(calls.records("tribe2"))
 
         // A call that went without the chosen box (it could not come then) leaves the choice; one that brought another keeps that.
-        calls.started(null)
-        assertEquals(a.url, calls.start.jamie)
-        calls.started(b)
-        assertEquals(StartSettings(jamie = b.url, record = true), StartSettings.decode(kept))
+        calls.started("tribe1", null)
+        assertEquals(a.url, calls.start("tribe1").jamie)
+        calls.started("tribe1", b)
+        assertEquals(mapOf("tribe1" to StartSettings(jamie = b.url, record = true)), StartSettings.decodeMap(kept))
 
-        // Before any choice, a call without Jamie keeps No Jamie, so the tribe's "Answers from" no longer decides.
-        calls.close()
-        calls.open(null) {}
-        calls.started(null)
-        assertEquals(TribeJamie.NONE, calls.start.jamie)
-        assertNull(calls.pick(callServer, answersFrom = a.url))
+        // Before any choice in tribe2, a call without Jamie keeps No Jamie for tribe2, leaving tribe1 untouched.
+        calls.started("tribe2", null)
+        assertEquals(TribeJamie.NONE, calls.start("tribe2").jamie)
+        assertNull(calls.pick("tribe2", callServer, answersFrom = a.url))
+        assertEquals(b.url, calls.pick("tribe1", callServer)?.url)
+
+        // Legacy flat single-object JSON from earlier builds decodes cleanly as empty.
+        assertTrue(StartSettings.decodeMap(StartSettings(jamie = a.url, record = true).encode()).isEmpty())
     }
 
     @Test fun `a box records on the canvas unless it says it can't`() = runBlocking {
@@ -149,21 +158,21 @@ class BoxCallsTest {
         val strut = VoiceStrut(a, record = false)
         val calls = boxCalls(a to strut)
         calls.read()
-        calls.choose(a)
-        calls.record(true)
+        calls.choose("chat1", a)
+        calls.record("chat1", true)
         // Still offered for Jamie, but not for recording: the choice left from before is not sent.
-        assertEquals(a.url, calls.pick(callServer)?.url)
+        assertEquals(a.url, calls.pick("chat1", callServer)?.url)
         assertFalse(calls.recordable(a))
-        assertFalse(calls.records())
+        assertFalse(calls.records("chat1"))
 
         // The box's packages now say what a call records onto.
         strut.record = true
         calls.read()
         assertTrue(calls.recordable(a))
-        assertTrue(calls.records())
+        assertTrue(calls.records("chat1"))
         strut.record = null
         calls.read()
-        assertTrue(calls.records())
+        assertTrue(calls.records("chat1"))
         // A box not asked yet is not offered, and records nothing.
         assertFalse(calls.recordable(b))
     }

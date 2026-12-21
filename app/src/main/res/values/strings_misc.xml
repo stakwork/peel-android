@@ -199,6 +199,11 @@
     <string name="misc_notif_payments">Payments</string>
     <string name="misc_notif_calls">Calls</string>
     <string name="misc_notif_ongoing">Ongoing call</string>
+    <string name="misc_notif_server_alerts">Server alerts</string>
+    <string name="misc_notif_server_alerts_urgent">Urgent server alerts</string>
+    <string name="misc_notif_server_alert_hidden">New server alert</string>
+    <string name="misc_notif_server_alert_wanted">Always alert</string>
+    <string name="misc_notif_server_alert_noisy">Show less like this</string>
     <string name="misc_notif_started_call">Started a call</string>
     <string name="misc_notif_join">Join</string>
     <string name="misc_notif_new_messages">You have new messages</string>

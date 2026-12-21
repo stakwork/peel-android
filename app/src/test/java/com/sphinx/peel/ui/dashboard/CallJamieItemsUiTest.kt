@@ -53,14 +53,16 @@ class CallJamieItemsUiTest {
 
         rule.onNodeWithText("alpha").performClick()
         rule.onNodeWithText("alpha").assertIsSelected()
-        assertEquals(a.url, calls.pick(callServer)?.url)
+        assertEquals(a.url, calls.pick("chat1", callServer)?.url)
+        assertNull(calls.pick("chat2", callServer))
         rule.onNodeWithText("Record on the canvas").assertIsOff().performClick()
         rule.onNodeWithText("Record on the canvas").assertIsOn()
-        assertTrue(calls.records())
+        assertTrue(calls.records("chat1"))
+        assertFalse(calls.records("chat2"))
 
         rule.onNodeWithText("No Jamie").performClick()
-        assertNull(calls.pick(callServer))
-        assertFalse(calls.records())
+        assertNull(calls.pick("chat1", callServer))
+        assertFalse(calls.records("chat1"))
         rule.onNodeWithText("Record on the canvas").assertDoesNotExist()
     }
 

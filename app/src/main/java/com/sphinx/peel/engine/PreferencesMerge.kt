@@ -109,4 +109,41 @@ object PreferencesMerge {
 
     /// The date for a value chosen here: now, but always after the version it replaces.
     fun nextDate(nowSeconds: Long, oldDate: Long): Long = maxOf(nowSeconds, oldDate + 1)
+
+    sealed interface AlertPrefsOutcome {
+        data object Nothing : AlertPrefsOutcome
+        data class Upload(val entry: ServerAlertPrefsStore.Entry) : AlertPrefsOutcome
+        data class Take(val entry: ServerAlertPrefsStore.Entry) : AlertPrefsOutcome
+    }
+
+    /// Last-write-wins merge for one `peel.alert_prefs` identifier (`"0"` or `"<server-host>"`),
+    /// matching PeelCore's `PreferencesFile.merged` rules.
+    fun decideAlertPrefs(
+        fileItem: PreferencesFile.AlertPrefsFileItem?,
+        local: ServerAlertPrefsStore.Entry?,
+        nowSeconds: Long,
+    ): AlertPrefsOutcome {
+        if (fileItem == null) {
+            return if (local != null && local.dateSeconds > 0L) AlertPrefsOutcome.Upload(local) else AlertPrefsOutcome.Nothing
+        }
+        val fileDate = fileItem.dateSeconds
+        if (local != null && local.dateSeconds > (fileDate ?: 0L)) {
+            return AlertPrefsOutcome.Upload(local)
+        }
+        val parsed = ServerAlertPreferenceItem.fromJsonString(fileItem.jsonValue)
+        if (parsed == null) {
+            if (local != null && fileDate != null) {
+                val raised = minOf(fileDate, nowSeconds + MAX_AHEAD_SECONDS)
+                if (raised > local.dateSeconds) {
+                    return AlertPrefsOutcome.Take(local.copy(dateSeconds = raised))
+                }
+            }
+            return AlertPrefsOutcome.Nothing
+        }
+        val effectiveDate = fileDate?.let { minOf(it, nowSeconds + MAX_AHEAD_SECONDS) } ?: 0L
+        if (local != null && local.item == parsed && (fileDate == null || effectiveDate == local.dateSeconds)) {
+            return AlertPrefsOutcome.Nothing
+        }
+        return AlertPrefsOutcome.Take(ServerAlertPrefsStore.Entry(parsed, effectiveDate))
+    }
 }
