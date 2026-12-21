@@ -373,6 +373,10 @@ class ServerInboxWatcher(
         var renewed = false
         val origin = InboxEnvelope.normalizeOrigin(activeBox.url)
         var cursor = cursorStore.serverInboxCursor(origin)
+        // No saved cursor (a new link, install or restore): strut answers from the start of
+        // the person's inbox, up to its last 1 000 messages. That backlog is kept but filed
+        // silent, not evaluated and not notified.
+        val backlog = cursor == null
         val allResults = mutableListOf<ServerEventIngestResult>()
 
         while (true) {
@@ -391,14 +395,27 @@ class ServerInboxWatcher(
             val batchTimestamp = nowMs()
             val batch = ArrayList<ServerEventIngestResult>(parsed.items.size)
             for ((envelope, rawJson) in parsed.items) {
-                batch += activeStore.ingest(
+                var ingested = activeStore.ingest(
                     envelope = envelope,
                     origin = origin,
                     rawJson = rawJson,
                     receivedAtMs = batchTimestamp,
                 )
+                if (backlog && ingested.isFresh) {
+                    activeStore.updateVerdict(origin, ingested.event.id, ServerEventVerdict.SILENT, BACKLOG_REASON)
+                    ingested = ingested.copy(
+                        event = ingested.event.copy(verdict = ServerEventVerdict.SILENT, verdictReason = BACKLOG_REASON),
+                    )
+                }
+                batch += ingested
             }
             cursorStore.setServerInboxCursor(origin, parsed.cursor, batchTimestamp)
+            if (backlog) {
+                allResults += batch
+                cursor = parsed.cursor
+                if (!parsed.more) break
+                continue
+            }
 
             for (item in batch) {
                 val evaluated = evaluateIfNeeded(activeStore, item, activeBox.shortName)
@@ -420,7 +437,10 @@ class ServerInboxWatcher(
     suspend fun handleRoomFrame(text: String, box: BoxLink, caughtUp: Boolean): ServerEventIngestResult? {
         val activeStore = store
         val (envelope, rawJson) = ServerInboxParser.parseRoomFrame(text) ?: return null
-        val origin = envelope.resolvedOrigin(box.url)
+        // Filed under the box the frame came on, as catch-up files it. The message's own
+        // `origin` is whatever the sending workflow set, so trusting it could split one alert
+        // into two, or give it another box's name and settings. It stays in the raw envelope.
+        val origin = InboxEnvelope.normalizeOrigin(box.url)
         val timestamp = nowMs()
         val ingested = activeStore.ingest(
             envelope = envelope,
@@ -533,6 +553,9 @@ class ServerInboxWatcher(
 
     private suspend fun runLoop(url: String) {
         var backoffMs = INITIAL_BACKOFF_MS
+        // A refused token is renewed once and retried at once; refused again before a
+        // catch-up gets through, the box waits for its links to change.
+        var renewedAfterRefusal = false
         while (scope.isActive) {
             val box = synchronized(this) { currentLinks[url] } ?: return
             try {
@@ -555,6 +578,7 @@ class ServerInboxWatcher(
                     catchUp(box)
                     caughtUp = true
                     backoffMs = INITIAL_BACKOFF_MS
+                    renewedAfterRefusal = false
                     for (frame in liveFrames) {
                         runCatching { handleRoomFrame(frame, box, caughtUp) }
                     }
@@ -567,9 +591,21 @@ class ServerInboxWatcher(
                 // Box refused access (e.g. member unlinked): stop retrying until links change.
                 return
             } catch (_: ServerInboxException.Unauthorized) {
-                val fresh = runCatching { renewLink?.invoke(url) }.getOrNull()
-                if (fresh != null) {
+                if (renewedAfterRefusal) return
+                val renewal = runCatching { renewLink?.invoke(url) }
+                if (renewal.isSuccess) {
+                    // No link kept for this box any more: nothing to renew.
+                    val fresh = renewal.getOrNull() ?: return
                     synchronized(this) { currentLinks[url] = fresh }
+                    renewedAfterRefusal = true
+                    continue
+                }
+                // Renewing failed (offline, the box is down): back off and try again.
+            } catch (e: ServerInboxException.HttpStatus) {
+                if (e.code == 404) {
+                    // The box's strut has no inbox yet (before strut#1435): look again in an
+                    // hour instead of reconnecting every 30 seconds.
+                    sleepMs(NO_INBOX_RETRY_MS)
                     backoffMs = INITIAL_BACKOFF_MS
                     continue
                 }
@@ -585,5 +621,9 @@ class ServerInboxWatcher(
         private const val CATCH_UP_PAGE_SIZE = 200
         private const val INITIAL_BACKOFF_MS = 1_000L
         private const val MAX_BACKOFF_MS = 30_000L
+        /// How long a box whose strut answers 404 for `/inbox/changes` waits before trying again.
+        const val NO_INBOX_RETRY_MS = 60 * 60 * 1_000L
+        /// `verdictReason` of an alert filed silent as backlog ([catchUp]).
+        const val BACKLOG_REASON = "Already on the server when this device started reading it"
     }
 }

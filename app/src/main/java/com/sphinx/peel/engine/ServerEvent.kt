@@ -98,13 +98,6 @@ data class InboxEnvelope(
     val parsedSeverity: ServerEventSeverity
         get() = ServerEventSeverity.fromRaw(severity)
 
-    /// Canonical origin string: uses [origin] when present, falling back to the
-    /// linked server's normalized base URL (trailing slashes trimmed).
-    fun resolvedOrigin(fallback: String): String {
-        val explicit = origin?.trim()?.takeIf { it.isNotEmpty() }
-        return normalizeOrigin(explicit ?: fallback)
-    }
-
     companion object {
         fun normalizeOrigin(raw: String): String = raw.trim().trimEnd('/')
 

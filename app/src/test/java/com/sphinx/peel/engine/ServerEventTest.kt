@@ -350,7 +350,7 @@ class ServerEventTest {
         assertEquals("proposal:prop_99", env.dedupeKey)
         assertEquals(42L, env.seq)
         assertEquals("paulitoi-1", env.sender)
-        assertEquals("https://strut.stakwork.stadeum.ai", env.resolvedOrigin("https://fallback.example"))
+        assertEquals("https://strut.stakwork.stadeum.ai", InboxEnvelope.normalizeOrigin(env.origin!!))
         assertTrue(rawJson.contains("Approve PR #759"))
 
         val nonInbox = """{"event":"run.end","runId":"r1","status":"success"}"""
@@ -364,6 +364,8 @@ class ServerEventTest {
         val cursorStore = InMemoryServerInboxCursorStore()
         val expiredBox = box(token = "expired-token")
         val freshBox = box(token = "fresh-token")
+        // A box this device has read before: its cursor is saved.
+        cursorStore.setServerInboxCursor(expiredBox.url, "0", 0L)
 
         val calls = mutableListOf<Pair<String?, String>>()
         val transport = object : ServerInboxTransport {
@@ -372,7 +374,7 @@ class ServerEventTest {
                 if (box.token == "expired-token") {
                     throw ServerInboxException.Unauthorized()
                 }
-                return if (cursor == null) {
+                return if (cursor == "0") {
                     """
                     {
                       "cursor": "1",
@@ -434,9 +436,114 @@ class ServerEventTest {
         assertTrue(persistedBeforeCallback)
         assertEquals("2", cursorStore.serverInboxCursor(expiredBox.url))
         assertEquals(3, calls.size)
-        assertEquals(null to "expired-token", calls[0])
-        assertEquals(null to "fresh-token", calls[1])
+        assertEquals("0" to "expired-token", calls[0])
+        assertEquals("0" to "fresh-token", calls[1])
         assertEquals("1" to "fresh-token", calls[2])
         watcher.close()
+    }
+
+    /// One page of `/inbox/changes` holding [messages], each `(id, seq, severity)`.
+    private fun changesPage(cursor: String, vararg messages: Triple<String, Long, String>): String {
+        val items = messages.joinToString(",") { (id, seq, severity) ->
+            """{"id":"$id","origin":"https://strut.stakwork.stadeum.ai","seq":$seq,"kind":"job",""" +
+                """"severity":"$severity","title":"T $id","createdAt":"2026-12-19T10:00:00Z","updatedAt":"2026-12-19T10:00:00Z"}"""
+        }
+        return """{"cursor":"$cursor","messages":[$items]}"""
+    }
+
+    private class PagedTransport(private val pages: Map<String?, String>) : ServerInboxTransport {
+        override suspend fun fetchChanges(box: BoxLink, cursor: String?, limit: Int): String =
+            pages[cursor] ?: throw ServerInboxException.HttpStatus(500, null)
+
+        override fun openRoom(box: BoxLink): Flow<String> = emptyFlow()
+    }
+
+    private class CountingEvaluator : ServerAlertEvaluator {
+        var calls = 0
+        override suspend fun evaluate(event: ServerEvent, serverTitle: String?): ServerAlertEvaluation {
+            calls++
+            return ServerAlertEvaluation(ServerEventVerdict.URGENT, "test")
+        }
+    }
+
+    @Test
+    fun `the first read of a box keeps its backlog silent, and what comes after is evaluated and notified`() = runBlocking {
+        val box = box()
+        val store = LiveServerEventStore()
+        val cursors = InMemoryServerInboxCursorStore()
+        val evaluator = CountingEvaluator()
+        val notified = mutableListOf<String>()
+        val watcher = ServerInboxWatcher(
+            transport = PagedTransport(
+                mapOf(
+                    null to changesPage("2", Triple("old_1", 1L, "urgent"), Triple("old_2", 2L, "high")),
+                    "2" to changesPage("3", Triple("new_3", 3L, "urgent")),
+                ),
+            ),
+            onEvent = { notified += it.event.id },
+        )
+        watcher.evaluator = evaluator
+        watcher.open(cursorStore = cursors, store = store)
+
+        watcher.catchUp(box)
+        assertTrue(notified.isEmpty())
+        assertEquals(0, evaluator.calls)
+        val old = store.event(box.url, "old_1")
+        assertEquals(ServerEventVerdict.SILENT, old?.verdict)
+        assertEquals(ServerInboxWatcher.BACKLOG_REASON, old?.verdictReason)
+        assertEquals("2", cursors.serverInboxCursor(box.url))
+
+        watcher.catchUp(box)
+        assertEquals(listOf("new_3"), notified)
+        assertEquals(1, evaluator.calls)
+        watcher.close()
+    }
+
+    @Test
+    fun `a live frame is filed under the box it came on, whatever origin it names, so catch-up finds it`() = runBlocking {
+        val box = box(url = "https://box-a.example")
+        val store = LiveServerEventStore()
+        val cursors = InMemoryServerInboxCursorStore()
+        cursors.setServerInboxCursor(box.url, "4", 0L)
+        val message = """{"id":"msg_5","origin":"https://box-b.example","seq":5,"kind":"job",""" +
+            """"severity":"urgent","title":"Deploy failed","createdAt":"2026-12-19T10:00:00Z","updatedAt":"2026-12-19T10:00:00Z"}"""
+        var notified = 0
+        val watcher = ServerInboxWatcher(
+            transport = PagedTransport(mapOf("4" to """{"cursor":"5","messages":[$message]}""")),
+            onEvent = { notified++ },
+        )
+        watcher.open(cursorStore = cursors, store = store)
+
+        // Arriving while catch-up still runs, so the cursor stays at 4 and catch-up then
+        // returns the same message.
+        val live = watcher.handleRoomFrame("""{"event":"inbox.message","message":$message}""", box, caughtUp = false)
+        assertEquals("https://box-a.example", live?.event?.origin)
+        assertNull(store.event("https://box-b.example", "msg_5"))
+        // The same message from catch-up is not new.
+        watcher.catchUp(box)
+        assertEquals(1, notified)
+        watcher.close()
+    }
+
+    @Test
+    fun `a box whose strut has no inbox yet (404) is tried again in an hour, not every 30 seconds`() = runBlocking {
+        val waits = java.util.Collections.synchronizedList(mutableListOf<Long>())
+        val noInbox = object : ServerInboxTransport {
+            override suspend fun fetchChanges(box: BoxLink, cursor: String?, limit: Int): String =
+                throw ServerInboxException.HttpStatus(404, "not found")
+
+            override fun openRoom(box: BoxLink): Flow<String> = emptyFlow()
+        }
+        val watcher = ServerInboxWatcher(
+            transport = noInbox,
+            sleepMs = { ms ->
+                waits += ms
+                kotlinx.coroutines.awaitCancellation()
+            },
+        )
+        watcher.open(cursorStore = InMemoryServerInboxCursorStore(), initialLinks = listOf(box()), store = LiveServerEventStore())
+        repeat(200) { if (waits.isEmpty()) Thread.sleep(10) }
+        watcher.close()
+        assertEquals(listOf(ServerInboxWatcher.NO_INBOX_RETRY_MS), waits.toList())
     }
 }
