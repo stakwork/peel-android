@@ -71,8 +71,6 @@ class BoxesModel(
     var sign: (suspend (BoxChallenge) -> VisitorSignature)? = null
     /// The open account's own name (its alias), sent with a link.
     var accountName: (() -> String?)? = null
-    /// Called whenever [links] changes (open, close, link, renew, forget, drop): drives [ServerInboxWatcher].
-    var inboxLinksChanged: ((List<BoxLink>) -> Unit)? = null
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private var store: BoxStore? = null
@@ -106,7 +104,6 @@ class BoxesModel(
             problem = noted(e, "read your linked Stadeum servers")
         }
         keepRenewed()
-        inboxLinksChanged?.invoke(links)
     }
 
     /// The account closed (or locked): its boxes let go here, read again when it opens. A link waiting for a yes stays: one opened
@@ -124,7 +121,6 @@ class BoxesModel(
         notice = null
         appsByBox = emptyMap()
         unreadAppBoxes = emptySet()
-        inboxLinksChanged?.invoke(emptyList())
     }
 
     /// The account is forgotten: its boxes go with it, since the links are its key's (iOS `Profile.delete`). A restore links again
@@ -219,7 +215,6 @@ class BoxesModel(
             links = kept
             forgetApps(box.url)
             problem = null
-            inboxLinksChanged?.invoke(links)
         } catch (e: Exception) {
             problem = noted(e, "forget ${box.shortName}")
         }
@@ -432,13 +427,6 @@ class BoxesModel(
         }
     }
 
-    /// Renews the kept `peer:person` token for [url] once (used by [ServerInboxWatcher]
-    /// when a box answers 401 on `/rooms` or `/inbox/changes`).
-    suspend fun renewLink(url: String): BoxLink? = withContext(dispatcher) {
-        val kept = links.firstOrNull { it.url == url } ?: return@withContext null
-        renew(kept)
-    }
-
     /// Keeps [link] (the store first), in place of the box's earlier one.
     private fun keep(link: BoxLink) {
         val store = store ?: return
@@ -452,7 +440,6 @@ class BoxesModel(
         links = kept
         if (another) forgetApps(link.url)
         problem = null
-        inboxLinksChanged?.invoke(links)
     }
 
     /// Lets [box] go: its member removed the link there.
@@ -464,7 +451,6 @@ class BoxesModel(
         links = kept
         forgetApps(box.url)
         notice = unlinked(box)
-        inboxLinksChanged?.invoke(links)
     }
 
     /// What began before the account closed, or for a box forgotten since: it keeps and says nothing.
@@ -528,29 +514,4 @@ object Boxes {
 
     /// The boxes' Jamies' proposals in tribes ([BoxProposals]): the cards under their posts, filled and decided on the box.
     val proposals: BoxProposals by lazy { BoxProposals(model, dispatcher = Dispatchers.Main.immediate) }
-
-    /// The boxes' durable alert inbox push & catch-up client ([ServerInboxWatcher]): `GET /rooms` + `GET /inbox/changes`.
-    val inbox: ServerInboxWatcher by lazy {
-        ServerInboxWatcher(renewLink = { url -> model.renewLink(url) }).apply {
-            evaluator = LocalServerAlertEvaluator()
-        }
-    }
-
-    /// Connects or disconnects the user's graph DB (`GraphStepRunner`) for alert promotion,
-    /// `Personal` -> `Server Alerts` Concept storage, and model-backed alert classification.
-    fun configureAlertGraph(runner: GraphStepRunner?) {
-        if (runner != null) {
-            val store = StrutServerAlertConceptStore(runner)
-            inbox.promoter = StrutServerEventPromoter(runner)
-            inbox.ruleStore = store
-            inbox.evaluator = LocalServerAlertEvaluator(
-                ruleStore = store,
-                classifier = StrutLlmAlertClassifier(runner),
-            )
-        } else {
-            inbox.promoter = null
-            inbox.ruleStore = null
-            inbox.evaluator = LocalServerAlertEvaluator()
-        }
-    }
 }

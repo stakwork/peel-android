@@ -1361,92 +1361,6 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         return upload
     }
 
-    // MARK: - Stadeum Server Alert Preferences (`peel.alert_prefs` + `device.*`)
-
-    private fun alertPrefsStore(): Map<String, ServerAlertPrefsStore.Entry> =
-        ServerAlertPrefsStore.decode(storage.value(Setting.ALERT_PREFS))
-
-    /// Global Stadeum server alert delivery defaults (`peel.alert_prefs`, identifier `"0"`).
-    fun globalServerAlertPreferences(): GlobalServerAlertPreferences {
-        val entry = alertPrefsStore()[PreferencesFile.ACCOUNT_WIDE]?.item
-        return (entry as? ServerAlertPreferenceItem.Global)?.prefs ?: GlobalServerAlertPreferences.DEFAULT
-    }
-
-    /// Saves global Stadeum server alert delivery defaults and schedules cross-device sync.
-    fun setGlobalServerAlertPreferences(prefs: GlobalServerAlertPreferences) {
-        val store = alertPrefsStore().toMutableMap()
-        val oldDate = store[PreferencesFile.ACCOUNT_WIDE]?.dateSeconds ?: 0L
-        val date = PreferencesMerge.nextDate(System.currentTimeMillis() / 1000, oldDate)
-        store[PreferencesFile.ACCOUNT_WIDE] = ServerAlertPrefsStore.Entry(
-            ServerAlertPreferenceItem.Global(prefs.normalized()),
-            date,
-        )
-        storage.apply(Storage.Commit(settings = mapOf(Setting.ALERT_PREFS to ServerAlertPrefsStore.encode(store))))
-        syncPreferencesInBackground()
-    }
-
-    /// Per-server Stadeum alert preferences (`peel.alert_prefs`, identifier `"<server-host>"`).
-    fun serverAlertPreferences(originOrHost: String): PerServerAlertPreferences {
-        val id = ServerAlertPreferenceItem.serverIdentifier(originOrHost)
-        if (id.isEmpty()) return PerServerAlertPreferences.DEFAULT
-        val entry = alertPrefsStore()[id]?.item
-        return (entry as? ServerAlertPreferenceItem.Server)?.prefs ?: PerServerAlertPreferences.DEFAULT
-    }
-
-    /// Saves per-server Stadeum alert preferences and schedules cross-device sync.
-    fun setServerAlertPreferences(originOrHost: String, prefs: PerServerAlertPreferences) {
-        val id = ServerAlertPreferenceItem.serverIdentifier(originOrHost)
-        if (id.isEmpty()) return
-        val store = alertPrefsStore().toMutableMap()
-        val oldDate = store[id]?.dateSeconds ?: 0L
-        val date = PreferencesMerge.nextDate(System.currentTimeMillis() / 1000, oldDate)
-        store[id] = ServerAlertPrefsStore.Entry(ServerAlertPreferenceItem.Server(prefs), date)
-        storage.apply(Storage.Commit(settings = mapOf(Setting.ALERT_PREFS to ServerAlertPrefsStore.encode(store))))
-        syncPreferencesInBackground()
-    }
-
-    /// Device-local hardware toggle: voice readout for urgent alerts in car (`device.alert_voice_in_car`).
-    fun alertVoiceInCar(): Boolean = storage.value(Setting.DEVICE_ALERT_VOICE_IN_CAR) == "true"
-
-    fun setAlertVoiceInCar(enabled: Boolean) {
-        storage.apply(Storage.Commit(settings = mapOf(Setting.DEVICE_ALERT_VOICE_IN_CAR to if (enabled) "true" else "false")))
-    }
-
-    /// Device-local hardware toggle: incoming call-style ring (`device.alert_call_ring`).
-    fun alertCallRing(): Boolean = storage.value(Setting.DEVICE_ALERT_CALL_RING) == "true"
-
-    fun setAlertCallRing(enabled: Boolean) {
-        storage.apply(Storage.Commit(settings = mapOf(Setting.DEVICE_ALERT_CALL_RING to if (enabled) "true" else "false")))
-    }
-
-    /// Merges `peel.alert_prefs` items (`"0"` and per-server `"<server-host>"`) with the
-    /// account's encrypted preferences file using last-write-wins per identifier.
-    private fun syncAlertPrefs(file: PreferencesFile?, target: PreferencesFile): Boolean {
-        val local = alertPrefsStore()
-        val nowSeconds = System.currentTimeMillis() / 1000
-        val fileIds = file?.alertPrefsItems()?.map { it.identifier } ?: emptyList()
-        var upload = false
-        val taken = mutableMapOf<String, ServerAlertPrefsStore.Entry>()
-        for (id in (local.keys + fileIds).toSet()) {
-            when (val outcome = PreferencesMerge.decideAlertPrefs(file?.alertPrefsItem(id), local[id], nowSeconds)) {
-                is PreferencesMerge.AlertPrefsOutcome.Upload -> {
-                    target.setAlertPrefsItem(id, outcome.entry.item.toJsonString(), outcome.entry.dateSeconds)
-                    upload = true
-                }
-                is PreferencesMerge.AlertPrefsOutcome.Take -> taken[id] = outcome.entry
-                PreferencesMerge.AlertPrefsOutcome.Nothing -> {}
-            }
-        }
-        if (taken.isNotEmpty()) {
-            val now = alertPrefsStore().toMutableMap()
-            for ((id, entry) in taken) {
-                if (now[id] == local[id]) now[id] = entry
-            }
-            storage.apply(Storage.Commit(settings = mapOf(Setting.ALERT_PREFS to ServerAlertPrefsStore.encode(now))))
-        }
-        return upload
-    }
-
     /// This account's own one-tap boost amount, in msat — whatever was
     /// last chosen here or taken from another device
     /// (`syncPreferences`), else `BOOST_AMOUNT_MSAT`'s own default.
@@ -1715,7 +1629,6 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             }
         }
         if (syncTimeZones(file, target)) upload = true
-        if (syncAlertPrefs(file, target)) upload = true
         if (syncAuthenticator(target)) upload = true
         if (upload) {
             uploadPreferencesFile(memes, secret, target)

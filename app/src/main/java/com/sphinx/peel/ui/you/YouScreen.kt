@@ -124,7 +124,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class YouRoute { AUTHENTICATOR, WORDS, CHANGE_PIN, DIAGNOSTICS, CONNECTED_APPS, SITE_LOCATION, SERVER_ALERTS }
+private enum class YouRoute { AUTHENTICATOR, WORDS, CHANGE_PIN, DIAGNOSTICS, CONNECTED_APPS, SITE_LOCATION }
 
 /// "You" (docs/design/iphone.md, screen 6; iOS `YouTab`): a centred "You" title, then you in one
 /// card (photo, whose tap offers add/change/remove; name, whose tap edits it; balance; the
@@ -148,7 +148,6 @@ fun YouScreen(
     onConsumePendingAuthUri: () -> Unit = {},
 ) {
     var route by remember { mutableStateOf<YouRoute?>(null) }
-    var selectedAlertsBox by remember { mutableStateOf<BoxLink?>(null) }
     LaunchedEffect(openAuthenticator) {
         if (openAuthenticator) {
             route = YouRoute.AUTHENTICATOR
@@ -172,24 +171,6 @@ fun YouScreen(
         YouRoute.DIAGNOSTICS -> com.sphinx.peel.ui.diagnostics.DiagnosticsScreen(onBack = { route = null })
         YouRoute.CONNECTED_APPS -> ConnectedAppsScreen(storage, onBack = { route = null })
         YouRoute.SITE_LOCATION -> SiteLocationScreen(storage, onBack = { route = null })
-        YouRoute.SERVER_ALERTS -> {
-            val box = selectedAlertsBox
-            if (box != null) {
-                PerServerAlertsScreen(
-                    box = box,
-                    engine = engine,
-                    storage = storage,
-                    onOpenGlobal = { selectedAlertsBox = null },
-                    onBack = { selectedAlertsBox = null; route = null },
-                )
-            } else {
-                GlobalServerAlertsScreen(
-                    engine = engine,
-                    storage = storage,
-                    onBack = { route = null },
-                )
-            }
-        }
         null -> YouMain(
             engine, storage, secretStore, onForgotten,
             checkedNote = justChecked, onCheckedNoteGone = { justChecked = false },
@@ -199,7 +180,6 @@ fun YouScreen(
             onOpenDiagnostics = { route = YouRoute.DIAGNOSTICS },
             onOpenConnectedApps = { route = YouRoute.CONNECTED_APPS },
             onOpenSiteLocation = { route = YouRoute.SITE_LOCATION },
-            onOpenServerAlerts = { box -> selectedAlertsBox = box; route = YouRoute.SERVER_ALERTS },
         )
     }
 }
@@ -300,7 +280,6 @@ private fun YouMain(
     onOpenDiagnostics: () -> Unit,
     onOpenConnectedApps: () -> Unit,
     onOpenSiteLocation: () -> Unit,
-    onOpenServerAlerts: (BoxLink?) -> Unit,
 ) {
     val connection by engine.connectionState.collectAsState()
     val scope = rememberCoroutineScope()
@@ -531,7 +510,7 @@ private fun YouMain(
             Spacer(Modifier.height(24.dp))
         }
 
-        item { BoxesSection(Boxes.model, engine, storage, onOpenAlerts = onOpenServerAlerts) }
+        item { BoxesSection(Boxes.model) }
         item { SectionHeader(stringResource(R.string.misc_you_apps)) }
         item {
             Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) {
@@ -1456,18 +1435,12 @@ private fun VoiceModeSection(context: android.content.Context) {
 /// opens the box's own strut UI as them, where its apps are ([BoxesModel.page]); a long press offers Forget. Always shown with
 /// linking instructions when empty.
 @Composable
-private fun BoxesSection(
-    model: BoxesModel,
-    engine: Engine,
-    storage: Storage,
-    onOpenAlerts: (BoxLink?) -> Unit,
-) {
+private fun BoxesSection(model: BoxesModel) {
     val links = model.links
     val linking = model.linking
     val lines = listOfNotNull(model.notice, model.problem)
     val openPage = com.sphinx.peel.ui.apps.LocalPageOpener.current
     val scope = rememberCoroutineScope()
-    val summaries = remember(links) { storage.serverEventSummaries(startOfTodayMs()) }
     // The box whose page is being opened, and the one whose menu is open.
     var opening by remember { mutableStateOf<String?>(null) }
     var menuFor by remember { mutableStateOf<String?>(null) }
@@ -1483,10 +1456,6 @@ private fun BoxesSection(
             Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) {
                 links.forEachIndexed { i, box ->
                     if (i > 0) AccountDivider()
-                    val normalizedOrigin = com.sphinx.peel.engine.InboxEnvelope.normalizeOrigin(box.url)
-                    val prefs = engine.serverAlertPreferences(box.host)
-                    val counts = summaries[normalizedOrigin] ?: com.sphinx.peel.engine.ServerEventCounts.ZERO
-                    val summaryLine = com.sphinx.peel.engine.ServerAlertSummary.statusLine(prefs, counts)
                     Box {
                         Row(
                             Modifier.fillMaxWidth()
@@ -1500,40 +1469,24 @@ private fun BoxesSection(
                                 .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            // Its short name, full address, and one-line alert status summary under it.
+                            // Its short name, and under it the one place its full address shows.
                             Column(Modifier.weight(1f)) {
                                 Text(box.shortName, style = MaterialTheme.typography.bodyLarge, color = Theme.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(box.host, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(summaryLine, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (opening == box.url) {
                                 androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                             } else {
-                                TextButton(onClick = { onOpenAlerts(box) }) {
-                                    Text("Alerts")
-                                }
+                                Text(box.person, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText, textAlign = TextAlign.End)
                             }
                         }
                         DropdownMenu(expanded = menuFor == box.url, onDismissRequest = { menuFor = null }) {
-                            DropdownMenuItem(
-                                text = { Text("Alerts") },
-                                onClick = { menuFor = null; onOpenAlerts(box) },
-                            )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.misc_forget), color = Theme.colors.destructive) },
                                 onClick = { menuFor = null; model.forget(box) },
                             )
                         }
                     }
-                }
-                if (links.isNotEmpty()) {
-                    AccountDivider()
-                    AccountRow(
-                        label = "Server Alerts",
-                        value = "Rules & Audit Log",
-                        onClick = { onOpenAlerts(null) },
-                        chevron = true,
-                    )
                 }
                 if (linking != null) {
                     if (links.isNotEmpty()) AccountDivider()
