@@ -1,5 +1,6 @@
 package com.sphinx.peel.engine
 
+import com.sphinx.peel.storage.ContactRow
 import com.sphinx.peel.storage.MessageRow
 import com.sphinx.peel.storage.Setting
 import com.sphinx.peel.storage.Storage
@@ -14,6 +15,7 @@ import uniffi.sphinxrs.deleteTribe as coreDeleteTribe
 import uniffi.sphinxrs.getDefaultTribeServer as coreGetDefaultTribeServer
 import uniffi.sphinxrs.joinTribe as coreJoinTribe
 import uniffi.sphinxrs.listTribeMembers as coreListTribeMembers
+import uniffi.sphinxrs.pinMessageOnion as corePinMessageOnion
 import uniffi.sphinxrs.send as coreSend
 import uniffi.sphinxrs.updateTribe as coreUpdateTribe
 
@@ -63,7 +65,15 @@ suspend fun Engine.tribeInfo(chat: String): TribeInfo {
 /// Remembers a tribe's registry entry locally: it is a conversation now, named and priced.
 private fun Engine.rememberTribe(info: TribeInfo) {
     storage.upsertContact(info.pubkey, null, null, isTribe = true, ready = true)
-    storage.updateTribeInfo(info.pubkey, info.name, info.img, info.pricePerMessageMsat, info.escrowMsat, pin = info.pin)
+    storage.updateTribeInfo(
+        info.pubkey,
+        info.name,
+        info.img,
+        info.pricePerMessageMsat,
+        info.escrowMsat,
+        pin = info.pin,
+        allowAnyonePin = info.allowAnyonePin,
+    )
     storage.updateTribeMembership(
         info.pubkey,
         left = false,
@@ -136,7 +146,14 @@ suspend fun Engine.createTribe(form: TribeForm): String {
         ?: throw TribeRefused("The tribes server answered without the new tribe's key.")
     setOwned(pubkey, true)
     storage.upsertContact(pubkey, null, null, isTribe = true, ready = true)
-    storage.updateTribeInfo(pubkey, form.name.trim(), form.img, form.pricePerMessageSat * 1_000L, form.escrowSat * 1_000L)
+    storage.updateTribeInfo(
+        pubkey,
+        form.name.trim(),
+        form.img,
+        form.pricePerMessageSat * 1_000L,
+        form.escrowSat * 1_000L,
+        allowAnyonePin = form.allowAnyonePin,
+    )
     storage.updateTribeMembership(pubkey, left = false, status = TribeStatus.ACTIVE)
     recordTribePrivacy(pubkey, form.approvalRequired)
     return pubkey
@@ -156,6 +173,7 @@ suspend fun Engine.updateTribe(chat: String, form: TribeForm) {
         form.pricePerMessageSat * 1_000L,
         form.escrowSat * 1_000L,
         pin = form.pin?.trim()?.takeIf { it.isNotEmpty() },
+        allowAnyonePin = form.allowAnyonePin,
     )
     recordTribePrivacy(chat, form.approvalRequired)
 }
@@ -292,12 +310,56 @@ internal class TribeRefresher(
     }
 }
 
-/// Pins the message [uuid] in a tribe this account owns, or unpins with null: the registry's `pin`
-/// field, set through `update_tribe` with everything else the tribe has now left as it is.
-suspend fun Engine.pinMessage(chat: String, uuid: String?) {
+/// Minimum onion amount (1 sat) for `TribeCmd::Pin`.
+internal const val PIN_FLOOR_MSAT = 1_000L
+
+/// What pinning or unpinning a message costs to send (`TribeCmd::Pin`):
+/// the owner is exempt from `price_per_message` and pays only the 1-sat
+/// onion floor; any other member pays at least `pricePerMessageMsat` (and
+/// at least the 1-sat floor), without escrow since the command is settled
+/// directly and never forwarded.
+internal fun pinAmountMsat(isOwner: Boolean, pricePerMessageMsat: Long): Long =
+    if (isOwner) PIN_FLOOR_MSAT else pricePerMessageMsat.coerceAtLeast(PIN_FLOOR_MSAT)
+
+/// Whether this account can post in the tribe (confirmed active member, not left).
+internal fun ContactRow?.canPostInTribe(): Boolean =
+    this != null && isTribe && !left && tribeStatus == TribeStatus.ACTIVE
+
+/// Whether this account can pin or unpin a message in the tribe: the owner
+/// (while still active in the tribe), or any confirmed active member when
+/// `allowAnyonePin` is enabled.
+internal fun canPinInTribe(
+    contact: ContactRow?,
+    isOwner: Boolean,
+    allowAnyonePin: Boolean = contact?.allowAnyonePin == true,
+): Boolean {
+    if (!contact.canPostInTribe()) return false
+    return isOwner || allowAnyonePin
+}
+
+/// Pins the message [uuid] in a tribe, or unpins with null: sends `TribeCmd::Pin` as an
+/// onion to the tribe's key (`pin_message_onion`) so only `pin` is mutated without
+/// overwriting the full tribe record. Allowed for the owner, or any confirmed active
+/// member when `allowAnyonePin` is enabled.
+suspend fun Engine.pinMessage(chat: String, uuid: String?, isOwner: Boolean? = null) {
+    if (!isConnected) throw NotConnectedException()
+    val contact = storage.contact(chat)
+    val owner = isOwner ?: ownsTribe(chat, null)
+    if (!canPinInTribe(contact, isOwner = owner)) {
+        throw TribeRefused("Only the tribe owner can pin messages.")
+    }
     val normalized = uuid?.trim()?.takeIf { it.isNotEmpty() }
-    val current = tribeInfo(chat)
-    updateTribe(chat, TribeForm.from(current).copy(pin = normalized))
+    if (normalized != null && storage.messageByUuid(chat, normalized)?.isPinnable() != true) {
+        throw TribeRefused("That message cannot be pinned.")
+    }
+    val amountMsat = pinAmountMsat(isOwner = owner, pricePerMessageMsat = contact?.pricePerMessageMsat ?: 0L)
+    val (myAlias, _) = sentIdentity(chat, true)
+    val alias = myAlias.ifBlank { "Peel user" }
+    val seed = seed
+    run { time, state ->
+        corePinMessageOnion(seed, time, state, chat, normalized, amountMsat.toULong(), alias)
+    }
+    storage.updateTribePin(chat, normalized)
 }
 
 // MARK: - Sending a tribe command

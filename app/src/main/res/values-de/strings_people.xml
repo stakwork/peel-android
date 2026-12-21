@@ -115,6 +115,8 @@
     <string name="ppl_unlisted_detail">Nicht im Tribe-Verzeichnis enthalten; man braucht den Link.</string>
     <string name="ppl_approval">Genehmigung erforderlich</string>
     <string name="ppl_approval_detail">Privat: Du genehmigst jedes Mitglied, das beitreten möchte.</string>
+    <string name="ppl_allow_anyone_pin">Jedem erlauben, Nachrichten anzuheften</string>
+    <string name="ppl_allow_anyone_pin_detail">Jedes Mitglied kann eine Nachricht anheften oder loslösen.</string>
     <string name="ppl_create">Erstellen</string>
     <string name="ppl_members_read_failed">Mitglieder konnten nicht geladen werden.</string>
     <string name="ppl_members_of">Mitglieder von #%1$s</string>

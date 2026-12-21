@@ -113,6 +113,8 @@ data class ContactRow(
     val left: Boolean = false,
     /// This account's membership status in the tribe (`Tribe.status`, `Storage.v24`). Always `ACTIVE` for a direct contact.
     val tribeStatus: TribeStatus = TribeStatus.ACTIVE,
+    /// Whether any confirmed active member may pin or unpin messages in the tribe (`TribeInfo.allowAnyonePin`, `Storage.v26`). Always false for a direct contact.
+    val allowAnyonePin: Boolean = false,
 )
 
 /// The message types that count as unread (and that "Mark unread" can sit
@@ -1399,6 +1401,7 @@ class Storage(context: Context, account: String = "default") :
             put("pin", existing?.pin)
             put("tribeLeft", if (existing?.left == true) 1 else 0)
             put("tribeStatus", existing?.tribeStatus?.raw ?: TribeStatus.ACTIVE.raw)
+            put("allowAnyonePin", if (existing?.allowAnyonePin == true) 1 else 0)
         }
         db.insertWithOnConflict("contact", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         contactsVersionFlow.value += 1
@@ -1432,6 +1435,7 @@ class Storage(context: Context, account: String = "default") :
         pricePerMessageMsat: Long = 0,
         escrowMsat: Long = 0,
         pin: String? = null,
+        allowAnyonePin: Boolean = false,
     ) {
         val db = helper.writableDatabase
         val existing = readContact(db, pubkey) ?: return
@@ -1449,6 +1453,7 @@ class Storage(context: Context, account: String = "default") :
             put("pin", pin?.trim()?.takeIf { it.isNotEmpty() })
             put("tribeLeft", if (existing.left) 1 else 0)
             put("tribeStatus", existing.tribeStatus.raw)
+            put("allowAnyonePin", if (allowAnyonePin) 1 else 0)
         }
         db.insertWithOnConflict("contact", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         contactsVersionFlow.value += 1
@@ -1502,6 +1507,7 @@ class Storage(context: Context, account: String = "default") :
                     put("pin", existing?.pin)
                     put("tribeLeft", if (existing?.left == true) 1 else 0)
                     put("tribeStatus", existing?.tribeStatus?.raw ?: TribeStatus.ACTIVE.raw)
+                    put("allowAnyonePin", if (existing?.allowAnyonePin == true) 1 else 0)
                 }
                 db.insertWithOnConflict("contact", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         contactsVersionFlow.value += 1
@@ -1665,7 +1671,7 @@ class Storage(context: Context, account: String = "default") :
     private fun readContact(db: SQLiteDatabase, pubkey: String): ContactRow? {
         db.query(
             "contact",
-            arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt", "pin", "tribeLeft", "tribeStatus"),
+            arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt", "pin", "tribeLeft", "tribeStatus", "allowAnyonePin"),
             "pubkey = ?", arrayOf(pubkey), null, null, null,
         ).use { cursor ->
             if (!cursor.moveToFirst()) return null
@@ -1686,6 +1692,7 @@ class Storage(context: Context, account: String = "default") :
         pin = if (cursor.isNull(9)) null else cursor.getString(9)?.takeIf { it.isNotEmpty() },
         left = cursor.getInt(10) != 0,
         tribeStatus = TribeStatus.fromRaw(cursor.getInt(11)),
+        allowAnyonePin = cursor.getInt(12) != 0,
     )
 
     /// Every stored tribe, joined or left, keyed by pubkey (PeelCore's `Storage.tribes()`).
@@ -1693,7 +1700,7 @@ class Storage(context: Context, account: String = "default") :
         val result = LinkedHashMap<String, ContactRow>()
         helper.readableDatabase.query(
             "contact",
-            arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt", "pin", "tribeLeft", "tribeStatus"),
+            arrayOf("pubkey", "alias", "photoUrl", "isTribe", "ready", "pricePerMessageMsat", "escrowMsat", "isNew", "addedAt", "pin", "tribeLeft", "tribeStatus", "allowAnyonePin"),
             "isTribe = 1", null, null, null, null,
         ).use { cursor ->
             while (cursor.moveToNext()) {
@@ -2550,7 +2557,7 @@ class Storage(context: Context, account: String = "default") :
 
     companion object {
         /// The schema version the app's database is at (a seam: tests assert it rather than a number of their own).
-        const val VERSION = 26
+        const val VERSION = 27
     }
 
     fun deleteAccount() {
@@ -2593,6 +2600,7 @@ class Storage(context: Context, account: String = "default") :
             v24(db)
             v25(db)
             v26(db)
+            v27(db)
         }
 
         // Append only, same rule PeelCore's migrator follows: a new version
@@ -2624,6 +2632,7 @@ class Storage(context: Context, account: String = "default") :
             if (oldVersion < 24) v24(db)
             if (oldVersion < 25) v25(db)
             if (oldVersion < 26) v26(db)
+            if (oldVersion < 27) v27(db)
         }
 
         private fun v1(db: SQLiteDatabase) {
@@ -2676,11 +2685,21 @@ class Storage(context: Context, account: String = "default") :
         @Suppress("UNUSED_PARAMETER")
         private fun v25(db: SQLiteDatabase) {}
 
+        // `contact.allowAnyonePin`: whether any confirmed active member may pin/unpin a message
+        // (`TribeInfo.allowAnyonePin`, default 0 / owner-only). A test build of this change ran it
+        // as v25, so a database can be at 25 with the column already there: add it only if missing.
+        private fun v26(db: SQLiteDatabase) {
+            val hasCol = db.rawQuery("PRAGMA table_info(contact)", null).use { c ->
+                generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow("name")) else null }.any { it == "allowAnyonePin" }
+            }
+            if (!hasCol) db.execSQL("ALTER TABLE contact ADD COLUMN allowAnyonePin INTEGER NOT NULL DEFAULT 0")
+        }
+
         // Server alerts live as `StrutMessage` nodes in the user's personal strut graph (or in
         // memory, read live from the linked servers, when there is none), and each server's
         // catch-up cursor is a device-local `setting` (`device.server_inbox_cursor`). Drops the
         // tables #211's v25 made on development installs (v25 is empty now).
-        private fun v26(db: SQLiteDatabase) {
+        private fun v27(db: SQLiteDatabase) {
             db.execSQL("DROP TABLE IF EXISTS server_event_revision")
             db.execSQL("DROP TABLE IF EXISTS server_event")
             db.execSQL("DROP TABLE IF EXISTS server_inbox_cursor")

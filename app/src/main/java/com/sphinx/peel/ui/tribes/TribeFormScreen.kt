@@ -99,6 +99,7 @@ private fun TribeFormBody(engine: Engine, chat: String?, initial: TribeForm, onB
     var appUrl by remember { mutableStateOf(initial.appUrl) }
     var feedUrl by remember { mutableStateOf(initial.feedUrl) }
     var approval by remember { mutableStateOf(initial.approvalRequired) }
+    var allowAnyonePin by remember { mutableStateOf(initial.allowAnyonePin) }
     var uploading by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -139,6 +140,7 @@ private fun TribeFormBody(engine: Engine, chat: String?, initial: TribeForm, onB
         appUrl = appUrl,
         feedUrl = feedUrl,
         approvalRequired = approval,
+        allowAnyonePin = allowAnyonePin,
     )
 
     fun save() {
@@ -182,6 +184,7 @@ private fun TribeFormBody(engine: Engine, chat: String?, initial: TribeForm, onB
         Field(stringResource(R.string.ppl_feed_url), feedUrl, { feedUrl = it.trim().take(500) })
         SwitchRow(stringResource(R.string.ppl_unlisted), stringResource(R.string.ppl_unlisted_detail), unlisted) { unlisted = it }
         SwitchRow(stringResource(R.string.ppl_approval), stringResource(R.string.ppl_approval_detail), approval) { approval = it }
+        SwitchRow(stringResource(R.string.ppl_allow_anyone_pin), stringResource(R.string.ppl_allow_anyone_pin_detail), allowAnyonePin) { allowAnyonePin = it }
         problem?.let { Text(it, color = Theme.colors.destructive, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
         Spacer(Modifier.height(16.dp))
         Button(

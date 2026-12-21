@@ -115,6 +115,8 @@
     <string name="ppl_unlisted_detail">Fuera del directorio de tribus; hace falta el enlace.</string>
     <string name="ppl_approval">Requiere aprobación</string>
     <string name="ppl_approval_detail">Privada: tú apruebas a cada miembro que pide unirse.</string>
+    <string name="ppl_allow_anyone_pin">Permitir que cualquiera fije mensajes</string>
+    <string name="ppl_allow_anyone_pin_detail">Cualquier miembro puede fijar o desfijar un mensaje.</string>
     <string name="ppl_create">Crear</string>
     <string name="ppl_members_read_failed">No se pudieron leer los miembros.</string>
     <string name="ppl_members_of">Miembros de #%1$s</string>

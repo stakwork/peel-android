@@ -26,8 +26,8 @@ class StorageServerEventsTest {
         }
 
     @Test
-    fun `fresh v26 database has no SQLite server alert tables and stores cursors in device setting`() {
-        val account = "fresh-v26-${System.nanoTime()}"
+    fun `fresh v27 database has no SQLite server alert tables and stores cursors in device setting`() {
+        val account = "fresh-v27-${System.nanoTime()}"
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val storage = Storage(context, account = account)
 
@@ -52,8 +52,8 @@ class StorageServerEventsTest {
     }
 
     @Test
-    fun `migration v26 drops legacy v25 server_event, server_event_revision, and server_inbox_cursor tables`() {
-        val account = "upgrade-v25-to-v26-${System.nanoTime()}"
+    fun `migration v27 drops legacy v25 server_event, server_event_revision, and server_inbox_cursor tables`() {
+        val account = "upgrade-v25-to-v27-${System.nanoTime()}"
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val dbName = "peel-$account.db"
 
@@ -62,6 +62,8 @@ class StorageServerEventsTest {
             override fun onCreate(db: SQLiteDatabase) {
                 db.execSQL("CREATE TABLE coreState (key TEXT PRIMARY KEY NOT NULL, value BLOB NOT NULL)")
                 db.execSQL("CREATE TABLE setting (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
+                // v26 adds a column to `contact`, so the seed needs the table.
+                db.execSQL("CREATE TABLE contact (pubkey TEXT PRIMARY KEY NOT NULL)")
                 db.execSQL("CREATE TABLE server_event (origin TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (origin, id))")
                 db.execSQL("CREATE TABLE server_event_revision (revision_id INTEGER PRIMARY KEY AUTOINCREMENT, origin TEXT NOT NULL, event_id TEXT NOT NULL)")
                 db.execSQL("CREATE TABLE server_inbox_cursor (origin TEXT PRIMARY KEY NOT NULL, cursor TEXT NOT NULL, updated_at INTEGER NOT NULL)")
@@ -77,7 +79,7 @@ class StorageServerEventsTest {
         }
         legacyHelper.close()
 
-        // Opening Storage upgrades to v26 and drops all three tables.
+        // Opening Storage upgrades to v27 (v26 adds the pin column) and drops all three tables.
         val storage = Storage(context, account = account)
         storage.setServerInboxCursor("https://a.example", "11")
         assertEquals("11", storage.serverInboxCursor("https://a.example"))

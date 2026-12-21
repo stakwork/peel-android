@@ -307,6 +307,83 @@ class StorageTest {
     }
 
     @Test
+    fun `updateTribeInfo persists allowAnyonePin and upsertContact, markContactsReady, and updateTribePin preserve it`() {
+        val account = "allow-anyone-pin-${System.nanoTime()}"
+        val storage = Storage(ApplicationProvider.getApplicationContext(), account = account)
+        storage.upsertContact("tribe1", alias = null, photoUrl = null, isTribe = true, ready = true)
+        assertEquals(false, storage.contact("tribe1")?.allowAnyonePin)
+
+        storage.updateTribeInfo("tribe1", "The Watercooler", null, pricePerMessageMsat = 2_000, escrowMsat = 0, pin = "msg-42", allowAnyonePin = true)
+        assertEquals(true, storage.contact("tribe1")?.allowAnyonePin)
+        assertEquals(true, storage.tribes()["tribe1"]?.allowAnyonePin)
+
+        // CONFLICT_REPLACE in upsertContact and markContactsReady must preserve allowAnyonePin.
+        storage.upsertContact("tribe1", alias = "Someone", photoUrl = null, isTribe = true)
+        storage.markContactsReady(listOf("tribe1"))
+        storage.updateTribePin("tribe1", "msg-99")
+        assertEquals(true, storage.contact("tribe1")?.allowAnyonePin)
+        assertEquals("msg-99", storage.contact("tribe1")?.pin)
+
+        storage.close()
+        val reopened = Storage(ApplicationProvider.getApplicationContext(), account = account)
+        assertEquals(true, reopened.contact("tribe1")?.allowAnyonePin)
+
+        reopened.updateTribeInfo("tribe1", "The Watercooler", null, allowAnyonePin = false)
+        assertEquals(false, reopened.contact("tribe1")?.allowAnyonePin)
+        reopened.close()
+    }
+
+    @Test
+    fun `v26 migration adds allowAnyonePin with default false and is idempotent`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        fun createV24Db(account: String, alreadyHasColumn: Boolean) {
+            val file = context.getDatabasePath("peel-$account.db").also { it.parentFile!!.mkdirs() }
+            val db = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null)
+            db.execSQL("CREATE TABLE coreState (key TEXT PRIMARY KEY NOT NULL, value BLOB NOT NULL)")
+            db.execSQL("CREATE TABLE setting (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
+            db.execSQL(
+                "CREATE TABLE contact (" +
+                    "pubkey TEXT PRIMARY KEY NOT NULL, alias TEXT, photoUrl TEXT, " +
+                    "isTribe INTEGER NOT NULL DEFAULT 0, ready INTEGER NOT NULL DEFAULT 0, " +
+                    "pricePerMessageMsat INTEGER NOT NULL DEFAULT 0, escrowMsat INTEGER NOT NULL DEFAULT 0, " +
+                    "isNew INTEGER NOT NULL DEFAULT 0, addedAt INTEGER, pin TEXT, " +
+                    "tribeLeft INTEGER NOT NULL DEFAULT 0, tribeStatus INTEGER NOT NULL DEFAULT 0" +
+                    (if (alreadyHasColumn) ", allowAnyonePin INTEGER NOT NULL DEFAULT 0" else "") +
+                    ")",
+            )
+            if (alreadyHasColumn) {
+                db.execSQL("INSERT INTO contact (pubkey, alias, isTribe, ready, pin, allowAnyonePin) VALUES ('tribe1', 'Club', 1, 1, 'p1', 1)")
+            } else {
+                db.execSQL("INSERT INTO contact (pubkey, alias, isTribe, ready, pin) VALUES ('tribe1', 'Club', 1, 1, 'p1')")
+            }
+            db.version = 24
+            db.close()
+        }
+
+        // Standard v24 -> v26 upgrade: adds column defaulting to false.
+        val acct1 = "v26-migrate-${System.nanoTime()}"
+        createV24Db(acct1, alreadyHasColumn = false)
+        val s1 = Storage(context, account = acct1)
+        s1.value(Setting.NETWORK) // Warm connection so Robolectric SQLite runs onUpgrade before reading new columns.
+        val row1 = s1.contact("tribe1")!!
+        assertEquals("Club", row1.alias)
+        assertEquals("p1", row1.pin)
+        assertEquals(false, row1.allowAnyonePin)
+        s1.close()
+
+        // Idempotent when the column is already present: succeeds and keeps value.
+        val acct2 = "v26-idempotent-${System.nanoTime()}"
+        createV24Db(acct2, alreadyHasColumn = true)
+        val s2 = Storage(context, account = acct2)
+        s2.value(Setting.NETWORK)
+        val row2 = s2.contact("tribe1")!!
+        assertEquals("Club", row2.alias)
+        assertEquals(true, row2.allowAnyonePin)
+        s2.close()
+    }
+
+    @Test
     fun `messageByUuid finds an older pinned attachment by chat and uuid`() {
         val storage = newStorage()
         storage.upsertContact("tribe1", alias = null, photoUrl = null, isTribe = true, ready = true)
