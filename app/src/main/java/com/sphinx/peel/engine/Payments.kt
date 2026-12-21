@@ -174,7 +174,7 @@ fun Engine.invoiceProblemKind(invoice: Invoice): InvoiceProblem? {
         null -> {}
     }
     // Our own request, made by our server on another device: paying it would move sats from us to us, or mark it paid with none moved.
-    if (parts != null && invoice.payee == parts[1] && storage.isOurRequest(invoice.paymentHash, parts[0])) return InvoiceProblem.OWN
+    if (parts != null && invoice.payee == lspKey() && storage.isOurRequest(invoice.paymentHash, parts[0])) return InvoiceProblem.OWN
     val balance = storage.spendableMsat() ?: return InvoiceProblem.BALANCE_UNKNOWN
     if (!PaymentRules.fits(invoice.amountMsat, PaymentRules.feeReserveMsat(invoice.amountMsat), balance)) {
         return InvoiceProblem.INSUFFICIENT_BALANCE
@@ -253,7 +253,8 @@ suspend fun Engine.createInvoice(amountMsat: Long, memo: String = "", chat: Stri
     val cleanMemo = memo.trim()
     if (cleanMemo.toByteArray().size > 300) throw PaymentRefused("The memo is too long.")
     val seed = seed
-    val server = parts[1]
+    // The server's node, as the core saved it ([Engine.lspKey]): not the contact info's route hint key.
+    val server = lspKey() ?: throw PaymentRefused("Not connected.")
     val answer = askAndAwait(30_000, expect = { it.invoice != null }) {
         run { time, state -> coreRequestInvoice(seed, time, state, amountMsat.toULong(), cleanMemo) }
     } ?: throw PaymentRefused("The server made no invoice. It may have no Lightning node.")
@@ -314,7 +315,6 @@ private suspend fun Engine.pay(invoice: Invoice, chat: String?, confirmedMsat: L
         val seed = seed
         val alias = storage.value(Setting.ALIAS) ?: ""
         val photo = storage.value(Setting.PHOTO_URL) ?: ""
-        val parts = PaymentRules.contactInfoParts(storage.value(Setting.CONTACT_INFO))
         val toContact = chat != null && invoice.payee == chat && storage.contact(chat)?.isTribe == false
         var record: InvoiceRecord? = null
         fun pending(result: RunReturn): InvoiceRecord {
@@ -338,7 +338,7 @@ private suspend fun Engine.pay(invoice: Invoice, chat: String?, confirmedMsat: L
                 toContact -> run(record0) { time, state -> corePayContactInvoice(seed, time, state, invoice.bolt11, alias, photo, false) }
                 // Made by our own server's node (`request_invoice`): the server moves
                 // the sats between its accounts. An onion ending at its own node it refuses.
-                invoice.payee == parts?.get(1) -> run(record0) { time, state -> corePay(seed, time, state, invoice.bolt11) }
+                invoice.payee == lspKey() -> run(record0) { time, state -> corePay(seed, time, state, invoice.bolt11) }
                 else -> try {
                     run(record0) { time, state -> corePayInvoice(seed, time, state, invoice.bolt11, invoice.amountMsat.toULong()) }
                 } catch (e: uniffi.sphinxrs.SphinxException) {
@@ -436,8 +436,8 @@ internal fun Engine.storeMoney(result: RunReturn, rows: List<MessageRow>) {
 /// the logic over it ([AppPayments], [EngineWallet]) is, with a fake runner.
 internal fun Engine.paymentRunner(): PaymentRunner = object : PaymentRunner {
     override val accountKey: String get() = this@paymentRunner.accountKey
-    override val ownKeys: Pair<String, String>?
-        get() = PaymentRules.contactInfoParts(storage.value(Setting.CONTACT_INFO))?.let { it[0] to it[1] }
+    override val ownKeys: Pair<String, String?>?
+        get() = PaymentRules.contactInfoParts(storage.value(Setting.CONTACT_INFO))?.let { it[0] to lspKey() }
     override val isConnected: Boolean get() = this@paymentRunner.isConnected
     override val network: String get() = this@paymentRunner.network
     override fun nowMs() = System.currentTimeMillis()
@@ -475,12 +475,11 @@ internal fun Engine.paymentRunner(): PaymentRunner = object : PaymentRunner {
 
     override suspend fun sendInvoice(invoice: Invoice, extra: (String?, String?) -> Storage.Commit): Published {
         val seed = seed
-        val parts = PaymentRules.contactInfoParts(storage.value(Setting.CONTACT_INFO))
         val hash = invoice.paymentHash
         fun tagged(result: RunReturn): Storage.Commit { val msg = result.msgs.firstOrNull { it.paymentHash == hash } ?: result.msgs.firstOrNull(); return extra(msg?.tag, hash) }
         // Made by our own server's node (`request_invoice`): the server moves the sats between its accounts. Otherwise the core builds the route, and when it
         // cannot the server pays it, as `Engine.pay` does.
-        return if (invoice.payee == parts?.get(1)) {
+        return if (invoice.payee == lspKey()) {
             publish(::tagged) { time, state -> corePay(seed, time, state, invoice.bolt11) }
         } else try {
             publish(::tagged) { time, state -> corePayInvoice(seed, time, state, invoice.bolt11, invoice.amountMsat.toULong()) }

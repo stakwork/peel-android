@@ -23,12 +23,14 @@ object InboundTopic {
 /// in answer goes only when published: a key exchange's confirmation and the sats it pays back
 /// ([keyExchange]), a ping's "online" message ([answersPing], without which the payment it is for
 /// never comes) and a payment's settle ([settles], without which the server holds it and gives it
-/// back to its sender after a week). PeelCore publishes every result; this port these. A key
+/// back to its sender after a week), and the ack of a tribe's move to a new key ([movesTribe],
+/// without which the tribe's server keeps sending on the old key, which the core then drops).
+/// PeelCore publishes every result; this port these. A key
 /// exchange is answered only live, never while a restore replays history
 /// (docs/phases/21-invites.md); a ping or a settle only ever comes live.
 object InboundPublish {
-    fun publishes(keyExchange: Boolean, restoring: Boolean, answersPing: Boolean, settles: Boolean): Boolean =
-        answersPing || settles || (keyExchange && !restoring)
+    fun publishes(keyExchange: Boolean, restoring: Boolean, answersPing: Boolean, settles: Boolean, movesTribe: Boolean = false): Boolean =
+        answersPing || settles || movesTribe || (keyExchange && !restoring)
 }
 
 /// The pings answered and not yet acknowledged (PeelCore's `pingsByHash`, `pingsByTag`). In memory

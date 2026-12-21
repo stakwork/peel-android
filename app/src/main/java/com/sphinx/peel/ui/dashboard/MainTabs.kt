@@ -139,6 +139,8 @@ fun MainTabs(
     // `ConversationScreen` hides the tab bar the same way; Back returns to
     // whichever tab was open, not necessarily Chats.
     var openChat by remember { mutableStateOf<String?>(null) }
+    // A tribe that moved to a new key: the chat open on its old one follows it.
+    LaunchedEffect(engine) { engine.tribeMoves.collect { move -> if (openChat == move.from) openChat = move.to } }
     // The message a Mentions row opened `openChat` at, and its thread root
     // if it is in one; cleared when the chat is left.
     var focusMessage by remember { mutableStateOf<String?>(null) }

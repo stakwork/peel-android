@@ -62,6 +62,12 @@ data class TribeInfo(
         val isGone: Boolean get() = status == 404 || status == 500
     }
 
+    /// The registry's answer for a tribe's old key once it moved to a new one (stakwork/sphinx
+    /// `docs/lsp-key-migration.md` item 5): the notice of the move, which only the core checks
+    /// (`move_tribe` for a tribe this account is in, [Engine.takeMove]; `tribe_move_to` for one it
+    /// is not, [Engine.tribeMoveTo]).
+    class Moved(val notice: String) : Exception("This tribe moved to a new address.")
+
     companion object {
         /// `pubkey` doesn't match what the registry actually answered —
         /// PeelCore's own `Engine.Failure.tribeServerMismatch`. Caught
@@ -72,6 +78,16 @@ data class TribeInfo(
         /// photo and — since this phase — *price* onto a different
         /// tribe's own row, charging every later send to it accordingly.
         class MismatchException(pubkey: String) : Exception("the tribes registry answered for a different tribe than $pubkey")
+
+        /// `{"old_pubkey", "record", "old_sig", "move_sig"}` for [pubkey] (or for any key, when it is
+        /// null); null for anything else.
+        fun moved(body: String, pubkey: String?): Moved? {
+            val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+            val old = root.optString("old_pubkey").lowercase()
+            if (old.isEmpty() || (pubkey != null && old != pubkey.lowercase())) return null
+            if (root.optString("old_sig").isEmpty() || root.optString("move_sig").isEmpty() || !root.has("record")) return null
+            return Moved(body)
+        }
 
         /// A registry answer read: `GET /tribes/<pubkey or uuid>`'s body.
         fun parse(body: String): TribeInfo {
@@ -110,11 +126,13 @@ data class TribeInfo(
             val connection = url.openConnection() as HttpURLConnection
             connection.connectTimeout = 10_000
             connection.readTimeout = 10_000
-            try {
-                parse(connection.inputStream.bufferedReader().use { it.readText() })
+            val body = try {
+                connection.inputStream.bufferedReader().use { it.readText() }
             } finally {
                 connection.disconnect()
             }
+            moved(body, null)?.let { throw it }
+            parse(body)
         }
 
         suspend fun fetch(pubkey: String, host: String): TribeInfo = withContext(Dispatchers.IO) {
@@ -129,6 +147,7 @@ data class TribeInfo(
             } finally {
                 connection.disconnect()
             }
+            moved(body, pubkey)?.let { throw it }
             val info = parse(body)
             if (info.pubkey != pubkey) throw MismatchException(pubkey)
             info
