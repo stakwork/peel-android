@@ -1,8 +1,10 @@
 package com.sphinx.peel.engine
 
 import androidx.test.core.app.ApplicationProvider
+import com.sphinx.peel.storage.ContactRow
 import com.sphinx.peel.storage.MessageRow
 import com.sphinx.peel.storage.Storage
+import com.sphinx.peel.storage.TribeStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -154,5 +156,51 @@ class TribePinTest {
         secondJob!!.join()
         assertEquals(2, refreshes)
         assertNull(storage.contact(club)?.pin)
+    }
+
+    @Test
+    fun `pinAmountMsat uses 1-sat floor for owner and max(pricePerMessageMsat, 1000) without escrow for members`() {
+        assertEquals(1_000L, pinAmountMsat(isOwner = true, pricePerMessageMsat = 0L))
+        assertEquals(1_000L, pinAmountMsat(isOwner = true, pricePerMessageMsat = 5_000L))
+        assertEquals(1_000L, pinAmountMsat(isOwner = false, pricePerMessageMsat = 0L))
+        assertEquals(1_000L, pinAmountMsat(isOwner = false, pricePerMessageMsat = 500L))
+        assertEquals(1_000L, pinAmountMsat(isOwner = false, pricePerMessageMsat = -100L))
+        assertEquals(5_000L, pinAmountMsat(isOwner = false, pricePerMessageMsat = 5_000L))
+    }
+
+    @Test
+    fun `canPinInTribe gates on owner or active member with allowAnyonePin`() {
+        fun tribe(
+            isTribe: Boolean = true,
+            left: Boolean = false,
+            status: TribeStatus = TribeStatus.ACTIVE,
+            allowAnyonePin: Boolean = false,
+        ) = ContactRow(
+            pubkey = "02t1",
+            alias = "Club",
+            photoUrl = null,
+            isTribe = isTribe,
+            ready = true,
+            left = left,
+            tribeStatus = status,
+            allowAnyonePin = allowAnyonePin,
+        )
+
+        // Active owner can always pin regardless of allowAnyonePin.
+        assertTrue(canPinInTribe(tribe(allowAnyonePin = false), isOwner = true))
+        assertTrue(canPinInTribe(tribe(allowAnyonePin = true), isOwner = true))
+
+        // Confirmed active member can pin only when allowAnyonePin is true.
+        assertFalse(canPinInTribe(tribe(allowAnyonePin = false), isOwner = false))
+        assertTrue(canPinInTribe(tribe(allowAnyonePin = true), isOwner = false))
+
+        // Pending, removed, deleted, left, direct contact, and null cannot pin even when allowAnyonePin is true.
+        assertFalse(canPinInTribe(tribe(status = TribeStatus.PENDING, allowAnyonePin = true), isOwner = false))
+        assertFalse(canPinInTribe(tribe(status = TribeStatus.REMOVED, allowAnyonePin = true), isOwner = false))
+        assertFalse(canPinInTribe(tribe(status = TribeStatus.DELETED, allowAnyonePin = true), isOwner = false))
+        assertFalse(canPinInTribe(tribe(left = true, allowAnyonePin = true), isOwner = false))
+        assertFalse(canPinInTribe(tribe(left = true, allowAnyonePin = true), isOwner = true))
+        assertFalse(canPinInTribe(tribe(isTribe = false, allowAnyonePin = true), isOwner = true))
+        assertFalse(canPinInTribe(null, isOwner = true))
     }
 }

@@ -115,6 +115,8 @@
     <string name="ppl_unlisted_detail">不会出现在部落目录中；用户需要通过链接加入。</string>
     <string name="ppl_approval">需要审批</string>
     <string name="ppl_approval_detail">私密：每位申请加入的成员都需经你批准。</string>
+    <string name="ppl_allow_anyone_pin">允许任何人置顶消息</string>
+    <string name="ppl_allow_anyone_pin_detail">任何成员都可以置顶或取消置顶消息。</string>
     <string name="ppl_create">创建</string>
     <string name="ppl_members_read_failed">无法读取成员列表。</string>
     <string name="ppl_members_of">#%1$s 的成员</string>
