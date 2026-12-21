@@ -5,7 +5,7 @@ tribes server. The LSP moves to a new key, and its tribes move to new keys once 
 release (stakwork/sphinx `docs/lsp-key-migration.md`, #460 and #462). The core does the work: it
 swaps its saved LSP key, reads route hints naming an old one as the new one, takes a tribe's move
 only when the old tribe key and the tribe-move key the server names both signed it, and reports
-each move (`RunReturn.tribeMoved`). sphinx-ffi (sphinx-rs `feature/lsp-tribe-move`) hands a notice
+each move (`RunReturn.tribeMoved`). sphinx-ffi (sphinx-rs v0.8.48) hands a notice
 that came as Chunk fragments to `move_tribe` itself, so type 39 never reaches the app as a message,
 and drops what the old key sent after the notice in the same page, as the core does live.
 Port of stakwork/peel#764.
@@ -39,12 +39,11 @@ Port of stakwork/peel#764.
 - **Verified:** JVM tests `TribeMoveStorageTest` (the re-file; the old key's rows win; again is a
   no-op), `TribeMoveTest` (which registry answers are a move, the notice handed on whole, the ack
   published), `AppPaymentsTest`. The core's side (both signatures, the ack, chunks) is tested in
-  sphinx-ffi and stakwork/sphinx; the engine is not JVM-testable. Built against bindings made
-  locally from sphinx-rs `feature/lsp-tribe-move`; not run on a device.
-- **Open:** `sphinxrs/sphinxrs.lock`, the `.so` files and `sphinxrs.kt` move to the sphinx-rs
-  release with these bindings (`scripts/build-ffi.sh --update <tag>`) before merge. Left to the
-  core and the server (stakwork/sphinx#462): an ack lost to a failed publish is never sent again,
-  and what the server sends on the old key after the notice, until it hears the ack, is dropped.
+  sphinx-ffi and stakwork/sphinx; the engine is not JVM-testable. Built against sphinx-rs v0.8.48
+  (stakwork/sphinx-rs#111, core `dbb1a099`, #462's merge), which `sphinxrs/sphinxrs.lock` pins;
+  not run on a device.
+- **Open:** left to the core and the server (stakwork/sphinx#462): an ack lost to a failed
+  publish is never sent again, and what the server sends on the old key after the notice, until it hears the ack, is dropped.
 - **Decided:** apps re-file a moved chat under its new key rather than the core hiding the change
   (2026-12-20); a move counts only with both signatures (2026-12-21); only Peel is supported, not
   the old official apps.
