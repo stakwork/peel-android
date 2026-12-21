@@ -37,7 +37,7 @@ class AppPaymentsTest {
         var sent = 0
         val published = mutableListOf<String>()
         val invoices = mutableMapOf<String, Invoice>()
-        var ownKeys0: Pair<String, String>? = self to lsp
+        var ownKeys0: Pair<String, String?>? = self to lsp
         var next: String? = null // a hash the next keysend is made with
         var outcome: Published = Published.All // how the next publish ends: the commit is written either way
         val coreErrors = mutableListOf<String>()

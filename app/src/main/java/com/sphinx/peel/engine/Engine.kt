@@ -8,6 +8,7 @@ import com.sphinx.peel.diagnostics.ErrorKinds
 import com.sphinx.peel.account.Account
 import com.sphinx.peel.account.PinTimeout
 import com.sphinx.peel.storage.CONTACT_KEY_MESSAGE_TYPE
+import com.sphinx.peel.storage.TRIBE_MOVED_MESSAGE_TYPE
 import com.sphinx.peel.push.PushApp
 import com.sphinx.peel.storage.ContactRow
 import com.sphinx.peel.storage.MessageRow
@@ -61,6 +62,10 @@ import uniffi.sphinxrs.getReads as coreGetReads
 import uniffi.sphinxrs.getTags as coreGetTags
 import uniffi.sphinxrs.getTribeManagementTopic as coreGetTribeManagementTopic
 import uniffi.sphinxrs.handle as coreHandle
+import uniffi.sphinxrs.TribeMove
+import uniffi.sphinxrs.lspPubkey as coreLspPubkey
+import uniffi.sphinxrs.moveTribe as coreMoveTribe
+import uniffi.sphinxrs.tribeMoveTo as coreTribeMoveTo
 import uniffi.sphinxrs.initialSetup as coreInitialSetup
 import uniffi.sphinxrs.listContacts as coreListContacts
 import uniffi.sphinxrs.makeMediaToken as coreMakeMediaToken
@@ -226,6 +231,12 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     /// history asks waiting on an answer that will now never come: they fail at once rather than
     /// after [historyWaitMs].
     private val inboundFaults = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    private val tribeMovesFlow = MutableSharedFlow<TribeMove>(extraBufferCapacity = 8)
+
+    /// Each tribe that moved to a new key, once its chat is filed under the new one
+    /// ([refileMoves]): a screen open on the old key follows it.
+    val tribeMoves: SharedFlow<TribeMove> = tribeMovesFlow
 
     private val coreErrorFlow = MutableSharedFlow<String>(extraBufferCapacity = 16)
 
@@ -695,6 +706,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             restoring = restoreProgressFlow.value.restoring,
             answersPing = result.ping != null,
             settles = result.settleTopic != null && result.settlePayload != null,
+            movesTribe = result.tribeMoved.isNotEmpty(),
         )
         if (!publishes) return
         try {
@@ -724,10 +736,15 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     ): List<MessageRow> {
         val isLive = !restoreProgressFlow.value.restoring && result.msgsTotal == null
         val (rows, incomingRows) = processAndStoreMsgs(
-            msgs = result.msgs,
+            // The core takes a tribe's move itself (`result.tribeMoved`); never a message.
+            msgs = result.msgs.filter { it.type?.toInt() != TRIBE_MOVED_MESSAGE_TYPE },
             expectedSender = expectedSender,
             isLive = isLive,
             keepMembership = keepMembership,
+            // A tribe that moved in this call is filed under its old key while the call's
+            // messages are read, so what the old key sent in the same page is kept; the move
+            // then files it all under the new key.
+            movedFrom = result.tribeMoved.map { it.from }.toSet(),
         )
         // The mixer's one live word on a tag this device sent under —
         // PeelCore's `liveStatus`: FAILED as it comes, anything else
@@ -783,14 +800,103 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
                 except = synchronized(mutesSetSinceGetMutes) { mutesSetSinceGetMutes.toSet() },
             )
         }
-        return incomingRows
+        refileMoves(result.tribeMoved)
+        return incomingRows.map { row -> result.tribeMoved.firstOrNull { it.from == row.chat }?.let { row.copy(chat = it.to) } ?: row }
     }
+
+    /// Tribes that moved to a new key (stakwork/sphinx `docs/lsp-key-migration.md` item 5): each
+    /// chat, with what this call stored in it, filed under the new key ([Storage.refileChat]), what
+    /// this session knows of it moved along, its record asked for there, and [tribeMoves] told.
+    private fun refileMoves(moves: List<TribeMove>) {
+        for (move in moves) {
+            if (move.from == move.to) continue
+            storage.refileChat(move.from, move.to)
+            synchronized(readsSentSinceGetReads) { if (readsSentSinceGetReads.remove(move.from)) readsSentSinceGetReads.add(move.to) }
+            synchronized(mutesSetSinceGetMutes) { if (mutesSetSinceGetMutes.remove(move.from)) mutesSetSinceGetMutes.add(move.to) }
+            synchronized(echoedTribeAliases) {
+                echoedTribeAliases.remove(move.from)?.let { echoedTribeAliases.getOrPut(move.to) { LinkedHashSet() }.addAll(it) }
+            }
+            if (openChat == move.from) openChat = move.to
+            // A live message's topic names its tribe by child index: the new key's now.
+            runCatching { refreshPersonKeys() }.onFailure { Log.w("PeelTribes", "listing contacts failed", it) }
+            tribeRefresher.schedule(move.to)
+            tribeMovesFlow.tryEmit(move)
+        }
+    }
+
+    /// The core keeps `moved/<old key>` = the new key for good once it takes a tribe's move. A chat
+    /// still under an old key (the app stopped between the core's commit and [refileMoves]) is filed
+    /// again at start; one filed already changes nothing.
+    private fun refileMovedTribes() {
+        val moves = state.mapNotNull { (key, value) ->
+            val old = key.removePrefix("moved/")
+            if (old == key || value.size != 33) null else TribeMove(old, value.joinToString("") { "%02x".format(it) })
+        }
+        // Not a key the account is in again (joined anew since): its chat is its own.
+        for (move in moves) if ("c/${move.from}" !in state) storage.refileChat(move.from, move.to)
+    }
+
+    /// A tribe's registry answered for its old key with the notice of its move to a new key: the
+    /// core checks both signatures and takes it, and the chat is filed under the new key. One
+    /// refused (not signed by the tribe-move key the server named, or a tribe this account is not
+    /// in) changes nothing. The key it moved to, once taken (and filed, even when its ack could not
+    /// be published).
+    internal suspend fun takeMove(moved: TribeInfo.Moved): String? {
+        var taken: String? = null
+        try {
+            val alias = storage.value(Setting.ALIAS) ?: ""
+            // Filed as soon as the core's state is committed, before the ack is published: a
+            // publish that fails leaves the chat filed all the same.
+            run(beforePublish = { result -> refileMoves(result.tribeMoved); taken = result.tribeMoved.firstOrNull()?.to }) { time, stateBytes ->
+                coreMoveTribe(seed, time, stateBytes, moved.notice, alias)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("PeelTribes", if (taken != null) "a tribe's move was taken, its ack not sent" else "a tribe's move was not taken", e)
+        }
+        return taken
+    }
+
+    /// A move the registry told of is taken only once history is caught up and no restore runs:
+    /// once the core takes it, it drops what the old key sent, and the history still to come has the
+    /// tribe's messages from before the move, and the notice itself. Until then it waits
+    /// ([takeWaitingMoves], after the catch-up). The key it moved to, once taken.
+    internal suspend fun takeMoveWhenCaughtUp(moved: TribeInfo.Moved, old: String): String? {
+        if (!caughtUp || restoreProgressFlow.value.restoring) {
+            movesWaiting[old] = moved
+            return null
+        }
+        return takeMove(moved)
+    }
+
+    private val movesWaiting = java.util.concurrent.ConcurrentHashMap<String, TribeInfo.Moved>()
+
+    /// History is caught up: the moves the registry told of meanwhile.
+    private suspend fun takeWaitingMoves() {
+        for (old in movesWaiting.keys.toList()) movesWaiting.remove(old)?.let { takeMove(it) }
+    }
+
+    /// The key a notice moves a tribe this account is not in to (an old link), once the old tribe
+    /// key and the tribe-move key the server named both signed it (`tribe_move_to`); null otherwise.
+    internal fun tribeMoveTo(moved: TribeInfo.Moved): String? =
+        runCatching { coreTribeMoveTo(StateCodec.encode(state), moved.notice) }.getOrNull()
+
+    /// The LSP's node key now, as the core saved it from its register answers (`lsp_pubkey`, which
+    /// reads only this one of the core's keys); null before registering. Never a key the LSP used
+    /// before it moved: the LSP takes only this one as its own, and an old one may be stolen. Not the
+    /// contact info's middle part either: that is the key this account puts in its route hints, which
+    /// can be an older one until the LSP's cutoff, so it is no guide to which node makes its invoices.
+    internal fun lspKey(): String? = runCatching {
+        coreLspPubkey(StateCodec.encode(state.filterKeys { it == "server_pubkey" }))
+    }.getOrNull()
 
     private fun processAndStoreMsgs(
         msgs: List<Msg>,
         expectedSender: String?,
         isLive: Boolean,
         keepMembership: Boolean,
+        movedFrom: Set<String> = emptySet(),
     ): Pair<List<MessageRow>, List<MessageRow>> {
         if (msgs.isEmpty()) return emptyList<MessageRow>() to emptyList()
         val restoring = restoreProgressFlow.value.restoring
@@ -841,7 +947,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             initialTribes = initialTribes,
             initialEchoedAliases = echoedSnapshot,
             notListed = heldTribes.notListedSnapshot(),
-            inCoreState = ::inCoreState,
+            inCoreState = { it in movedFrom || inCoreState(it) },
             isPersonLookup = ::isPerson,
             sentAliasForTribe = { chat -> TribeIdentity.tribeAlias(sentIdentity(chat, isTribe = true).first) },
             holdsTag = { tag, uuid, serverIndex, originalUuid, chat, type, content ->
@@ -2402,6 +2508,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         keepConnected = true
         scope.launch {
             backfillContactsIfNeeded()
+            runCatching { refileMovedTribes() }.onFailure { Log.w("PeelTribes", "filing moved tribes failed", it) }
             if (!connectAndRegister()) {
                 // The first connect failed: keep trying with backoff instead of staying offline.
                 if (keepConnected && reconnectJob?.isActive != true) reconnectJob = scope.launch { reconnectLoop() }
@@ -2594,6 +2701,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             if (caughtUp) {
                 Diagnostics.recordCatchUp(DiagnosticEvent.CatchUpStage.finish, DiagnosticEvent.CatchUpReason.cameOnline, took)
                 Diagnostics.recordCaughtUp(took)
+                takeWaitingMoves()
             } else {
                 Diagnostics.recordCatchUp(DiagnosticEvent.CatchUpStage.abandon, DiagnosticEvent.CatchUpReason.error, took)
             }
@@ -2748,7 +2856,12 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         // their choosing (`Engine.discoveredTribe`'s same rule).
         val host = storage.value(Setting.TRIBE_HOST)?.takeIf { it.isNotEmpty() } ?: return false
         return try {
-            val info = TribeInfo.fetch(chat, host)
+            val info = try {
+                TribeInfo.fetch(chat, host)
+            } catch (moved: TribeInfo.Moved) {
+                // Moved to a new key: the core takes the move, and the new key's record is asked for there.
+                return takeMoveWhenCaughtUp(moved, chat) != null
+            }
             if (info.deleted) {
                 val existing = storage.contact(chat)
                 storage.updateTribeMembership(

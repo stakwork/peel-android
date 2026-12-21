@@ -61,8 +61,9 @@ interface PaymentRunner {
     /// The account's own key (a keysend to it is refused).
     val accountKey: String
 
-    /// This account's own pubkey as a payee of an invoice, and its server's (`contact info` `<pubkey>_<server>_<scid>`); null before it is registered.
-    val ownKeys: Pair<String, String>?
+    /// This account's own pubkey as a payee of an invoice (`contact info` `<pubkey>_<lsp>_<scid>`), and its server's node
+    /// ([Engine.lspKey], not the contact info's route hint key); null before it is registered.
+    val ownKeys: Pair<String, String?>?
     val isConnected: Boolean
     val network: String
     fun nowMs(): Long

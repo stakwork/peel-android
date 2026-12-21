@@ -61,6 +61,11 @@ private val MONEY_SEND_TYPES = listOf(5, 29, 7, 9)
 /// The first message of a key exchange: someone adding this account (PeelCore's `MessageType.contactKey`).
 const val CONTACT_KEY_MESSAGE_TYPE = 10
 
+/// A tribe's move to a new key (stakwork/sphinx `docs/lsp-key-migration.md` item 5): the core takes
+/// the notice and reports the move (`RunReturn.tribeMoved`), and the chat is filed again under the
+/// new key ([Storage.refileChat]). Never a message: one that comes is not stored.
+const val TRIBE_MOVED_MESSAGE_TYPE = 39
+
 /// Where this account stands in a tribe (PeelCore's `Tribe.Status`).
 /// Always `ACTIVE` for a direct contact.
 enum class TribeStatus(val raw: Int) {
@@ -2061,6 +2066,50 @@ class Storage(context: Context, account: String = "default") :
             db.endTransaction()
         }
         contactsVersionFlow.value += 1
+    }
+
+    /// A tribe moved from [old] to [new], its key: its contact row, messages, read marker and mute,
+    /// invoices, time zone, proposals, and the settings kept per tribe (privacy, identity, owned,
+    /// time zones, call options),
+    /// filed under the new key in one transaction (PeelCore's `Storage.refile`). Where the new key
+    /// already has a row of its own, the old one, with what the person set, takes its place. A move
+    /// already filed changes nothing.
+    fun refileChat(old: String, new: String) {
+        if (old == new) return
+        val db = helper.writableDatabase
+        db.beginTransaction()
+        try {
+            val keys = arrayOf(new, old)
+            db.execSQL("UPDATE OR REPLACE contact SET pubkey = ? WHERE pubkey = ?", keys)
+            db.execSQL("UPDATE message SET chat = ? WHERE chat = ?", keys)
+            db.execSQL("UPDATE OR REPLACE chatState SET chat = ? WHERE chat = ?", keys)
+            db.execSQL("UPDATE invoice SET chat = ? WHERE chat = ?", keys)
+            db.execSQL("UPDATE OR REPLACE chatTimeZone SET chat = ? WHERE chat = ?", keys)
+            db.execSQL("UPDATE proposal SET tribe = ? WHERE tribe = ?", keys)
+            for (setting in listOf(Setting.TRIBE_PRIVACY, Setting.TRIBE_IDENTITIES, Setting.CHAT_TIME_ZONES, Setting.CALL_START_SETTINGS)) {
+                val json = value(db, setting)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: continue
+                if (!json.has(old)) continue
+                json.put(new, json.get(old))
+                json.remove(old)
+                putValue(db, setting, json.toString())
+            }
+            value(db, Setting.OWNED_TRIBES)?.let { owned ->
+                val tribes = owned.split(',').map { it.trim() }
+                if (old in tribes) putValue(db, Setting.OWNED_TRIBES, tribes.map { if (it == old) new else it }.distinct().joinToString(","))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        contactsVersionFlow.value += 1
+        settingsVersionFlow.value += 1
+    }
+
+    private fun value(db: SQLiteDatabase, setting: Setting): String? =
+        db.rawQuery("SELECT value FROM setting WHERE key = ?", arrayOf(setting.key)).use { if (it.moveToFirst()) it.getString(0) else null }
+
+    private fun putValue(db: SQLiteDatabase, setting: Setting, value: String) {
+        db.insertWithOnConflict("setting", null, ContentValues().apply { put("key", setting.key); put("value", value) }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     /// Removes a contact and their chat in one transaction (PeelCore's `Storage.deleteContact`): the

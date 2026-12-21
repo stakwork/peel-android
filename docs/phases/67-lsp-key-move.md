@@ -1,0 +1,57 @@
+# Phase 67 — The LSP's new key, and tribes that move to new keys
+
+The v2 LSP's seed was stolen on 2026-12-19, and with it its node key and every tribe key on its
+tribes server. The LSP moves to a new key, and its tribes move to new keys once most apps have the
+release (stakwork/sphinx `docs/lsp-key-migration.md`, #460 and #462). The core does the work: it
+swaps its saved LSP key, reads route hints naming an old one as the new one, takes a tribe's move
+only when the old tribe key and the tribe-move key the server names both signed it, and reports
+each move (`RunReturn.tribeMoved`). sphinx-ffi (sphinx-rs `feature/lsp-tribe-move`) hands a notice
+that came as Chunk fragments to `move_tribe` itself, so type 39 never reaches the app as a message,
+and drops what the old key sent after the notice in the same page, as the core does live.
+Port of stakwork/peel#764.
+
+## Status
+
+- **Built:**
+  - Re-file: `Storage.refileChat` moves the contact row, messages, read marker and mute, invoices,
+    `chatTimeZone`, and the per-tribe settings (privacy, identity, owned, time zones) to the new key
+    in one transaction; the old key's rows win over any the new key has. `Engine.refileMoves` runs
+    it after the call's messages are stored, moves the read and mute guards and echoed aliases,
+    refreshes the child-index map (a live message names its tribe by child index), asks the
+    registry for the new key's record, and tells `Engine.tribeMoves` (the open chat follows,
+    `MainTabs`). A page that carries the move and the old key's earlier messages keeps them: they
+    are read as from a tribe still in the core (`movedFrom`), then re-filed. At start,
+    `refileMovedTribes` files again any move the core recorded (`moved/<old key>`) whose re-file
+    the app did not finish, unless the account is in the old key again.
+  - The ack: a handled result with a move is published (`InboundPublish.movesTribe`).
+  - A registry that answers the old key with the move notice (`TribeInfo.Moved`): a refresh, the
+    chat's own lookup and a link lookup hand it to the core (`Engine.takeMove`), once history is
+    caught up and no restore runs (`takeMoveWhenCaughtUp`): the core then drops what the old key
+    sends, and the history still to come holds the tribe's messages from before the move. The
+    re-file happens before the ack is published. A link follows to the new key only once the core
+    found the move signed by both keys (`move_tribe` for a member, `tribe_move_to` otherwise).
+  - The LSP's key (`Engine.lspKey`, the core's `lsp_pubkey`): the server's invoices are checked
+    against the LSP's key now, not the contact info's middle part. That is the key put in route
+    hints, the old one until the cutoff, while the new node makes the invoices: a request would
+    have refused every invoice after the switch. A key the LSP used before never counts as its own
+    (the old one is stolen).
+  - Type 39 is never stored.
+- **Verified:** JVM tests `TribeMoveStorageTest` (the re-file; the old key's rows win; again is a
+  no-op), `TribeMoveTest` (which registry answers are a move, the notice handed on whole, the ack
+  published), `AppPaymentsTest`. The core's side (both signatures, the ack, chunks) is tested in
+  sphinx-ffi and stakwork/sphinx; the engine is not JVM-testable. Built against bindings made
+  locally from sphinx-rs `feature/lsp-tribe-move`; not run on a device.
+- **Open:** `sphinxrs/sphinxrs.lock`, the `.so` files and `sphinxrs.kt` move to the sphinx-rs
+  release with these bindings (`scripts/build-ffi.sh --update <tag>`) before merge. Left to the
+  core and the server (stakwork/sphinx#462): an ack lost to a failed publish is never sent again,
+  and what the server sends on the old key after the notice, until it hears the ack, is dropped.
+- **Decided:** apps re-file a moved chat under its new key rather than the core hiding the change
+  (2026-12-20); a move counts only with both signatures (2026-12-21); only Peel is supported, not
+  the old official apps.
+
+## Journal
+
+- **2026-12-21:** Built on branch `feature/lsp-tribe-move`, with stakwork/peel#764. Reviewed by an
+  independent agent and a security-only one; fixed what they found (one LSP key, verified link
+  moves, registry moves wait for history, the child-index map, proposals and call options in the
+  re-file, the sweep skipping a re-joined key).

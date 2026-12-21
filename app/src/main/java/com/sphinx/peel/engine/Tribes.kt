@@ -54,10 +54,16 @@ internal fun Engine.setOwned(chat: String, owned: Boolean) {
 
 private fun Engine.tribesHost(): String? = storage.value(Setting.TRIBE_HOST)?.takeIf { it.isNotEmpty() }
 
-/// What the registry says about a tribe now, from the account's own tribes host.
+/// What the registry says about a tribe now, from the account's own tribes host. For a tribe that
+/// moved to a new key, the answer is the tribe on its new key once the core took the move, to the
+/// key it checked.
 suspend fun Engine.tribeInfo(chat: String): TribeInfo {
     val host = tribesHost() ?: throw TribeRefused("This account has no tribes server yet.")
-    return TribeInfo.fetch(chat, host)
+    return try {
+        TribeInfo.fetch(chat, host)
+    } catch (moved: TribeInfo.Moved) {
+        TribeInfo.fetch(takeMoveWhenCaughtUp(moved, chat) ?: throw moved, host)
+    }
 }
 
 /// Remembers a tribe's registry entry locally: it is a conversation now, named and priced.
@@ -89,13 +95,22 @@ suspend fun Engine.lookupTribe(input: String): JoinOffer {
     } catch (e: TribeLink.Problem) {
         throw TribeRefused(e.message ?: "That tribe is not on this account's tribes server.")
     }
+    // An old link to a tribe that moved to a new key: the tribe there, once the core found the move
+    // signed by the old tribe key and the tribe-move key. For a tribe this account is in, the core
+    // takes the move.
+    var asked = target.pubkey
     val info = try {
-        TribeInfo.lookup(target.id, host)
+        try {
+            TribeInfo.lookup(target.id, host)
+        } catch (moved: TribeInfo.Moved) {
+            asked = (if (storage.contact(target.id)?.isTribe == true) takeMoveWhenCaughtUp(moved, target.id) else tribeMoveTo(moved)) ?: throw moved
+            TribeInfo.lookup(asked, host)
+        }
     } catch (e: Exception) {
         throw TribeRefused("Could not find that tribe on $host.")
     }
     if (info.deleted) throw TribeRefused("That tribe has been deleted.")
-    if (target.pubkey != null && info.pubkey != target.pubkey) throw TribeRefused("The tribes server answered for a different tribe.")
+    if (asked != null && info.pubkey != asked) throw TribeRefused("The tribes server answered for a different tribe.")
     val known = storage.contact(info.pubkey)
     return JoinOffer(info, ChatDetails.joinPrice(info.priceToJoinMsat).msat, TribeMembership.isMember(known))
 }
