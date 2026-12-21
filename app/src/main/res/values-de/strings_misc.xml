@@ -199,11 +199,6 @@
     <string name="misc_notif_payments">Zahlungen</string>
     <string name="misc_notif_calls">Anrufe</string>
     <string name="misc_notif_ongoing">Laufender Anruf</string>
-    <string name="misc_notif_server_alerts">Server-Benachrichtigungen</string>
-    <string name="misc_notif_server_alerts_urgent">Dringende Server-Benachrichtigungen</string>
-    <string name="misc_notif_server_alert_hidden">Neue Server-Benachrichtigung</string>
-    <string name="misc_notif_server_alert_wanted">Immer benachrichtigen</string>
-    <string name="misc_notif_server_alert_noisy">Weniger davon zeigen</string>
     <string name="misc_notif_started_call">Hat einen Anruf gestartet</string>
     <string name="misc_notif_join">Beitreten</string>
     <string name="misc_notif_new_messages">Du hast neue Nachrichten</string>
