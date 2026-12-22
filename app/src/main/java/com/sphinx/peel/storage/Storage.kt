@@ -335,7 +335,10 @@ data class MessageRow(
 /// back). Ported from PeelCore's Storage.swift; no `tribe`/`chatState`/
 /// `payment` tables yet — nothing reads them (no chat UI), so there is
 /// nothing to port them for.
-class Storage(context: Context, account: String = "default") : com.sphinx.peel.engine.SiteLocationStore, com.sphinx.peel.engine.ProposalStore {
+class Storage(context: Context, account: String = "default") :
+    com.sphinx.peel.engine.SiteLocationStore,
+    com.sphinx.peel.engine.ProposalStore,
+    com.sphinx.peel.engine.ServerInboxCursorStore {
     private val appContext = context.applicationContext
     private val dbName = "peel-$account.db"
     private val helper = Helper(appContext, dbName)
@@ -2579,9 +2582,31 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         }
     }
 
+    // ServerInboxCursorStore (device-local `device.server_inbox_cursor` in `setting`)
+
+    @Synchronized
+    override fun serverInboxCursor(origin: String): String? {
+        val normalized = com.sphinx.peel.engine.InboxEnvelope.normalizeOrigin(origin)
+        if (normalized.isEmpty()) return null
+        val raw = value(Setting.DEVICE_SERVER_INBOX_CURSOR) ?: return null
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        return obj.optString(normalized).takeIf { !obj.isNull(normalized) && it.isNotEmpty() }
+    }
+
+    @Synchronized
+    override fun setServerInboxCursor(origin: String, cursor: String, atMs: Long) {
+        val normalized = com.sphinx.peel.engine.InboxEnvelope.normalizeOrigin(origin)
+        if (normalized.isEmpty()) return
+        val existing = value(Setting.DEVICE_SERVER_INBOX_CURSOR)?.let {
+            runCatching { JSONObject(it) }.getOrNull()
+        } ?: JSONObject()
+        existing.put(normalized, cursor)
+        apply(Commit(settings = mapOf(Setting.DEVICE_SERVER_INBOX_CURSOR to existing.toString())))
+    }
+
     companion object {
         /// The schema version the app's database is at (a seam: tests assert it rather than a number of their own).
-        const val VERSION = 26
+        const val VERSION = 27
     }
 
     fun deleteAccount() {
@@ -2624,6 +2649,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             v24(db)
             v25(db)
             v26(db)
+            v27(db)
         }
 
         // Append only, same rule PeelCore's migrator follows: a new version
@@ -2655,6 +2681,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             if (oldVersion < 24) v24(db)
             if (oldVersion < 25) v25(db)
             if (oldVersion < 26) v26(db)
+            if (oldVersion < 27) v27(db)
         }
 
         private fun v1(db: SQLiteDatabase) {
@@ -2715,6 +2742,16 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                 generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow("name")) else null }.any { it == "allowAnyonePin" }
             }
             if (!hasCol) db.execSQL("ALTER TABLE contact ADD COLUMN allowAnyonePin INTEGER NOT NULL DEFAULT 0")
+        }
+
+        // Server alerts live as `StrutMessage` nodes in the user's personal strut graph (or in
+        // memory, read live from the linked servers, when there is none), and each server's
+        // catch-up cursor is a device-local `setting` (`device.server_inbox_cursor`). Drops the
+        // tables #211's v25 made on development installs (v25 is empty now).
+        private fun v27(db: SQLiteDatabase) {
+            db.execSQL("DROP TABLE IF EXISTS server_event_revision")
+            db.execSQL("DROP TABLE IF EXISTS server_event")
+            db.execSQL("DROP TABLE IF EXISTS server_inbox_cursor")
         }
 
         private fun v2(db: SQLiteDatabase) {

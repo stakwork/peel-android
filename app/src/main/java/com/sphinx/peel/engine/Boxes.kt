@@ -71,6 +71,8 @@ class BoxesModel(
     var sign: (suspend (BoxChallenge) -> VisitorSignature)? = null
     /// The open account's own name (its alias), sent with a link.
     var accountName: (() -> String?)? = null
+    /// Called whenever [links] changes (open, close, link, renew, forget, drop): drives [ServerInboxWatcher].
+    var inboxLinksChanged: ((List<BoxLink>) -> Unit)? = null
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private var store: BoxStore? = null
@@ -104,6 +106,7 @@ class BoxesModel(
             problem = noted(e, "read your linked Stadeum servers")
         }
         keepRenewed()
+        inboxLinksChanged?.invoke(links)
     }
 
     /// The account closed (or locked): its boxes let go here, read again when it opens. A link waiting for a yes stays: one opened
@@ -121,6 +124,7 @@ class BoxesModel(
         notice = null
         appsByBox = emptyMap()
         unreadAppBoxes = emptySet()
+        inboxLinksChanged?.invoke(emptyList())
     }
 
     /// The account is forgotten: its boxes go with it, since the links are its key's (iOS `Profile.delete`). A restore links again
@@ -215,6 +219,7 @@ class BoxesModel(
             links = kept
             forgetApps(box.url)
             problem = null
+            inboxLinksChanged?.invoke(links)
         } catch (e: Exception) {
             problem = noted(e, "forget ${box.shortName}")
         }
@@ -427,6 +432,13 @@ class BoxesModel(
         }
     }
 
+    /// Renews the kept `peer:person` token for [url] once (used by [ServerInboxWatcher]
+    /// when a box answers 401 on `/rooms` or `/inbox/changes`).
+    suspend fun renewLink(url: String): BoxLink? = withContext(dispatcher) {
+        val kept = links.firstOrNull { it.url == url } ?: return@withContext null
+        renew(kept)
+    }
+
     /// Keeps [link] (the store first), in place of the box's earlier one.
     private fun keep(link: BoxLink) {
         val store = store ?: return
@@ -440,6 +452,7 @@ class BoxesModel(
         links = kept
         if (another) forgetApps(link.url)
         problem = null
+        inboxLinksChanged?.invoke(links)
     }
 
     /// Lets [box] go: its member removed the link there.
@@ -451,6 +464,7 @@ class BoxesModel(
         links = kept
         forgetApps(box.url)
         notice = unlinked(box)
+        inboxLinksChanged?.invoke(links)
     }
 
     /// What began before the account closed, or for a box forgotten since: it keeps and says nothing.
@@ -514,4 +528,60 @@ object Boxes {
 
     /// The boxes' Jamies' proposals in tribes ([BoxProposals]): the cards under their posts, filled and decided on the box.
     val proposals: BoxProposals by lazy { BoxProposals(model, dispatcher = Dispatchers.Main.immediate) }
+
+    /// The boxes' alert inbox push & catch-up client ([ServerInboxWatcher]): `GET /rooms` + `GET /inbox/changes`.
+    /// Defaults to [LiveServerEventStore] (zero SQLite fallback reading live from linked Stadeum servers)
+    /// until a personal Strut [ServerEventStore] is connected via [configureAlertGraph].
+    val inbox: ServerInboxWatcher by lazy {
+        val transport = OkHttpServerInboxTransport()
+        val fallbackStore = LiveServerEventStore(
+            transport = transport,
+            linksProvider = { model.links },
+        )
+        ServerInboxWatcher(
+            transport = transport,
+            fallbackStore = fallbackStore,
+            renewLink = { url -> model.renewLink(url) },
+        ).apply {
+            evaluator = LocalServerAlertEvaluator()
+        }
+    }
+
+    /// Connects or disconnects the user's personal Strut graph (`GraphStepRunner` +
+    /// optional [ServerEventStore]) for graph-native `StrutMessage` alert storage,
+    /// `Personal` -> `Server Alerts` Concept storage, and model-backed alert classification.
+    fun configureAlertGraph(
+        runner: GraphStepRunner?,
+        eventStore: ServerEventStore? = null,
+    ) {
+        inbox.setStore(eventStore)
+        if (runner != null) {
+            val ruleStore = StrutServerAlertConceptStore(runner)
+            inbox.ruleStore = ruleStore
+            inbox.evaluator = LocalServerAlertEvaluator(
+                ruleStore = ruleStore,
+                classifier = StrutLlmAlertClassifier(runner),
+            )
+        } else {
+            inbox.ruleStore = null
+            inbox.evaluator = LocalServerAlertEvaluator()
+        }
+    }
+
+    /// Convenience overload connecting a personal Strut server (e.g. Peel Home)
+    /// for both graph-native `StrutMessage` alerts and `Personal` -> `Server Alerts` Concepts.
+    fun configurePersonalStrut(
+        baseUrl: String?,
+        bearerToken: String?,
+        actor: String? = "owner",
+    ) {
+        if (!baseUrl.isNullOrBlank() && !bearerToken.isNullOrBlank()) {
+            configureAlertGraph(
+                runner = OkHttpGraphStepRunner(baseUrl = baseUrl, bearerToken = bearerToken),
+                eventStore = StrutServerEventStore(baseUrl = baseUrl, bearerToken = bearerToken, actor = actor),
+            )
+        } else {
+            configureAlertGraph(runner = null, eventStore = null)
+        }
+    }
 }

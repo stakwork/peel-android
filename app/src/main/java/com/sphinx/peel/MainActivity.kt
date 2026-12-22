@@ -508,6 +508,41 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
         model.open(com.sphinx.peel.account.KeystoreBoxStore(context.applicationContext))
         // The proposal cards kept for this account's tribes (docs/phases/61-box-proposal-cards.md).
         com.sphinx.peel.engine.Boxes.proposals.open(storage)
+        // Graph-native server alert inbox push & catch-up (`StrutMessage` in personal Strut or live fallback;
+        // per-origin catch-up cursors stored in device-local `device.server_inbox_cursor`).
+        val appContext = context.applicationContext
+        val alertSpeaker = com.sphinx.peel.push.ServerAlertSpeaker(appContext)
+        com.sphinx.peel.engine.Boxes.inbox.onEvent = { result ->
+            if (result.isFresh) {
+                val event = result.event
+                val globalPrefs = engine.globalServerAlertPreferences()
+                val serverPrefs = engine.serverAlertPreferences(event.origin)
+                val normalizedOrigin = com.sphinx.peel.engine.InboxEnvelope.normalizeOrigin(event.origin)
+                val serverTitle = model.links.firstOrNull {
+                    com.sphinx.peel.engine.InboxEnvelope.normalizeOrigin(it.url) == normalizedOrigin
+                }?.shortName
+                val decision = com.sphinx.peel.engine.ServerAlertDeliveryRouter.resolve(
+                    event = event,
+                    globalPrefs = globalPrefs,
+                    serverPrefs = serverPrefs,
+                    serverTitle = serverTitle,
+                    redactedBodyPlaceholder = appContext.getString(com.sphinx.peel.R.string.misc_notif_server_alert_hidden),
+                )
+                com.sphinx.peel.engine.Boxes.inbox.recordDelivery(
+                    origin = event.origin,
+                    id = event.id,
+                    deliveredVia = decision.deliveredVia,
+                )
+                if (decision.postsNotification) {
+                    com.sphinx.peel.push.Notifications.showServerAlert(appContext, event, decision)
+                }
+                if (decision.speaksAloud && decision.spokenText.isNotEmpty()) {
+                    alertSpeaker.speak(decision.spokenText)
+                }
+            }
+        }
+        com.sphinx.peel.engine.Boxes.inbox.open(storage, model.links)
+        model.inboxLinksChanged = { links -> com.sphinx.peel.engine.Boxes.inbox.sync(links) }
         // The call menu's options, one set for every chat, kept with the account.
         com.sphinx.peel.engine.Boxes.calls.open(storage.value(com.sphinx.peel.storage.Setting.CALL_START_SETTINGS)) { text ->
             storage.apply(com.sphinx.peel.storage.Storage.Commit(settings = mapOf(com.sphinx.peel.storage.Setting.CALL_START_SETTINGS to text)))
@@ -520,6 +555,10 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            model.inboxLinksChanged = null
+            com.sphinx.peel.engine.Boxes.inbox.onEvent = null
+            com.sphinx.peel.engine.Boxes.inbox.close()
+            alertSpeaker.shutdown()
             model.close()
             com.sphinx.peel.engine.Boxes.proposals.close()
             com.sphinx.peel.engine.Boxes.calls.close()

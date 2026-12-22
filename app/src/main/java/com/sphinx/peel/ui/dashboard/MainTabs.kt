@@ -90,6 +90,8 @@ data class DeepLink(
     val you: Boolean = false,
     val tribe: String? = null,
     val authenticator: Boolean = false,
+    val serverAlertOrigin: String? = null,
+    val serverAlertId: String? = null,
 ) {
     companion object {
         /// You, its own page (iOS `tab = .you; you = []`).
@@ -102,6 +104,17 @@ data class DeepLink(
         fun tribe(link: String) = DeepLink(chat = null, payments = false, tribe = link)
 
         fun from(intent: Intent?): DeepLink? {
+            val alertOrigin = intent?.getStringExtra(com.sphinx.peel.push.Notifications.EXTRA_SERVER_ALERT_ORIGIN)?.takeIf { it.isNotEmpty() }
+            val alertId = intent?.getStringExtra(com.sphinx.peel.push.Notifications.EXTRA_SERVER_ALERT_ID)?.takeIf { it.isNotEmpty() }
+            if (alertOrigin != null && alertId != null) {
+                return DeepLink(
+                    chat = null,
+                    payments = false,
+                    you = true,
+                    serverAlertOrigin = alertOrigin,
+                    serverAlertId = alertId,
+                )
+            }
             val chat = intent?.getStringExtra(com.sphinx.peel.push.Notifications.EXTRA_CHAT)?.takeIf { it.isNotEmpty() }
             val payments = intent?.getBooleanExtra(com.sphinx.peel.push.Notifications.EXTRA_OPEN_PAYMENTS, false) == true
             return if (chat != null || payments) DeepLink(chat, payments) else null
@@ -174,7 +187,19 @@ fun MainTabs(
     // A tapped notification or deep link: open its target, once.
     LaunchedEffect(deepLink) {
         val link = deepLink ?: return@LaunchedEffect
-        if (link.authenticator) {
+        if (link.serverAlertOrigin != null && link.serverAlertId != null) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    com.sphinx.peel.engine.Boxes.inbox.recordInteraction(
+                        origin = link.serverAlertOrigin,
+                        id = link.serverAlertId,
+                        interaction = com.sphinx.peel.engine.ServerEventInteraction.OPENED,
+                    )
+                }
+            }
+            openChat = null; openRoute = null; openInvite = null; openThreadRoot = null
+            tab = MainTab.YOU
+        } else if (link.authenticator) {
             pages.close()
             pages.closeOrg()
             openChat = null; openRoute = null; openInvite = null; openThreadRoot = null
