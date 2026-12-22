@@ -104,8 +104,8 @@ data class ContactRow(
     /// own `Tribe.pricePerMessageMsat`/`escrowMsat`, from its registry
     /// (`TribeInfo`, `Storage.v7`). Always 0 for a direct contact, and
     /// for a tribe whose price was never fetched (offline on first
-    /// sight, say — `Engine.refreshTribeNames` only fetches once, the
-    /// same gap its own name/photo already has).
+    /// sight, say, until `Engine.refreshTribes` reads it at the next
+    /// connection).
     val pricePerMessageMsat: Long = 0,
     val escrowMsat: Long = 0,
     /// Someone just added this account and it has not been opened since (PeelCore's `contact.isNew`).
@@ -2829,7 +2829,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         }
 
         // `contact.pricePerMessageMsat`/`escrowMsat`: a tribe's own price,
-        // from its registry (`TribeInfo`, `Engine.refreshTribeNames`) —
+        // from its registry (`TribeInfo`, `Engine.refreshTribes`) —
         // the same `GET /tribes/<pubkey>` call already fetched for a
         // tribe's name and photo, now also kept for `Engine.sendMessage`/
         // `sendImageAttachment`/`sendBoost` to charge the right amount.

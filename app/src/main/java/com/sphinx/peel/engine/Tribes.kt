@@ -297,6 +297,11 @@ internal fun liveTribeRecordChats(rows: List<MessageRow>, isLive: Boolean, stora
     return chats.toList()
 }
 
+/// The tribes `Engine.refreshTribes` asks the registry about: every joined one, named or not, so a
+/// tribe that moved to a new key is found by its old key's answer (the move's notice).
+internal fun tribesToRefresh(tribes: Collection<ContactRow>): List<String> =
+    tribes.filter { it.isTribe && it.ready && !it.left }.map { it.pubkey }
+
 /// Coalesces per-tribe registry refreshes triggered by live `TribeRecord` signals so at
 /// most one refresh per tribe is in flight at a time.
 internal class TribeRefresher(

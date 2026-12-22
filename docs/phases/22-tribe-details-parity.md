@@ -15,7 +15,7 @@ the iOS source itself was not read.
   "#<name>") and an always-visible "Time zone" picker row (searchable dialog: "Automatic · <device id>" first, then
   `TimeZone.getAvailableIDs()`, each with its GMT offset); a pick saves at once. Offered in direct chats and **private**
   tribes only. A tribe's privacy comes from the registry (`Setting.TRIBE_PRIVACY`, filled by the details screen,
-  `refreshTribeNames` and `refreshTribePrivacy` at connect); unknown counts as public, i.e. nothing is sent.
+  `refreshTribes` and `refreshTribePrivacy` at connect); unknown counts as public, i.e. nothing is sent.
 - **Merged with main's `TimeZones.kt`** (receiving side: their zone, "local time" lines, `Storage.chatTimeZone`, schema v12):
   sending now goes only through this phase's store (`Engine.timeZoneMetadata`), so main's duplicate send-side Engine
   accessors and picker were dropped; `TimeZones.theirTimeZone`/`localTimeLine` and the contact's "since" line stay. The
