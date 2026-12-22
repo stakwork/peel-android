@@ -5,7 +5,7 @@ tribes server. The LSP moves to a new key, and its tribes move to new keys once 
 release (stakwork/sphinx `docs/lsp-key-migration.md`, #460 and #462). The core does the work: it
 swaps its saved LSP key, reads route hints naming an old one as the new one, takes a tribe's move
 only when the old tribe key and the tribe-move key the server names both signed it, and reports
-each move (`RunReturn.tribeMoved`). sphinx-ffi (sphinx-rs v0.8.48) hands a notice
+each move (`RunReturn.tribeMoved`). sphinx-ffi (sphinx-rs v0.8.49) hands a notice
 that came as Chunk fragments to `move_tribe` itself, so type 39 never reaches the app as a message,
 and drops what the old key sent after the notice in the same page, as the core does live.
 Port of stakwork/peel#764.
@@ -36,14 +36,20 @@ Port of stakwork/peel#764.
     have refused every invoice after the switch. A key the LSP used before never counts as its own
     (the old one is stolen).
   - Type 39 is never stored.
+  - The ack sent again (sphinx-rs v0.8.49, stakwork/sphinx#470): when the moved tribe's old key
+    reaches the account, live or in a history page, the core sends the ack again, at most once
+    every 10 minutes a tribe, in case the first was lost. `handle` sends nothing itself, so
+    `InboundPublish` publishes a result that carries it (`acksMove`: the core sets
+    `moved_ack/<old key>` in that run's state). iOS publishes every result, so it needs no rule.
 - **Verified:** JVM tests `TribeMoveStorageTest` (the re-file; the old key's rows win; again is a
   no-op), `TribeMoveTest` (which registry answers are a move, the notice handed on whole, the ack
-  published), `AppPaymentsTest`. The core's side (both signatures, the ack, chunks) is tested in
-  sphinx-ffi and stakwork/sphinx; the engine is not JVM-testable. Built against sphinx-rs v0.8.48
-  (stakwork/sphinx-rs#111, core `dbb1a099`, #462's merge), which `sphinxrs/sphinxrs.lock` pins;
-  not run on a device.
-- **Open:** left to the core and the server (stakwork/sphinx#462): an ack lost to a failed
-  publish is never sent again, and what the server sends on the old key after the notice, until it hears the ack, is dropped.
+  published, and the ack sent again), `AppPaymentsTest`. The core's side (both signatures, the ack, chunks) is tested in
+  sphinx-ffi and stakwork/sphinx; the engine is not JVM-testable. Built against sphinx-rs v0.8.49
+  (stakwork/sphinx-rs#112, core `c04ff18a`, with #470 and #472), which `sphinxrs/sphinxrs.lock`
+  pins; not run on a device.
+- **Open:** left to the server: what it sends on the old key after the notice, until it hears the
+  ack, is dropped. Since v0.8.49 the core sends a lost ack again, `join_tribe` refuses a moved key,
+  and the old key's messages are dropped without an error.
 - **Decided:** apps re-file a moved chat under its new key rather than the core hiding the change
   (2026-12-20); a move counts only with both signatures (2026-12-21); only Peel is supported, not
   the old official apps.
@@ -54,3 +60,5 @@ Port of stakwork/peel#764.
   independent agent and a security-only one; fixed what they found (one LSP key, verified link
   moves, registry moves wait for history, the child-index map, proposals and call options in the
   re-file, the sweep skipping a re-joined key).
+- **2026-12-22:** sphinx-rs v0.8.49 (stakwork/sphinx#470, #472). Its ack sent again goes out only
+  through `InboundPublish`, so a result that carries it is published now (`acksMove`).

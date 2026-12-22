@@ -697,8 +697,8 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     /// What the core asks to send in answer to an inbound message ([InboundPublish]): to someone
     /// adding this account (their type-10 message), the key confirmation and the sats it pays
     /// back, live only; to a ping, the "online" message that has the server hand over the payment
-    /// held for this account (docs/phases/50-answer-pings.md); to a payment that came, its settle.
-    /// `handle` returns them but sends nothing. Under the lock, like the commit it follows. A
+    /// held for this account (docs/phases/50-answer-pings.md); to a payment that came, its settle;
+    /// to a moved tribe's old key, the ack of the move again. `handle` returns them but sends nothing. Under the lock, like the commit it follows. A
     /// failure is logged, not thrown: it must not end the listener.
     private suspend fun publishHandled(result: RunReturn) {
         val publishes = InboundPublish.publishes(
@@ -707,6 +707,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             answersPing = result.ping != null,
             settles = result.settleTopic != null && result.settlePayload != null,
             movesTribe = result.tribeMoved.isNotEmpty(),
+            acksMove = result.stateMp?.let { InboundPublish.acksMove(StateCodec.decode(it)) } == true,
         )
         if (!publishes) return
         try {

@@ -25,12 +25,27 @@ object InboundTopic {
 /// never comes) and a payment's settle ([settles], without which the server holds it and gives it
 /// back to its sender after a week), and the ack of a tribe's move to a new key ([movesTribe],
 /// without which the tribe's server keeps sending on the old key, which the core then drops).
+/// [acksMove] is that ack sent again: the core sends it when the old key reaches this account
+/// after the move, at most once every 10 minutes a tribe, in case the first was lost.
 /// PeelCore publishes every result; this port these. A key
 /// exchange is answered only live, never while a restore replays history
 /// (docs/phases/21-invites.md); a ping or a settle only ever comes live.
 object InboundPublish {
-    fun publishes(keyExchange: Boolean, restoring: Boolean, answersPing: Boolean, settles: Boolean, movesTribe: Boolean = false): Boolean =
-        answersPing || settles || movesTribe || (keyExchange && !restoring)
+    fun publishes(
+        keyExchange: Boolean,
+        restoring: Boolean,
+        answersPing: Boolean,
+        settles: Boolean,
+        movesTribe: Boolean = false,
+        acksMove: Boolean = false,
+    ): Boolean = answersPing || settles || movesTribe || acksMove || (keyExchange && !restoring)
+
+    /// The state key the core sets to the time it sent a move's ack (`moved_ack/<old key>`, in the
+    /// run that sends it): how a result that carries the ack again is told apart.
+    const val MOVE_ACK_STATE_PREFIX = "moved_ack/"
+
+    fun acksMove(stateChanges: Map<String, ByteArray>): Boolean =
+        stateChanges.keys.any { it.startsWith(MOVE_ACK_STATE_PREFIX) }
 }
 
 /// The pings answered and not yet acknowledged (PeelCore's `pingsByHash`, `pingsByTag`). In memory
