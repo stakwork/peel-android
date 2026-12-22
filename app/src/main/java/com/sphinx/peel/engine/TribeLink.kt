@@ -68,7 +68,7 @@ object TribeLink {
     }
 
     /// The tribes server to ask: the account's own. A link naming a different one is
-    /// refused rather than followed, as a message's host never is (`Engine.refreshTribeNames`):
+    /// refused rather than followed, as a message's host never is (`Engine.refreshTribes`):
     /// whoever sends a link must not choose where Peel connects.
     fun hostFor(target: Target, accountHost: String?): String {
         val own = accountHost?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }

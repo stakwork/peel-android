@@ -73,7 +73,7 @@ data class TribeInfo(
         /// PeelCore's own `Engine.Failure.tribeServerMismatch`. Caught
         /// here rather than left for a caller to notice downstream: the
         /// result otherwise gets stored keyed by the *requested* pubkey
-        /// (`Engine.refreshTribeNames`/`Storage.updateTribeInfo`), so a
+        /// (`Engine.refreshTribes`/`Storage.updateTribeInfo`), so a
         /// mismatched answer would silently write one tribe's name,
         /// photo and — since this phase — *price* onto a different
         /// tribe's own row, charging every later send to it accordingly.

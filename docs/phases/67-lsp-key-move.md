@@ -36,6 +36,11 @@ Port of stakwork/peel#764.
     have refused every invoice after the switch. A key the LSP used before never counts as its own
     (the old one is stolen).
   - Type 39 is never stored.
+  - Updating after the cutoff: each connection asks the registry about every joined tribe
+    (`Engine.refreshTribes`, `tribesToRefresh`), as iOS does, not only the ones still without a
+    name. Once the old key stops sending, its registry answer (the notice, which the tribes server
+    keeps serving) is the one way an app updated late learns of a move, so every tribe moves at
+    the first connection, not only the ones opened.
   - The ack sent again (sphinx-rs v0.8.49, stakwork/sphinx#470): when the moved tribe's old key
     reaches the account, live or in a history page, the core sends the ack again, at most once
     every 10 minutes a tribe, in case the first was lost. `handle` sends nothing itself, so
@@ -62,3 +67,6 @@ Port of stakwork/peel#764.
   re-file, the sweep skipping a re-joined key).
 - **2026-12-22:** sphinx-rs v0.8.49 (stakwork/sphinx#470, #472). Its ack sent again goes out only
   through `InboundPublish`, so a result that carries it is published now (`acksMove`).
+- **2026-12-22:** an app updated after the cutoff moved a tribe only when its chat was opened: the
+  connection's registry pass asked only tribes without a name. It asks every joined tribe now
+  (`TribeRefreshTest`), and `start` no longer runs a second pass after `afterConnect`'s.

@@ -2436,8 +2436,8 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
                 if (keepConnected && reconnectJob?.isActive != true) reconnectJob = scope.launch { reconnectLoop() }
                 return@launch
             }
+            // afterConnect asks the registry about every joined tribe (refreshTribesInBackground).
             afterConnect()
-            refreshTribeNames()
             refreshTribePrivacy()
             runCatching { syncPreferences() }
         }
@@ -2761,17 +2761,9 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         if (readAllOnServer()) readAllPolicy.recordSuccess()
     }
 
-    /// Each known tribe's real name and photo, from its own registry —
-    /// `TribeInfo.fetch`, PeelCore's `refreshTribes` trimmed to a single
-    /// pass over whatever is missing a name, not the periodic background
-    /// recheck that keeps a joined tribe's edits current (not built yet,
-    /// so a renamed/re-pictured tribe here stays stale until the next
-    /// restart). No tribe host recorded (offline on first run, or the
-    /// config call failed) leaves every tribe showing by its pubkey, same
-    /// as before this existed.
     /// Refreshes one known tribe's metadata (name, photo, prices, pin, privacy) from the
-    /// account's own tribes registry. Reused by both initial name backfill and live
-    /// `TribeRecord` (type 35) refresh signals.
+    /// account's own tribes registry, or takes its move to a new key when the registry answers
+    /// with the notice. Used by [refreshTribes] and by live `TribeRecord` (type 35) signals.
     internal suspend fun refreshTribe(chat: String): Boolean {
         // Only the account's own tribes host, never one a message names:
         // a stranger must not be able to make Peel fetch from a host of
@@ -2813,7 +2805,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     private var tribeRefreshJob: Job? = null
     private var tribeRefreshNeeded = false
 
-    /// Coalesced background refresh of unnamed tribes (PeelCore's `refreshTribesInBackground`).
+    /// Coalesced background refresh of joined tribes (PeelCore's `refreshTribesInBackground`).
     /// Calling again while a pass is in flight queues one more pass instead of starting duplicate
     /// tasks, so tribes discovered across restore pages get named promptly without blocking restore.
     private fun refreshTribesInBackground() {
@@ -2833,7 +2825,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
                             }
                         }
                         if (!shouldRun) break
-                        runCatching { refreshTribeNames() }
+                        runCatching { refreshTribes() }
                             .onFailure { Log.w("PeelTribes", "refreshing tribes failed", it) }
                     }
                 } finally {
@@ -2857,15 +2849,19 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         return host
     }
 
-    private suspend fun refreshTribeNames() {
+    /// Each joined tribe as its registry says now (PeelCore's `refreshTribes`), on every
+    /// connection: its name, photo, prices and pin kept current, and a tribe that moved to a new
+    /// key moved here too. The registry answers a moved tribe's old key with the notice, which is
+    /// how an app updated only after the old key stopped sending notices still moves its tribes;
+    /// the move waits for history to catch up ([takeMoveWhenCaughtUp]). No tribe host recorded
+    /// (offline on first run, or the config call failed) leaves every tribe as it is.
+    private suspend fun refreshTribes() {
         val host = ensureTribeHost() ?: return
-        val unnamed = storage.tribes().values
-            .filter { it.ready && !it.left && it.alias.isNullOrBlank() }
-            .map { it.pubkey }
-        if (unnamed.isEmpty()) return
+        val joined = tribesToRefresh(storage.tribes().values)
+        if (joined.isEmpty()) return
         val gate = Semaphore(4)
         val failed = coroutineScope {
-            unnamed.map { chat ->
+            joined.map { chat ->
                 async {
                     gate.withPermit { if (refreshTribe(chat)) null else chat }
                 }
@@ -2884,8 +2880,8 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         }
     }
 
-    /// Asks the registry whether each named tribe is private, once per tribe, best effort
-    /// (`refreshTribeNames` only fetches tribes still without a name, and records theirs).
+    /// Asks the registry whether each tribe is private, once per tribe, best effort
+    /// ([refreshTribes] records it too, for each joined tribe it reads).
     private suspend fun refreshTribePrivacy() {
         val host = storage.value(Setting.TRIBE_HOST)?.takeIf { it.isNotEmpty() } ?: return
         val known = TimeZoneSharing.decodeFlags(storage.value(Setting.TRIBE_PRIVACY)).keys
