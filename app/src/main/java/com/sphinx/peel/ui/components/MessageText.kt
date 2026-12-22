@@ -26,7 +26,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,11 +38,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,6 +64,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sphinx.peel.ClipboardUtil
+import com.sphinx.peel.R
 import com.sphinx.peel.engine.LinkMetadataParser
 import com.sphinx.peel.engine.Mentions
 import com.sphinx.peel.engine.MessageMarkup
@@ -70,6 +78,9 @@ import com.sphinx.peel.ui.apps.LocalLinkOpener
 import com.sphinx.peel.ui.apps.LocalWebSheetOpener
 import com.sphinx.peel.ui.apps.openInBrowser
 import com.sphinx.peel.ui.theme.Theme
+import com.sphinx.peel.ui.toast.LocalToast
+import com.sphinx.peel.ui.toast.ToastType
+import kotlinx.coroutines.delay
 
 /// Message text as `MessageMarkup` reads it: links, mentions, inline code and
 /// emphasis marked, list items with a hanging indent, headings larger, quotes
@@ -77,8 +88,8 @@ import com.sphinx.peel.ui.theme.Theme
 /// `myAliases` are what a mention of you looks like (`Mentions.ownAliases`);
 /// empty in the agent chat. `maxLines` caps each paragraph (a list row's preview).
 /// In full messages (`maxLines == Int.MAX_VALUE`), web links render as tinted link
-/// object blocks (favicon, hostname, shortened page title, sidebar/in-app icon, and
-/// browser-tab arrow).
+/// object blocks (favicon, hostname, shortened page title, sidebar/in-app icon,
+/// browser-tab arrow, and copy-link icon).
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MessageText(
@@ -92,6 +103,8 @@ fun MessageText(
     val blocks = remember(text) { MessageMarkup.blocks(MessageMarkup.preview(text)?.text ?: text) }
     val palette = Theme.colors
     val context = LocalContext.current
+    val toast = LocalToast.current
+    val linkCopiedText = stringResource(R.string.ppl_link_copied)
     val linkOpener = LocalLinkOpener.current
     val webSheetOpener = LocalWebSheetOpener.current
     val openLink = remember(context, linkOpener) {
@@ -108,6 +121,12 @@ fun MessageText(
         }
     }
     val openExternal = remember(context) { { url: String -> openInBrowser(context, url) } }
+    val copyLink = remember(context, toast, linkCopiedText) {
+        { url: String ->
+            ClipboardUtil.copySensitive(context, "link", url)
+            toast.show(linkCopiedText, ToastType.Success)
+        }
+    }
     val openInSidebar = remember(webSheetOpener, openLink) {
         { url: String ->
             if (webSheetOpener != null) {
@@ -162,6 +181,7 @@ fun MessageText(
                                         customLabel = item.label,
                                         onOpenSidebar = { openInSidebar(item.url) },
                                         onOpenExternal = { openExternal(item.url) },
+                                        onCopyLink = { copyLink(item.url) },
                                     )
                                 }
                             }
@@ -316,13 +336,14 @@ private fun trimEdgeWhitespace(inlines: List<Inline>): List<Inline> {
 }
 
 /// A tinted link object block: site favicon (with clean globe fallback), hostname,
-/// shortened page title, sidebar/in-app icon, and external browser-tab arrow.
+/// shortened page title, sidebar/in-app icon, external browser-tab arrow, and copy-link icon.
 @Composable
 private fun LinkObjectBlock(
     url: String,
     customLabel: String?,
     onOpenSidebar: () -> Unit,
     onOpenExternal: () -> Unit,
+    onCopyLink: () -> Unit,
 ) {
     val palette = Theme.colors
     LaunchedEffect(url) { LinkPreviewCache.load(url) }
@@ -333,6 +354,15 @@ private fun LinkObjectBlock(
     val shownTitle = rawTitle?.let { LinkMetadataParser.shortenedTitle(it, limit = 44) }
     val isFallbackPath = customLabel == null && entry?.title == null && shownTitle != null
     val shape = RoundedCornerShape(7.dp)
+    var copyTrigger by remember(url) { mutableIntStateOf(0) }
+    var copied by remember(url) { mutableStateOf(false) }
+    LaunchedEffect(copyTrigger) {
+        if (copyTrigger > 0) {
+            copied = true
+            delay(1_500L)
+            copied = false
+        }
+    }
 
     Row(
         modifier = Modifier
@@ -416,6 +446,23 @@ private fun LinkObjectBlock(
             ) {
                 ExternalArrowGlyph(color = palette.secondaryText)
             }
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .clickable(role = Role.Button, onClick = {
+                        onCopyLink()
+                        copyTrigger += 1
+                    })
+                    .semantics { contentDescription = if (copied) "Copied $host link" else "Copy $host link" },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (copied) {
+                    CheckGlyph(color = palette.confirmed)
+                } else {
+                    CopyGlyph(color = palette.secondaryText)
+                }
+            }
         }
     }
 }
@@ -471,6 +518,51 @@ private fun ExternalArrowGlyph(color: Color) {
         drawLine(color, Offset(pad, h - pad), Offset(w - pad, pad), strokeWidth = sw, cap = StrokeCap.Round)
         drawLine(color, Offset(w * 0.38f, pad), Offset(w - pad, pad), strokeWidth = sw, cap = StrokeCap.Round)
         drawLine(color, Offset(w - pad, pad), Offset(w - pad, h * 0.62f), strokeWidth = sw, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun CopyGlyph(color: Color) {
+    Canvas(Modifier.size(13.dp)) {
+        val w = size.width
+        val h = size.height
+        val inset = 1.2.dp.toPx()
+        val stroke = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val radius = 1.5.dp.toPx()
+        val backPath = Path().apply {
+            moveTo(inset, h * 0.64f)
+            lineTo(inset, inset + radius)
+            quadraticTo(inset, inset, inset + radius, inset)
+            lineTo(w * 0.64f, inset)
+        }
+        drawPath(path = backPath, color = color, style = stroke)
+        val frontLeft = w * 0.34f
+        val frontTop = h * 0.34f
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(frontLeft, frontTop),
+            size = Size(w - frontLeft - inset, h - frontTop - inset),
+            cornerRadius = CornerRadius(radius),
+            style = stroke,
+        )
+    }
+}
+
+@Composable
+private fun CheckGlyph(color: Color) {
+    Canvas(Modifier.size(13.dp)) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.18f, h * 0.54f)
+            lineTo(w * 0.42f, h * 0.76f)
+            lineTo(w * 0.84f, h * 0.28f)
+        }
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }
 
