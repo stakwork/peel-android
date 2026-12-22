@@ -1,7 +1,7 @@
 # Phase 67 — The LSP's new key, and tribes that move to new keys
 
-The v2 LSP's seed was stolen on 2026-12-19, and with it its node key and every tribe key on its
-tribes server. The LSP moves to a new key, and its tribes move to new keys once most apps have the
+The v2 LSP moves to a new seed, which changes its node key and every tribe key on its tribes
+server. The LSP moves to its new key first, and its tribes move to new keys once most apps have the
 release (stakwork/sphinx `docs/lsp-key-migration.md`, #460 and #462). The core does the work: it
 swaps its saved LSP key, reads route hints naming an old one as the new one, takes a tribe's move
 only when the old tribe key and the tribe-move key the server names both signed it, and reports
@@ -34,7 +34,7 @@ Port of stakwork/peel#764.
     against the LSP's key now, not the contact info's middle part. That is the key put in route
     hints, the old one until the cutoff, while the new node makes the invoices: a request would
     have refused every invoice after the switch. A key the LSP used before never counts as its own
-    (the old one is stolen).
+    (an old one may be compromised).
   - Type 39 is never stored.
   - Updating after the cutoff: each connection asks the registry about every joined tribe
     (`Engine.refreshTribes`, `tribesToRefresh`), as iOS does, not only the ones still without a
