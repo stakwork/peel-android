@@ -1,6 +1,7 @@
 package com.sphinx.peel.engine
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,5 +38,21 @@ class TribeMoveTest {
     @Test
     fun `the ack of a move is published`() {
         assertTrue(InboundPublish.publishes(keyExchange = false, restoring = true, answersPing = false, settles = false, movesTribe = true))
+    }
+
+    @Test
+    fun `the ack sent again is published, live or in a restore`() {
+        val changes = mapOf("moved_ack/$old" to ByteArray(8), "c/$new" to ByteArray(1))
+        assertTrue(InboundPublish.acksMove(changes))
+        for (restoring in listOf(false, true)) {
+            assertTrue(InboundPublish.publishes(keyExchange = false, restoring = restoring, answersPing = false, settles = false, acksMove = true))
+        }
+    }
+
+    @Test
+    fun `a result without the ack's time sends nothing again`() {
+        assertFalse(InboundPublish.acksMove(emptyMap()))
+        assertFalse(InboundPublish.acksMove(mapOf("moved/$old" to ByteArray(33), "c/$new" to ByteArray(1))))
+        assertFalse(InboundPublish.publishes(keyExchange = false, restoring = false, answersPing = false, settles = false))
     }
 }
