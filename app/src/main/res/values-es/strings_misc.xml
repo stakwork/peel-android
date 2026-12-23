@@ -197,6 +197,7 @@
     <string name="misc_notif_payments">Pagos</string>
     <string name="misc_notif_calls">Llamadas</string>
     <string name="misc_notif_ongoing">Llamada en curso</string>
+    <string name="misc_notif_live_location_channel">Ubicación en vivo</string>
     <string name="misc_notif_started_call">Inició una llamada</string>
     <string name="misc_notif_join">Unirse</string>
     <string name="misc_notif_new_messages">Tienes mensajes nuevos</string>

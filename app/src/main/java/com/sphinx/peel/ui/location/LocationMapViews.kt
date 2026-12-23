@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.LocationOn
@@ -41,9 +42,11 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +54,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -58,6 +62,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,13 +88,17 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.sphinx.peel.BuildConfig
 import com.sphinx.peel.R
+import com.sphinx.peel.engine.LiveLocationState
 import com.sphinx.peel.engine.LocationPayload
 import com.sphinx.peel.engine.OsmTileMath
+import com.sphinx.peel.location.ActiveLiveSession
+import com.sphinx.peel.location.LiveLocationDuration
 import com.sphinx.peel.ui.theme.Theme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -245,13 +254,19 @@ object LocationSnapshotCache {
 
 /// Opens a shared location in the device's installed maps app via Android's `geo:` intent,
 /// falling back to OpenStreetMap in the browser if no maps app handles `geo:`.
-fun openInMapsApp(context: Context, location: LocationPayload, fallbackLabel: String? = null) {
-    val geoUri = location.geoUri(fallbackLabel) ?: return
+fun openInMapsApp(
+    context: Context,
+    location: LocationPayload,
+    fallbackLabel: String? = null,
+    liveState: LiveLocationState? = null,
+) {
+    val label = location.displayLabel ?: fallbackLabel
+    val geoUri = liveState?.geoUri(label) ?: location.geoUri(fallbackLabel) ?: return
+    val (lat, lng) = liveState?.coordinates ?: location.coordinates ?: return
     val geoIntent = Intent(Intent.ACTION_VIEW, Uri.parse(geoUri))
     try {
         context.startActivity(geoIntent)
     } catch (_: ActivityNotFoundException) {
-        val (lat, lng) = location.coordinates ?: return
         val webUri = String.format(
             Locale.US,
             "https://www.openstreetmap.org/?mlat=%.6f&mlon=%.6f#map=16/%.6f/%.6f",
@@ -262,6 +277,43 @@ fun openInMapsApp(context: Context, location: LocationPayload, fallbackLabel: St
         )
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUri))) }
     }
+}
+
+@Composable
+private fun rememberLiveTick(active: Boolean, intervalMs: Long = 15_000L): Long {
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(active, intervalMs) {
+        nowMs = System.currentTimeMillis()
+        while (active) {
+            delay(intervalMs)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    return nowMs
+}
+
+@Composable
+private fun liveBadgeLabel(liveState: LiveLocationState?, nowMs: Long): String {
+    if (liveState == null) return stringResource(R.string.conv_location_live_title)
+    if (!liveState.isActive(nowMs)) return stringResource(R.string.conv_location_live_ended)
+    val remainingSec = liveState.remainingSeconds(nowMs)
+    if (remainingSec < 60.0) return stringResource(R.string.conv_location_live_badge_lt_1m)
+    val totalMinutes = Math.ceil(remainingSec / 60.0).toInt()
+    if (totalMinutes < 60) return stringResource(R.string.conv_location_live_badge_mins, totalMinutes)
+    val hours = totalMinutes / 60
+    val mins = totalMinutes % 60
+    return if (mins == 0) {
+        stringResource(R.string.conv_location_live_badge_hrs, hours)
+    } else {
+        stringResource(R.string.conv_location_live_badge_hrs_mins, hours, mins)
+    }
+}
+
+@Composable
+private fun durationLabel(duration: LiveLocationDuration): String = when (duration) {
+    LiveLocationDuration.MINUTES_15 -> stringResource(R.string.conv_location_duration_15m)
+    LiveLocationDuration.HOUR_1 -> stringResource(R.string.conv_location_duration_1h)
+    LiveLocationDuration.HOURS_8 -> stringResource(R.string.conv_location_duration_8h)
 }
 
 /// Interactive MapLibre view backed by OpenStreetMap raster tiles (zero Google Play Services).
@@ -367,128 +419,196 @@ fun MapLibreMapView(
     )
 }
 
-/// Inline OpenStreetMap preview card shown in a chat bubble for a shared location.
+/// Inline OpenStreetMap preview card shown in a chat bubble for a shared or live location.
 /// Tapping opens [LocationMapViewerDialog].
 @Composable
 fun LocationCardView(
     location: LocationPayload,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    liveState: LiveLocationState? = null,
+    onStop: (() -> Unit)? = null,
 ) {
-    val coords = location.coordinates ?: return
+    val coords = liveState?.coordinates ?: location.coordinates ?: return
     val (lat, lng) = coords
-    var snapshot by remember(lat, lng) { mutableStateOf(LocationSnapshotCache.cached(lat, lng)) }
-    var loaded by remember(lat, lng) { mutableStateOf(snapshot != null) }
+    val isLive = location.isLive || liveState != null
+    val nowMs = rememberLiveTick(active = isLive && (liveState?.isActive() ?: true))
+    val isActiveLive = isLive && (liveState?.isActive(nowMs) ?: false)
 
-    LaunchedEffect(lat, lng) {
-        if (snapshot == null) {
-            snapshot = LocationSnapshotCache.snapshot(lat, lng)
+    var snapshot by remember(location.id) { mutableStateOf(LocationSnapshotCache.cached(lat, lng)) }
+    var loaded by remember(location.id) { mutableStateOf(snapshot != null) }
+
+    LaunchedEffect(location.id, lat, lng) {
+        val cached = LocationSnapshotCache.cached(lat, lng)
+        if (cached != null) {
+            snapshot = cached
+            loaded = true
+        } else {
+            val rendered = LocationSnapshotCache.snapshot(lat, lng)
+            if (rendered != null) snapshot = rendered
             loaded = true
         }
     }
 
     val shape = RoundedCornerShape(12.dp)
-    val title = location.displayLabel ?: stringResource(R.string.conv_shared_location)
-    val formattedCoords = location.formattedCoordinates
+    val title = when {
+        isLive && isActiveLive -> stringResource(R.string.conv_location_live_title)
+        isLive -> stringResource(R.string.conv_location_live_ended)
+        else -> location.displayLabel ?: stringResource(R.string.conv_shared_location)
+    }
+    val formattedCoords = liveState?.formattedCoordinates ?: location.formattedCoordinates
+    val pinTint = if (isLive) Color(0xFF1976D2) else Color(0xFFE53935)
 
     Column(
         modifier = modifier
             .width(260.dp)
             .clip(shape)
             .border(1.dp, Theme.colors.divider, shape)
-            .background(Theme.colors.fieldFill)
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.conv_location_open_map), onClick = onClick),
+            .background(Theme.colors.fieldFill),
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(148.dp)
-                .background(Theme.colors.fieldFill),
-            contentAlignment = Alignment.Center,
+                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.conv_location_open_map), onClick = onClick),
         ) {
-            val bmp = snapshot
-            if (bmp != null) {
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else if (!loaded) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
-                    strokeWidth = 2.dp,
-                    color = Theme.colors.secondaryText,
-                )
-            }
-
-            // Centered pin marker matching iOS LocationCardView.
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.92f)),
+                    .fillMaxWidth()
+                    .height(148.dp)
+                    .background(Theme.colors.fieldFill),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    Icons.Filled.LocationOn,
-                    contentDescription = null,
-                    tint = Color(0xFFE53935),
-                    modifier = Modifier.size(26.dp),
+                val bmp = snapshot
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else if (!loaded) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.dp,
+                        color = Theme.colors.secondaryText,
+                    )
+                }
+
+                // Centered pin marker matching iOS LocationCardView.
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.92f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.LocationOn,
+                        contentDescription = null,
+                        tint = pinTint,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+
+                if (isLive) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Theme.colors.background.copy(alpha = 0.9f))
+                            .border(0.75.dp, Theme.colors.divider, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (isActiveLive) Color(0xFF2E7D32) else Theme.colors.secondaryText),
+                        )
+                        Text(
+                            text = liveBadgeLabel(liveState, nowMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Theme.colors.text,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                Text(
+                    text = "© OpenStreetMap",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
                 )
             }
 
-            Text(
-                text = "© OpenStreetMap",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
+            Row(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .padding(horizontal = 5.dp, vertical = 1.dp),
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Theme.colors.background)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Theme.colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (formattedCoords != null) {
+                    .fillMaxWidth()
+                    .background(Theme.colors.background)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
                     Text(
-                        text = formattedCoords,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Theme.colors.secondaryText,
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Theme.colors.text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (formattedCoords != null) {
+                        Text(
+                            text = formattedCoords,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Theme.colors.secondaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
+                Icon(
+                    Icons.Filled.Map,
+                    contentDescription = stringResource(R.string.conv_location_open_map),
+                    tint = Theme.colors.secondaryText,
+                    modifier = Modifier.size(18.dp),
+                )
             }
-            Icon(
-                Icons.Filled.Map,
-                contentDescription = stringResource(R.string.conv_location_open_map),
-                tint = Theme.colors.secondaryText,
-                modifier = Modifier.size(18.dp),
-            )
+        }
+
+        if (isLive && onStop != null && isActiveLive) {
+            HorizontalDivider(color = Theme.colors.divider)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Theme.colors.background)
+                    .clickable(role = Role.Button, onClick = onStop)
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.conv_location_stop_sharing),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Theme.colors.destructive,
+                )
+            }
         }
     }
 }
 
-/// Full-screen interactive MapLibre map viewer for a shared location, with an icon button
+/// Full-screen interactive MapLibre map viewer for a shared or live location, with an icon button
 /// to hand the pin off to the phone's installed maps app via Android's `geo:` intent.
 @Composable
 fun LocationMapViewerDialog(
@@ -496,11 +616,18 @@ fun LocationMapViewerDialog(
     sender: String,
     timeLabel: String?,
     onDismiss: () -> Unit,
+    liveState: LiveLocationState? = null,
 ) {
-    val coords = location.coordinates ?: return
+    val coords = liveState?.coordinates ?: location.coordinates ?: return
     val (lat, lng) = coords
+    val isLive = location.isLive || liveState != null
+    val nowMs = rememberLiveTick(active = isLive && (liveState?.isActive() ?: true))
+    val isActiveLive = isLive && (liveState?.isActive(nowMs) ?: false)
     val context = LocalContext.current
     var recenterNonce by remember { mutableIntStateOf(0) }
+    val updatedTimeLabel = remember(liveState?.updatedAt, timeLabel) {
+        liveState?.updatedAt?.let { android.text.format.DateFormat.getTimeFormat(context).format(it) } ?: timeLabel
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -535,18 +662,47 @@ fun LocationMapViewerDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(
-                            text = location.displayLabel ?: sender,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Theme.colors.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = location.displayLabel ?: sender,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Theme.colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (isLive) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Theme.colors.fieldFill)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isActiveLive) Color(0xFF2E7D32) else Theme.colors.secondaryText),
+                                    )
+                                    Text(
+                                        text = liveBadgeLabel(liveState, nowMs),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isActiveLive) Theme.colors.text else Theme.colors.secondaryText,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                         val subtitleParts = buildList {
                             if (location.displayLabel != null) add(sender)
-                            if (!timeLabel.isNullOrBlank()) add(timeLabel)
-                            location.formattedCoordinates?.let { add(it) }
+                            if (!updatedTimeLabel.isNullOrBlank()) add(updatedTimeLabel)
+                            (liveState?.formattedCoordinates ?: location.formattedCoordinates)?.let { add(it) }
                         }
                         if (subtitleParts.isNotEmpty()) {
                             Text(
@@ -559,7 +715,7 @@ fun LocationMapViewerDialog(
                         }
                     }
 
-                    IconButton(onClick = { openInMapsApp(context, location, fallbackLabel = sender) }) {
+                    IconButton(onClick = { openInMapsApp(context, location, fallbackLabel = sender, liveState = liveState) }) {
                         Icon(
                             Icons.Filled.Map,
                             contentDescription = stringResource(R.string.conv_location_open_in_maps),
@@ -593,7 +749,8 @@ fun LocationMapViewerDialog(
     }
 }
 
-/// Quick map confirmation preview before sending a one-time current location pin.
+/// Map confirmation preview before sending a one-time current location pin or starting
+/// a live-location sharing session (15 min, 1 hour, or 8 hours).
 /// Requests foreground location permission (`ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION`)
 /// and fetches a one-shot fix via standard AOSP [android.location.LocationManager].
 @OptIn(ExperimentalMaterial3Api::class)
@@ -601,6 +758,9 @@ fun LocationMapViewerDialog(
 fun LocationConfirmDialog(
     onDismiss: () -> Unit,
     onSend: suspend (LocationPayload) -> Boolean,
+    isTribe: Boolean = false,
+    tribeMessageAmountMsat: Long = 0L,
+    onStartLive: (suspend (LocationFix, LiveLocationDuration) -> Boolean)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -608,6 +768,8 @@ fun LocationConfirmDialog(
     var sending by remember { mutableStateOf(false) }
     var fetchNonce by remember { mutableIntStateOf(0) }
     var permissionRequested by remember { mutableStateOf(false) }
+    var liveMode by remember { mutableStateOf(false) }
+    var selectedDuration by remember { mutableStateOf(LiveLocationDuration.HOUR_1) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -788,13 +950,102 @@ fun LocationConfirmDialog(
                                         }
                                     }
 
+                                    if (onStartLive != null) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(Theme.colors.fieldFill)
+                                                .padding(3.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            SegmentChip(
+                                                label = stringResource(R.string.conv_location_mode_current),
+                                                selected = !liveMode,
+                                                onClick = { liveMode = false },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            SegmentChip(
+                                                label = stringResource(R.string.conv_location_mode_live),
+                                                selected = liveMode,
+                                                onClick = { liveMode = true },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+
+                                        if (liveMode) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Theme.colors.fieldFill)
+                                                    .padding(3.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                for (preset in LiveLocationDuration.entries) {
+                                                    SegmentChip(
+                                                        label = durationLabel(preset),
+                                                        selected = selectedDuration == preset,
+                                                        onClick = { selectedDuration = preset },
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                }
+                                            }
+
+                                            if (isTribe) {
+                                                val perMsgMsat = maxOf(3_000L, tribeMessageAmountMsat)
+                                                val perMsgSats = maxOf(1, ((perMsgMsat + 999L) / 1_000L).toInt())
+                                                val (minCount, maxCount) = selectedDuration.estimatedTribeMessageRange()
+                                                val minSats = minCount * perMsgSats
+                                                val maxSats = maxCount * perMsgSats
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(Theme.colors.fieldFill)
+                                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.Top,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Icon(
+                                                        Icons.Filled.Bolt,
+                                                        contentDescription = null,
+                                                        tint = Theme.colors.accent,
+                                                        modifier = Modifier.size(16.dp).padding(top = 2.dp),
+                                                    )
+                                                    Text(
+                                                        text = stringResource(
+                                                            R.string.conv_location_tribe_cost_notice,
+                                                            perMsgSats,
+                                                            minSats,
+                                                            maxSats,
+                                                            durationLabel(selectedDuration),
+                                                        ),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Theme.colors.secondaryText,
+                                                    )
+                                                }
+                                            } else {
+                                                Text(
+                                                    text = stringResource(R.string.conv_location_live_background_note),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Theme.colors.secondaryText,
+                                                )
+                                            }
+                                        }
+                                    }
+
                                     Button(
                                         enabled = !sending,
                                         onClick = {
                                             if (sending) return@Button
                                             sending = true
                                             scope.launch {
-                                                val ok = onSend(fix.toPayload())
+                                                val ok = if (liveMode && onStartLive != null) {
+                                                    onStartLive(fix, selectedDuration)
+                                                } else {
+                                                    onSend(fix.toPayload())
+                                                }
                                                 sending = false
                                                 if (ok) onDismiss()
                                             }
@@ -809,14 +1060,20 @@ fun LocationConfirmDialog(
                                             )
                                         } else {
                                             Icon(
-                                                Icons.AutoMirrored.Filled.Send,
+                                                if (liveMode && onStartLive != null) Icons.Filled.LocationOn else Icons.AutoMirrored.Filled.Send,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(18.dp),
                                             )
                                         }
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            stringResource(R.string.conv_location_send),
+                                            stringResource(
+                                                when {
+                                                    liveMode && onStartLive != null -> R.string.conv_location_share_live
+                                                    onStartLive != null -> R.string.conv_location_send_current
+                                                    else -> R.string.conv_location_send
+                                                },
+                                            ),
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                     }
@@ -894,4 +1151,99 @@ private fun openAppSettings(context: Context) {
 
 private fun openLocationSettings(context: Context) {
     runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+}
+
+@Composable
+private fun SegmentChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(34.dp),
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) Theme.colors.background else Color.Transparent,
+        shadowElevation = if (selected) 1.dp else 0.dp,
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) Theme.colors.text else Theme.colors.secondaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/// Top banner shown in a chat while this device is actively sharing live location in it.
+@Composable
+fun LiveLocationActiveBanner(
+    session: ActiveLiveSession,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val nowMs = rememberLiveTick(active = true, intervalMs = 1_000L)
+    val remainingSec = Math.ceil(session.remainingMillis(nowMs) / 1000.0).toInt().coerceAtLeast(0)
+    val hours = remainingSec / 3600
+    val mins = (remainingSec % 3600) / 60
+    val secs = remainingSec % 60
+    val clock = if (hours > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs)
+    } else {
+        String.format(Locale.US, "%d:%02d", mins, secs)
+    }
+
+    Column(modifier = modifier.fillMaxWidth().background(Theme.colors.fieldFill)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF2E7D32)),
+            )
+            Icon(
+                Icons.Filled.LocationOn,
+                contentDescription = null,
+                tint = Color(0xFF2E7D32),
+                modifier = Modifier.size(16.dp),
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.conv_location_live_sharing),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Theme.colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(R.string.conv_location_countdown_left, clock),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Theme.colors.secondaryText,
+                    maxLines = 1,
+                )
+            }
+            TextButton(
+                onClick = onStop,
+                colors = ButtonDefaults.textButtonColors(contentColor = Theme.colors.destructive),
+            ) {
+                Text(
+                    text = stringResource(R.string.conv_location_stop),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        HorizontalDivider(color = Theme.colors.divider)
+    }
 }

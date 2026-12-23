@@ -25,6 +25,8 @@ enum class NotificationKind(val channelId: String, @StringRes val label: Int, va
     CALLS("calls", R.string.misc_notif_calls, NotificationManager.IMPORTANCE_HIGH),
     /// The quiet, ongoing one a running call holds (`CallService`).
     ONGOING_CALL("ongoing_call", R.string.misc_notif_ongoing, NotificationManager.IMPORTANCE_LOW),
+    /// The quiet, ongoing one an active live-location share holds (`LocationShareService`).
+    LIVE_LOCATION("live_location", R.string.misc_notif_live_location_channel, NotificationManager.IMPORTANCE_LOW),
 }
 
 /// Posts Peel's notifications. Ported from PeelUI's `Notifier.swift` in
@@ -42,6 +44,7 @@ object Notifications {
     const val CALL_NOTIFICATION_ID = 7001
     const val ONGOING_CALL_NOTIFICATION_ID = 7002
     const val CALL_ENDED_NOTIFICATION_ID = 7003
+    const val LIVE_LOCATION_NOTIFICATION_ID = 7004
 
     fun createChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -177,6 +180,35 @@ object Notifications {
     fun updateOngoingCall(context: Context, notification: Notification) {
         if (!permitted(context)) return
         runCatching { NotificationManagerCompat.from(context).notify(ONGOING_CALL_NOTIFICATION_ID, notification) }
+    }
+
+    /// Persistent ongoing notification while sharing live location (`LocationShareService`),
+    /// with a Stop action button directly in the notification.
+    fun liveLocationSharing(context: Context, title: String, subtitle: String, chat: String?): Notification {
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val stopIntent = PendingIntent.getService(
+            context,
+            7,
+            Intent(context, com.sphinx.peel.location.LocationShareService::class.java)
+                .setAction(com.sphinx.peel.location.LocationShareService.ACTION_STOP),
+            flags,
+        )
+        return builder(context, NotificationKind.LIVE_LOCATION, title, subtitle)
+            .setContentIntent(openIntent(context, chat = chat, requestCode = 6))
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .addAction(0, context.getString(R.string.conv_location_stop), stopIntent)
+            .build()
+    }
+
+    /// Quietly updates the ongoing live-location notification the foreground service holds.
+    @android.annotation.SuppressLint("MissingPermission") // `permitted` checks POST_NOTIFICATIONS
+    fun updateLiveLocation(context: Context, notification: Notification) {
+        if (!permitted(context)) return
+        runCatching { NotificationManagerCompat.from(context).notify(LIVE_LOCATION_NOTIFICATION_ID, notification) }
     }
 
     /// The notification a screen share's capture service shows (Android

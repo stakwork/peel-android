@@ -409,8 +409,10 @@ private fun KeepConnected(engine: Engine, storage: Storage) {
         }
         val watcher = ConnectionWatcher(context, engine).also { it.start() }
         val notifier = MessageNotifier(context, storage, engine).also { it.attach() }
+        com.sphinx.peel.location.LiveLocationManager.attachEngine(engine)
         PushRegistrar.accountOpened(context, engine, storage)
         onDispose {
+            com.sphinx.peel.location.LiveLocationManager.detachEngine(engine)
             watcher.stop()
             notifier.detach()
             PushRegistrar.accountClosed()

@@ -199,6 +199,7 @@
     <string name="misc_notif_payments">Zahlungen</string>
     <string name="misc_notif_calls">Anrufe</string>
     <string name="misc_notif_ongoing">Laufender Anruf</string>
+    <string name="misc_notif_live_location_channel">Live-Standort</string>
     <string name="misc_notif_started_call">Hat einen Anruf gestartet</string>
     <string name="misc_notif_join">Beitreten</string>
     <string name="misc_notif_new_messages">Du hast neue Nachrichten</string>

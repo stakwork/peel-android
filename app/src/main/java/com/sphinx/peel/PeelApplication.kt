@@ -14,6 +14,7 @@ class PeelApplication : Application() {
         // First: a crash anywhere after this is recorded (docs/phases/28-diagnostics.md).
         CrashRecorder.install(this)
         CallController.install(this)
+        com.sphinx.peel.location.LiveLocationManager.install(this)
     }
 
     /// The system's memory warnings (iOS `didReceiveMemoryWarning`): a running process asked to give memory back.

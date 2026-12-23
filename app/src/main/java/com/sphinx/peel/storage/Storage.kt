@@ -3,6 +3,7 @@ package com.sphinx.peel.storage
 import com.sphinx.peel.engine.ControlMessage
 import com.sphinx.peel.engine.ControlMessages
 import com.sphinx.peel.engine.INVOICE_MESSAGE_TYPE
+import com.sphinx.peel.engine.LocationPayload
 import com.sphinx.peel.engine.MONEY_SEND_TYPES
 import com.sphinx.peel.engine.MuteLevel
 import com.sphinx.peel.engine.ReadToggle
@@ -244,6 +245,7 @@ data class ThreadListItem(
 private fun isThreadContentRow(row: MessageRow): Boolean {
     if (row.deleted || (row.type != 0 && row.type != 6)) return false
     if (row.type == 6) return true
+    if (LocationPayload.isHiddenLiveUpdate(row)) return false
     val content = row.body?.let { runCatching { JSONObject(it).optString("content") }.getOrNull() }.orEmpty()
     return content.isNotBlank()
 }
@@ -656,7 +658,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
     /// Mark unread puts the marker just below, so it counts one. Null for none.
     fun newestIncomingIndex(chat: String): Long? {
         helper.readableDatabase.rawQuery(
-            "SELECT MAX(serverIndex) FROM message WHERE chat = ? AND fromMe = 0 AND deleted = 0 AND type IN $COUNTED_TYPES",
+            "SELECT MAX(serverIndex) FROM message WHERE chat = ? AND fromMe = 0 AND deleted = 0 AND isControl = 0 AND type IN $COUNTED_TYPES",
             arrayOf(chat),
         ).use { cursor ->
             if (!cursor.moveToFirst() || cursor.isNull(0)) return null
@@ -811,7 +813,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         if (query.isEmpty || limit <= 0) return emptyList()
         val db = helper.readableDatabase
         val order = "timestamp DESC, id DESC"
-        val base = "chat = ? AND deleted = 0 AND content IS NOT NULL"
+        val base = "chat = ? AND deleted = 0 AND isControl = 0 AND content IS NOT NULL"
         // A `from:` filter runs after the query, so the limit then does too.
         val sqlLimit = if (query.from == null) limit.toString() else null
         var rows: List<MessageRow>? = null
@@ -951,10 +953,15 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                     // only ever sets `body`).
                     put("replyUuid", extractReplyUuid(row.body))
                     put("threadUuid", extractThreadUuid(row.body))
+                    val isHiddenLive = LocationPayload.isHiddenLiveUpdate(row.type, row.deleted, row.body)
                     // What the search index reads (`messageText`, v19); its triggers keep the index in step.
-                    put("content", if (row.deleted) null else searchContent(row.type, row.body))
-                    // A control message in a direct message is a line, never unread (iOS `isControl`; not in a tribe).
-                    put("isControl", if (ControlMessages.control(row.type, row.deleted, row.body) != null && !isTribe(db, row.chat)) 1 else 0)
+                    put("content", if (row.deleted || isHiddenLive) null else searchContent(row.type, row.body))
+                    // Hidden live-location events (`live_update`, `live_stop`) in every chat;
+                    // device control messages only in a direct message (iOS `isControl`; not in a tribe).
+                    put(
+                        "isControl",
+                        if (isHiddenLive || (ControlMessages.control(row.type, row.deleted, row.body) != null && !isTribe(db, row.chat))) 1 else 0,
+                    )
                 }
                 // The echo of a message this device already stored optimistically, under
                 // no uuid or another one (a call, say): it takes that row over rather than
@@ -1551,14 +1558,14 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                         AND (m.type != 29 OR m.deleted = 0)),
                 COALESCE((SELECT muteLevel FROM chatState WHERE chat = c.pubkey), 0),
                 (SELECT MAX(m.serverIndex) FROM message m
-                    WHERE m.chat = c.pubkey AND m.fromMe = 0 AND m.deleted = 0 AND m.type IN $COUNTED_TYPES),
+                    WHERE m.chat = c.pubkey AND m.fromMe = 0 AND m.deleted = 0 AND m.isControl = 0 AND m.type IN $COUNTED_TYPES),
                 p.type, p.body, p.deleted, p.fromMe, p.sender,
                 c.isNew, p.msat,
                 (p.type = 29 AND EXISTS (SELECT 1 FROM message t WHERE t.chat = p.chat AND t.uuid = p.replyUuid AND t.fromMe = 1))
             FROM contact c
             LEFT JOIN message p ON p.id = (
                 SELECT id FROM message
-                WHERE chat = c.pubkey
+                WHERE chat = c.pubkey AND isControl = 0
                     AND (
                         (type IN (0, 2, 5, 6, 32)
                             AND (deleted = 1 OR type != 0 OR TRIM(COALESCE(body, ''), ' ' || char(9) || char(10) || char(13)) != ''))
@@ -1568,7 +1575,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             )
             LEFT JOIN message l ON l.id = (
                 SELECT id FROM message
-                WHERE chat = c.pubkey AND deleted = 0
+                WHERE chat = c.pubkey AND deleted = 0 AND isControl = 0
                     AND (
                         (type IN (0, 5, 6, 32)
                             AND (type = 6 OR TRIM(COALESCE(body, ''), ' ' || char(9) || char(10) || char(13)) != ''))
@@ -2581,7 +2588,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
 
     companion object {
         /// The schema version the app's database is at (a seam: tests assert it rather than a number of their own).
-        const val VERSION = 26
+        const val VERSION = 27
     }
 
     fun deleteAccount() {
@@ -2624,6 +2631,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             v24(db)
             v25(db)
             v26(db)
+            v27(db)
         }
 
         // Append only, same rule PeelCore's migrator follows: a new version
@@ -2655,6 +2663,7 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
             if (oldVersion < 24) v24(db)
             if (oldVersion < 25) v25(db)
             if (oldVersion < 26) v26(db)
+            if (oldVersion < 27) v27(db)
         }
 
         private fun v1(db: SQLiteDatabase) {
@@ -2715,6 +2724,30 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
                 generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow("name")) else null }.any { it == "allowAnyonePin" }
             }
             if (!hasCol) db.execSQL("ALTER TABLE contact ADD COLUMN allowAnyonePin INTEGER NOT NULL DEFAULT 0")
+        }
+
+        // Hidden live-location events (`live_update`, `live_stop`, iOS v50): mark any already-stored
+        // hidden location updates as `isControl = 1` and clear their search `content` so they never
+        // appear in unread counts, conversation previews, or in-chat search.
+        private fun v27(db: SQLiteDatabase) {
+            val ids = mutableListOf<Long>()
+            db.rawQuery(
+                """
+                SELECT id, body FROM message
+                WHERE type = 0 AND deleted = 0 AND isControl = 0
+                    AND ((instr(body, '\"peel\"') > 0 AND instr(body, '\"location\"') > 0) OR instr(body, '\u') > 0)
+                """.trimIndent(),
+                null,
+            ).use { c ->
+                while (c.moveToNext()) {
+                    if (LocationPayload.read(c.getString(1))?.isHiddenLiveEvent == true) {
+                        ids += c.getLong(0)
+                    }
+                }
+            }
+            for (id in ids) {
+                db.execSQL("UPDATE message SET isControl = 1, content = NULL WHERE id = ?", arrayOf<Any>(id))
+            }
         }
 
         private fun v2(db: SQLiteDatabase) {

@@ -108,5 +108,13 @@ class ConversationPreviewTest {
         assertEquals("Paul: Shared location", ConversationPreview.line(0, rawBody, deleted = false, fromMe = false, isTribe = true, senderJson = paul))
         assertEquals("Message deleted", ConversationPreview.line(0, rawBody, deleted = true, fromMe = false, isTribe = false, senderJson = null))
         assertEquals("Shared location", ConversationPreview.messageText(0, rawBody, deleted = false))
+
+        val live = LocationPayload.liveStart(id = "loc-live-1", lat = 37.7749, lng = -122.4194, ts = 1L, expiresAt = 3_600_001L)
+        val liveBody = JSONObject().put("content", live.fallbackText).put("metadata", live.metadataJson()).toString()
+        assertEquals("Live location", ConversationPreview.line(0, liveBody, deleted = false, fromMe = false, isTribe = false, senderJson = null))
+        assertEquals("You: Live location", ConversationPreview.line(0, liveBody, deleted = false, fromMe = true, isTribe = false, senderJson = null))
+        assertEquals("Paul: Live location", ConversationPreview.line(0, liveBody, deleted = false, fromMe = false, isTribe = true, senderJson = paul))
+        assertEquals("Message deleted", ConversationPreview.line(0, liveBody, deleted = true, fromMe = false, isTribe = false, senderJson = null))
+        assertEquals("Live location", ConversationPreview.messageText(0, liveBody, deleted = false))
     }
 }

@@ -1171,6 +1171,33 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         }
     }
 
+    /// Sends a live-location update or stop payload directly to [chat], reconnecting
+    /// first if MQTT dropped (e.g. Doze or network handoff). Safe to call while
+    /// backgrounded or PIN-locked.
+    suspend fun sendLiveLocationEvent(
+        chat: String,
+        location: LocationPayload,
+        isTribe: Boolean,
+        inThread: String? = null,
+    ): Boolean {
+        if (!isOnline) {
+            resume()
+            for (i in 0 until 32) {
+                if (isOnline) break
+                delay(250L)
+            }
+            if (!isOnline) return false
+        }
+        return try {
+            sendLocation(chat, location, isTribe, replyTo = null, inThread = inThread)
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private suspend fun sendMessageNow(
         chat: String,
         text: String,

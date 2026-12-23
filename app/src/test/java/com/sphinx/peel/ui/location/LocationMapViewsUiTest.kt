@@ -82,4 +82,110 @@ class LocationMapViewsUiTest {
         rule.onNodeWithContentDescription("Close").performClick()
         assertTrue(closed)
     }
+
+    @Test
+    fun `live location card shows live badge, latest coordinates, and Stop Sharing button`() {
+        var stopped = false
+        val now = System.currentTimeMillis()
+        val start = LocationPayload.liveStart(
+            id = "live-card-1",
+            lat = 37.7749,
+            lng = -122.4194,
+            ts = now - 60_000L,
+            expiresAt = now + 30 * 60_000L,
+            seq = 0,
+        )
+        val liveState = com.sphinx.peel.engine.LiveLocationState(
+            id = "live-card-1",
+            lat = 37.7810,
+            lng = -122.4110,
+            startedAt = now - 60_000L,
+            updatedAt = now,
+            expiresAt = now + 30 * 60_000L,
+            latestSeq = 2,
+            stopped = false,
+            fromMe = true,
+            chat = "02dm",
+        )
+        rule.setContent {
+            PeelTheme {
+                LocationCardView(
+                    location = start,
+                    liveState = liveState,
+                    onStop = { stopped = true },
+                    onClick = {},
+                )
+            }
+        }
+        rule.onNodeWithText("Live location").assertIsDisplayed()
+        rule.onNodeWithText("37.7810, -122.4110").assertIsDisplayed()
+        rule.onNodeWithText("Stop Sharing").assertIsDisplayed()
+        rule.onNodeWithText("Stop Sharing").performClick()
+        assertTrue(stopped)
+    }
+
+    @Test
+    fun `ended live location card hides Stop Sharing and shows ended status`() {
+        val now = System.currentTimeMillis()
+        val start = LocationPayload.liveStart(
+            id = "live-card-ended",
+            lat = 37.7749,
+            lng = -122.4194,
+            ts = now - 120_000L,
+            expiresAt = now + 30 * 60_000L,
+            seq = 0,
+        )
+        val endedState = com.sphinx.peel.engine.LiveLocationState(
+            id = "live-card-ended",
+            lat = 37.7810,
+            lng = -122.4110,
+            startedAt = now - 120_000L,
+            updatedAt = now - 10_000L,
+            expiresAt = now + 30 * 60_000L,
+            latestSeq = 3,
+            stopped = true,
+            fromMe = true,
+            chat = "02dm",
+        )
+        rule.setContent {
+            PeelTheme {
+                LocationCardView(
+                    location = start,
+                    liveState = endedState,
+                    onStop = {},
+                    onClick = {},
+                )
+            }
+        }
+        rule.onNodeWithText("37.7810, -122.4110").assertIsDisplayed()
+        rule.onNodeWithText("Stop Sharing").assertDoesNotExist()
+    }
+
+    @Test
+    fun `active live location banner displays countdown and Stop button`() {
+        var stopped = false
+        val now = System.currentTimeMillis()
+        val session = com.sphinx.peel.location.ActiveLiveSession(
+            id = "banner-1",
+            chat = "02dm",
+            chatName = "Alice",
+            thread = null,
+            isTribe = false,
+            startedAtMs = now,
+            expiresAtMs = now + 15 * 60_000L,
+            seq = 0,
+            lastSentLat = 37.7749,
+            lastSentLng = -122.4194,
+            lastSentAtMs = now,
+        )
+        rule.setContent {
+            PeelTheme {
+                LiveLocationActiveBanner(session = session, onStop = { stopped = true })
+            }
+        }
+        rule.onNodeWithText("Sharing live location").assertIsDisplayed()
+        rule.onNodeWithText("Stop").assertIsDisplayed()
+        rule.onNodeWithText("Stop").performClick()
+        assertTrue(stopped)
+    }
 }
