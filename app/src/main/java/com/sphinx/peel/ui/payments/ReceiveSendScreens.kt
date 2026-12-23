@@ -132,7 +132,8 @@ fun ReceiveScreen(engine: Engine, storage: Storage, onBack: () -> Unit) {
         } else {
             val expired = current.expiresAt?.let { it <= System.currentTimeMillis() } ?: false
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                QrCodeImage(current.bolt11.uppercase(), contentDescription = stringResource(R.string.pay_qr_desc, Sats.format(current.amountMsat)))
+                // as it is: Binance refuses an invoice in capitals
+                QrCodeImage(current.bolt11, contentDescription = stringResource(R.string.pay_qr_desc, Sats.format(current.amountMsat)))
             }
             Spacer(Modifier.height(12.dp))
             Text(stringResource(R.string.pay_invoice_for, Sats.format(current.amountMsat)), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Theme.colors.text)

@@ -80,8 +80,7 @@ object QrCode {
 /// bottom-left) in the frame's own pixel coordinates, before any rotation.
 class QrHit(val text: String, val corners: List<ScanPoint>)
 
-/// A QR code of `text`, upper-cased by the caller when it is an invoice
-/// (the denser alphanumeric mode).
+/// A QR code of `text`.
 @Composable
 fun QrCodeImage(text: String, size: Dp = 240.dp, contentDescription: String = "QR code") {
     val bitmap = remember(text) { QrCode.bitmap(text)?.asImageBitmap() } ?: return

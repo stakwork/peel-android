@@ -36,7 +36,7 @@ at `70997cb`.
 | 9 | Never pay twice: pending written before publishing, in-flight set | `Engine.pay`, `commitAndPublish(invoices:)` | **Built.** `Engine.run(beforePublish=…)` writes the pending record under the engine lock before anything is published; `Storage.saveInvoice` refuses to overwrite pending/paid |
 | 10 | Confirmation threshold (default 100 sats, 0 = always), balance and fee-reserve checks | `Engine.checkPayment`, `feeReserveMsat`, `YouTab.swift` `PaymentConfirmationRow` | **Built.** `PaymentRules`, `Engine.checkPayment`, You screen "Confirm payments" |
 | 11 | QR scanner for invoices | `Apps/iOS/Peel/InvoiceScanner.swift` (VisionKit) | **Built.** `InvoiceScanner.kt`: CameraX frames to ZXing; no Play Services. `CAMERA` was already declared (calls); asked at runtime |
-| 12 | QR display | `Apps/Shared/QRCode.swift` | **Built.** `QrCode.kt` (ZXing, level M, upper-cased invoice) |
+| 12 | QR display | `Apps/Shared/QRCode.swift` | **Built.** `QrCode.kt` (ZXing, level M) |
 | 13 | Send sats to a contact in chat (type 5) with note | `Engine.sendPayment`, `PayControls.swift`, `SendSheet.swift` `SendToContactForm` | **Built.** Chat "+" menu "Send sats" and Send tab "Or send to a contact" |
 | 14 | In-chat payment rows (type 5) | `MessageRows.swift` `PaymentRowView` | **Built.** `ChatMoney.kt` `PaymentMessage` |
 | 15 | Request payment in chat (type 2) | `Engine.requestPayment`, `RequestRowView` | **Built.** Chat "+" menu "Request sats"; `RequestMessage` |
