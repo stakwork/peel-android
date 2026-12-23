@@ -132,6 +132,12 @@ object VoiceAutoSend {
     val RANGE = 2.0..15.0
 }
 
+/// How long Voice Mode waits in [VoicePhase.Waiting] ("Thinking…") before returning to [VoicePhase.Listening] so a
+/// dropped or failed agent turn never leaves the screen stuck indefinitely.
+object VoiceWaiting {
+    const val TIMEOUT_MS = 60_000L
+}
+
 /// What Voice Mode shows (or reads) as the agent's reply: the agent's texts since the person's own newest message in
 /// its DM, read from the chat's stored messages rather than a single live-arriving row (docs/phases/55-voice-mode.md,
 /// "What the reply actually is"). Ported from peel's `VoiceModeReply` (`Sources/PeelUI/Voice/VoiceModeScreen.swift`).
@@ -155,7 +161,9 @@ object VoiceModeReply {
     /// [replies] as one text, a blank line between them.
     fun text(replies: List<com.sphinx.peel.storage.MessageRow>): String? {
         val texts = replies.mapNotNull { row ->
-            row.body?.let { runCatching { org.json.JSONObject(it).optString("content") }.getOrNull() }?.let(VoiceModeText::clean)
+            row.body?.let { runCatching { org.json.JSONObject(it).optString("content") }.getOrNull() }
+                ?.let(VoiceModeText::clean)
+                ?.let(AgentErrorDisplay::sanitize)
         }
         return texts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
     }

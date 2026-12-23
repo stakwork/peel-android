@@ -35,4 +35,6 @@
     <string name="voice_subtitles_note">朗讀回覆的同時以文字顯示內容。</string>
     <string name="voice_reply_waiting">正在等待回覆…</string>
     <string name="voice_reply_label">Peel 的回覆</string>
+    <string name="voice_cancel">取消</string>
+    <string name="voice_reply_timeout">Peel 尚未回覆。點擊重試，或在 Peel 設定中檢查你的 API 金鑰。</string>
 </resources>

@@ -35,4 +35,6 @@
     <string name="voice_subtitles_note">Muestra la respuesta hablada como texto mientras se lee en voz alta.</string>
     <string name="voice_reply_waiting">Esperando respuesta…</string>
     <string name="voice_reply_label">Respuesta de Peel</string>
+    <string name="voice_cancel">Cancelar</string>
+    <string name="voice_reply_timeout">Aún no hay respuesta de Peel. Toca para intentarlo de nuevo o revisa tu clave de API en los ajustes de Peel.</string>
 </resources>

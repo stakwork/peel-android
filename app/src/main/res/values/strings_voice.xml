@@ -35,4 +35,6 @@
     <string name="voice_subtitles_note">Show the spoken reply as text while it is read aloud.</string>
     <string name="voice_reply_waiting">Waiting for reply…</string>
     <string name="voice_reply_label">Peel\'s reply</string>
+    <string name="voice_cancel">Cancel</string>
+    <string name="voice_reply_timeout">No reply from Peel yet. Tap to try again, or check your API key in Peel settings.</string>
 </resources>

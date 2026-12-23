@@ -177,4 +177,19 @@ class VoiceModeReplyTest {
         val picture = row(4, fromMe = true, content = null, type = ATTACHMENT_MESSAGE_TYPE)
         assertTrue(VoiceModeReply.latest(listOf(asked, answer, picture), agent).isEmpty())
     }
+
+    @Test fun `bridge 401 error replies are sanitized for voice mode display and speech`() {
+        val raw =
+            "Sorry, that didn't work: agent failed after 0 step(s) on anthropic/claude-sonnet-4: " +
+                "(HTTP 401: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}})"
+        val reply = row(2, content = raw)
+        assertEquals(
+            "Your Anthropic API key was rejected. Check your key in Peel settings.",
+            VoiceModeReply.text(listOf(reply)),
+        )
+    }
+
+    @Test fun `waiting timeout is bounded`() {
+        assertTrue(VoiceWaiting.TIMEOUT_MS in 15_000L..120_000L)
+    }
 }

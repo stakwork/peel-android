@@ -26,6 +26,7 @@ import com.sphinx.peel.engine.VoiceModeInteraction
 import com.sphinx.peel.engine.VoiceModePrefs
 import com.sphinx.peel.engine.VoiceModeReply
 import com.sphinx.peel.engine.VoicePhase
+import com.sphinx.peel.engine.VoiceWaiting
 import com.sphinx.peel.engine.accepts
 import android.content.Context
 import android.content.Intent
@@ -228,9 +229,12 @@ fun VoiceModeScreen(engine: Engine, storage: Storage, onStandardView: () -> Unit
         val found = VoiceModeReply.text(replies)
         if (found != replyText) {
             replyText = found
-            // Nothing to speak: iOS's own controller only ever passes `hasReply: false` to the machine here too -- the
-            // phase is about audio timing, not about whether there is text (that is `replyText`, separate).
-            if (found != null && !interaction.speaksReply) act(VoiceEvent.ReplyReady(hasReply = false))
+            if (found != null) {
+                if (notice == context.str(R.string.voice_sent) || notice == context.str(R.string.voice_reply_timeout)) notice = null
+                // Nothing to speak: iOS's own controller only ever passes `hasReply: false` to the machine here too -- the
+                // phase is about audio timing, not about whether there is text (that is `replyText`, separate).
+                if (!interaction.speaksReply) act(VoiceEvent.ReplyReady(hasReply = false))
+            }
         }
         if (interaction.speaksReply) {
             val fresh = replies.filter { it.id !in spokenReplyIds }
@@ -239,7 +243,12 @@ fun VoiceModeScreen(engine: Engine, storage: Storage, onStandardView: () -> Unit
                 // Markdown cleaned to plain sentences and capped (docs/phases/55-voice-mode.md): code/tables/links
                 // become a short phrase and a long reply is cut with a spoken note, instead of TTS reading raw
                 // markdown. Queued (not flushed) while something from this same turn is already being read.
-                if (speak(SpokenText(text).chunks, flush = phase != VoicePhase.Speaking)) spokenReplyIds += fresh.map { it.id }
+                if (speak(SpokenText(text).chunks, flush = phase != VoicePhase.Speaking)) {
+                    spokenReplyIds += fresh.map { it.id }
+                } else {
+                    spokenReplyIds += fresh.map { it.id }
+                    act(VoiceEvent.ReplyReady(hasReply = false))
+                }
             }
         }
     }
@@ -288,6 +297,24 @@ fun VoiceModeScreen(engine: Engine, storage: Storage, onStandardView: () -> Unit
     }
 
     fun toggleMute() { act(VoiceEvent.Command(if (machine.isMuted) VoiceCommand.UNMUTE else VoiceCommand.MUTE)) }
+
+    fun cancelWaiting() {
+        if (machine.phase != VoicePhase.Waiting) return
+        act(VoiceEvent.ReplyReady(hasReply = false))
+        notice = null
+    }
+
+    // Waiting timeout: if no reply arrives from the agent (e.g. an invalid API key or a dropped bridge error), exit
+    // Waiting instead of locking Voice Mode on "Thinking…" indefinitely. A reply arriving later is still picked up by
+    // `refreshFromStorage()`.
+    androidx.compose.runtime.LaunchedEffect(phase) {
+        if (phase != VoicePhase.Waiting) return@LaunchedEffect
+        delay(VoiceWaiting.TIMEOUT_MS)
+        if (phase == VoicePhase.Waiting) {
+            act(VoiceEvent.ReplyReady(hasReply = false))
+            notice = context.str(R.string.voice_reply_timeout)
+        }
+    }
 
     // Auto-send after a pause (docs/phases/55-voice-mode.md, "Silence timeout"), off by default: restarts on every
     // partial result because `draftText` is a key -- Compose cancels and relaunches this effect each time the draft
@@ -389,9 +416,13 @@ fun VoiceModeScreen(engine: Engine, storage: Storage, onStandardView: () -> Unit
     fun toggleMic() {
         if (machine.isMuted) return
         if (recognizing) { stopRequested = true; recognizer.stop(); return }
-        // Sending/Waiting: a turn is in flight; the tap is ignored rather than starting a second recognition session on
-        // top of it (a gap the old ad hoc booleans had).
-        if (machine.phase == VoicePhase.Sending || machine.phase == VoicePhase.Waiting) return
+        // Sending: a network send is in flight; ignore taps until it finishes. Waiting: let a tap exit "Thinking…"
+        // and start listening again instead of locking the mic when no agent reply arrives.
+        if (machine.phase == VoicePhase.Sending) return
+        if (machine.phase == VoicePhase.Waiting) {
+            act(VoiceEvent.ReplyReady(hasReply = false))
+            notice = null
+        }
         tts[0]?.stop()
         if (machine.phase == VoicePhase.Speaking) { act(VoiceEvent.SpeechEnded); echoFilter.speechEnded(System.currentTimeMillis()) }
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -449,7 +480,17 @@ fun VoiceModeScreen(engine: Engine, storage: Storage, onStandardView: () -> Unit
                     VoicePhase.Speaking -> stringResource(R.string.voice_speaking)
                     else -> null
                 }
-                (mutedLabel ?: notice ?: approvalLabel ?: phaseLabel)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = inkColor().copy(alpha = 0.75f), textAlign = TextAlign.Center) }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    (mutedLabel ?: notice ?: approvalLabel ?: phaseLabel)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = inkColor().copy(alpha = 0.75f), textAlign = TextAlign.Center) }
+                    if (phase == VoicePhase.Waiting) {
+                        Text(
+                            stringResource(R.string.voice_cancel),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = inkColor().copy(alpha = 0.6f),
+                            modifier = Modifier.padding(top = 6.dp).clickable(onClick = ::cancelWaiting),
+                        )
+                    }
+                }
             }
             // Text out: the reply as a card (or that it is awaited).
             if (!interaction.speaksReply && (replyText != null || phase == VoicePhase.Waiting)) {
