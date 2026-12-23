@@ -2730,6 +2730,11 @@ class Storage(context: Context, account: String = "default") : com.sphinx.peel.e
         // hidden location updates as `isControl = 1` and clear their search `content` so they never
         // appear in unread counts, conversation previews, or in-chat search.
         private fun v27(db: SQLiteDatabase) {
+            val hasMessage = db.rawQuery(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'message'",
+                null,
+            ).use { it.moveToFirst() }
+            if (!hasMessage) return
             val ids = mutableListOf<Long>()
             db.rawQuery(
                 """
