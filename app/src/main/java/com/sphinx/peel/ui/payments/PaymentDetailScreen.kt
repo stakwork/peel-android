@@ -5,6 +5,7 @@ import com.sphinx.peel.R
 import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +53,7 @@ import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /// A payment's detail (iOS `PaymentDetailScreen`): what it was and the
 /// amount, who it was with, a way to its chat, the message a fee was for,
@@ -94,7 +96,7 @@ private fun Top(item: PaymentItem, onOpenChat: (String) -> Unit) {
     val done = item.status == PaymentItem.Status.COMPLETE
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Column {
-            Text(item.headline, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText)
+            Text(stringResource(R.string.pay_item_headline, stringResource(item.headlineWhat), stringResource(item.headlineHow)), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText)
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     Sats.signed(item.amountMsat, item.incoming), fontSize = 34.sp, fontWeight = FontWeight.Bold,
@@ -106,8 +108,8 @@ private fun Top(item: PaymentItem, onOpenChat: (String) -> Unit) {
             }
         }
         Column {
-            Text(item.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = Theme.colors.text)
-            Text(item.context, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText)
+            Text(item.title.text(), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = Theme.colors.text)
+            Text(item.context.text(), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText)
         }
         item.chat?.let { chat ->
             OutlinedButton(onClick = { onOpenChat(chat) }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
@@ -175,7 +177,7 @@ private fun Facts(item: PaymentItem) {
                 Text(statusText, color = if (settled) Theme.colors.confirmed else Theme.colors.text)
             }
         }
-        FactBlock(stringResource(R.string.pay_fact_when)) { Text(moment(item.ts), color = Theme.colors.text) }
+        FactBlock(stringResource(R.string.pay_fact_when)) { Text(moment(item.ts, is24Hour = DateFormat.is24HourFormat(context)), color = Theme.colors.text) }
         FactBlock(stringResource(R.string.pay_fact_amount)) {
             Text("${Sats.format(item.amountMsat)} · ${NumberFormat.getIntegerInstance().format(item.amountMsat)} msat", color = Theme.colors.text)
         }
@@ -204,12 +206,13 @@ private fun FactBlock(label: String, value: @Composable () -> Unit) {
 internal fun quotedTime(ts: Long, locale: Locale = Locale.getDefault()): String =
     SimpleDateFormat("EEE HH:mm", locale).format(Date(ts))
 
-/// iOS `Formatting.moment(seconds: true)`: "Wednesday, 4 November 2026 at 11:22:50".
-internal fun moment(ts: Long, locale: Locale = Locale.getDefault(), zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
-    val date = SimpleDateFormat("EEEE, d MMMM yyyy", locale).apply { timeZone = zone }.format(Date(ts))
-    val time = SimpleDateFormat("HH:mm:ss", locale).apply { timeZone = zone }.format(Date(ts))
-    return "$date at $time"
-}
+/// iOS `Formatting.moment(seconds: true)`: the day and time in full, "miércoles, 4 de noviembre de 2026, 11:22:50".
+internal fun moment(ts: Long, is24Hour: Boolean, locale: Locale = Locale.getDefault(), zone: TimeZone = TimeZone.getDefault()): String =
+    localized(ts, if (is24Hour) "EEEEdMMMMyHHmmss" else "EEEEdMMMMyhmmss", locale, zone)
+
+/// The parts of a date [skeleton] names, in the order and with the words [locale] writes them (iOS `Date.formatted`).
+internal fun localized(ts: Long, skeleton: String, locale: Locale = Locale.getDefault(), zone: TimeZone = TimeZone.getDefault()): String =
+    SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale).apply { timeZone = zone }.format(Date(ts))
 
 private fun copy(context: Context, text: String, label: String, copied: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

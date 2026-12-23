@@ -260,11 +260,11 @@ private fun PaymentRow(item: PaymentItem, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(item.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+            Text(item.title.text(), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
                 color = if (waiting) Theme.colors.secondaryText else Theme.colors.text, maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textDecoration = if (item.status == PaymentItem.Status.FAILED) TextDecoration.LineThrough else null)
-            Text(item.failure?.let { stringResource(it.stringRes()) } ?: item.subtitle, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(item.failure?.let { stringResource(it.stringRes()) } ?: item.subtitle.text(), style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         Column(horizontalAlignment = Alignment.End) {
@@ -274,7 +274,7 @@ private fun PaymentRow(item: PaymentItem, modifier: Modifier = Modifier) {
                 color = if (faded) Theme.colors.secondaryText else if (item.incoming) Theme.colors.confirmed else Theme.colors.text,
                 textDecoration = if (item.status == PaymentItem.Status.FAILED) TextDecoration.LineThrough else null,
             )
-            Text(item.timeWithStatus(timeOf(item.ts)), style = MaterialTheme.typography.labelSmall, color = Theme.colors.secondaryText)
+            Text(item.timeWithStatus(timeOf(item.ts)).text(), style = MaterialTheme.typography.labelSmall, color = Theme.colors.secondaryText)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Theme.colors.secondaryText, modifier = Modifier.size(20.dp))
     }
@@ -283,7 +283,7 @@ private fun PaymentRow(item: PaymentItem, modifier: Modifier = Modifier) {
 
 private fun timeOf(ts: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ts))
 
-/// iOS `Formatting.dayHeading`: "Today", "Yesterday", else "Monday 3 November".
+/// iOS `Formatting.dayHeading`: "Today", "Yesterday", else the weekday and date, "lunes, 3 de noviembre".
 private fun dayHeading(dayMs: Long, today: String, yesterday: String): String {
     val now = java.util.Calendar.getInstance()
     val day = java.util.Calendar.getInstance().apply { timeInMillis = dayMs }
@@ -292,7 +292,7 @@ private fun dayHeading(dayMs: Long, today: String, yesterday: String): String {
     return when (ymd(day)) {
         ymd(now) -> today
         ymd(yesterdayDate) -> yesterday
-        else -> java.text.SimpleDateFormat("EEEE d MMMM", java.util.Locale.getDefault()).format(Date(dayMs))
+        else -> localized(dayMs, "EEEEdMMMM")
     }
 }
 

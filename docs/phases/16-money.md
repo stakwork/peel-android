@@ -41,3 +41,12 @@ other payment, where PeelCore refuses both.
   copies it ("Details"), and the diagnostics log it (`send failed: …`). Two
   cases never say that nothing was sent: an invoice already paid, and one
   whose earlier payment is still open. Test: `PaymentFailureTest`.
+- 2026-12-23: the labels on the Payments list and a payment's page follow the
+  phone's language. `PaymentItem` still decides what to say, but gives a
+  `PaymentWords` (a string resource and the chat's name or time that goes in
+  it, or a name or note as it is) which the composables turn into text
+  (`PaymentWords.text`). The words are Peel's own (`Shared.xcstrings`). The
+  page's date and the list's day headings are written the language's own way
+  (`localized`, iOS `Date.formatted`), not in a fixed English order with "at";
+  the page's time follows the phone's 12 or 24 hour setting, as the list's does.
+  Tests: `PaymentItemsTest`, `PaymentDetailUiTest`.
