@@ -134,4 +134,22 @@
     <string name="conv_member_you_declined">Rechazaste una solicitud para unirse</string>
     <string name="conv_member_owner_declined">El propietario rechazó tu solicitud para unirte</string>
     <string name="conv_tribe_owner_deleted">El propietario eliminó esta tribu</string>
+    <string name="conv_location">Ubicación</string>
+    <string name="conv_shared_location">Ubicación compartida</string>
+    <string name="conv_location_open_map">Abrir mapa en pantalla completa</string>
+    <string name="conv_location_open_in_maps">Abrir en Mapas</string>
+    <string name="conv_location_recenter">Centrar mapa</string>
+    <string name="conv_location_share_title">Compartir ubicación</string>
+    <string name="conv_location_finding">Buscando tu ubicación…</string>
+    <string name="conv_location_permission_off">El acceso a la ubicación está desactivado</string>
+    <string name="conv_location_permission_body">Permite que Peel acceda a tu ubicación mientras usas la app en Ajustes para compartir dónde estás.</string>
+    <string name="conv_location_services_off">Los servicios de ubicación están desactivados</string>
+    <string name="conv_location_services_body">Activa la ubicación en los Ajustes de tu dispositivo para compartir dónde estás.</string>
+    <string name="conv_location_open_settings">Abrir Ajustes</string>
+    <string name="conv_location_try_again">Reintentar</string>
+    <string name="conv_location_failed_title">No se pudo obtener tu ubicación</string>
+    <string name="conv_location_approximate">Ubicación aproximada</string>
+    <string name="conv_location_current">Ubicación actual</string>
+    <string name="conv_location_refresh">Actualizar ubicación</string>
+    <string name="conv_location_send">Enviar ubicación</string>
 </resources>

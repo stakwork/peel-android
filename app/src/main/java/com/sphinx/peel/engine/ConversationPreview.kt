@@ -33,7 +33,11 @@ object ConversationPreview {
         val json = body?.let { runCatching { JSONObject(it) }.getOrNull() }
         val content = json?.optString("content")?.takeIf { it.isNotEmpty() }
         val mediaType = json?.optString("mediaType")?.takeIf { it.isNotEmpty() }
-        val text = text(type, content, mediaType, deleted)
+        val text = if (!deleted && type == TEXT_MESSAGE_TYPE && LocationPayload.read(body) != null) {
+            LocationPayload.PREVIEW_TEXT
+        } else {
+            text(type, content, mediaType, deleted)
+        }
         if (text.isEmpty()) return null
         if (fromMe == true) return "You: $text"
         // In a tribe, who said it; a contact's row is theirs alone.
@@ -50,6 +54,7 @@ object ConversationPreview {
     /// with a known filename, else "Photo"/"Video"/"Voice message"/"File").
     fun messageText(type: Int, body: String?, deleted: Boolean, fileName: String? = null): String {
         if (deleted) return "Message deleted"
+        if (type == TEXT_MESSAGE_TYPE && LocationPayload.read(body) != null) return LocationPayload.PREVIEW_TEXT
         val json = body?.let { runCatching { JSONObject(it) }.getOrNull() }
         fun field(key: String): String? =
             if (json == null || json.isNull(key)) null else json.optString(key).takeIf { it.isNotEmpty() }

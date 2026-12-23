@@ -1147,13 +1147,44 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         }
     }
 
-    private suspend fun sendMessageNow(chat: String, text: String, isTribe: Boolean, replyTo: String?, inThread: String?): MessageRow {
+    /// Sends a location message to a contact or a tribe as a standard text
+    /// message with `metadata.peel.location` (merged with any `tz` metadata)
+    /// and a human-readable fallback in `content`.
+    suspend fun sendLocation(
+        chat: String,
+        location: LocationPayload,
+        isTribe: Boolean,
+        replyTo: String? = null,
+        inThread: String? = null,
+    ): MessageRow {
+        Diagnostics.setAction(DiagnosticEvent.Action.send)
+        try {
+            val metadata = location.metadataJson(baseMetadata = timeZoneMetadata(chat, isTribe))
+            return sendMessageNow(chat, location.fallbackText, isTribe, replyTo, inThread, metadataOverride = metadata)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Diagnostics.note(ErrorKinds.of(e), e.message)
+            throw e
+        } finally {
+            Diagnostics.setAction(DiagnosticEvent.Action.other)
+        }
+    }
+
+    private suspend fun sendMessageNow(
+        chat: String,
+        text: String,
+        isTribe: Boolean,
+        replyTo: String?,
+        inThread: String?,
+        metadataOverride: String? = null,
+    ): MessageRow {
         check(transport != null) { "Not connected." }
         val amountMsat = if (isTribe) tribeMessageAmountMsat(chat) else 0L
         val body = JSONObject().put("content", text).apply {
             if (replyTo != null) put("replyUuid", replyTo)
             if (inThread != null) put("threadUuid", inThread)
-            timeZoneMetadata(chat, isTribe)?.let { put("metadata", it) }
+            (metadataOverride ?: timeZoneMetadata(chat, isTribe))?.let { put("metadata", it) }
         }.toString()
         val (myAlias, myPhoto) = sentIdentity(chat, isTribe)
         val result = run { time, stateBytes ->
