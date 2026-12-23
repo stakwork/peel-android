@@ -30,3 +30,14 @@ other payment, where PeelCore refuses both.
   (`storeMessages` → `storeMoney`); one such request at a time (`moneyLock`).
 - Tests: `SatsTest`, `PaymentRulesTest`, `PaymentInputTest`, `InvoiceTest`
   (Robolectric only for `org.json`), `StorageMoneyTest`, `PaymentItemsTest`.
+- 2026-12-23: a failed payment showed the Lightning node's whole error
+  (`status: Unknown, message: "Error calling method Pay: RpcError { code:
+  Some(209), …`) on the pay screen, in the history row and on the detail page.
+  It filled the pay screen and pushed "Nothing was sent" and the button off it.
+  `engine/PaymentFailure.kt` reads that text into one of six cases, by Core
+  Lightning's code when there is one, else by the server's own words, and the
+  screens show the case's words: "Couldn't reach them. Nothing was sent." The
+  raw text is still stored, so an old failure reads right too; the detail page
+  copies it ("Details"), and the diagnostics log it (`send failed: …`). Two
+  cases never say that nothing was sent: an invoice already paid, and one
+  whose earlier payment is still open. Test: `PaymentFailureTest`.

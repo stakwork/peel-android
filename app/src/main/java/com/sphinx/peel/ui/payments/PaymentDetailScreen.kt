@@ -155,14 +155,16 @@ private fun Facts(item: PaymentItem) {
     val context = LocalContext.current
     val hashLabel = stringResource(R.string.pay_fact_hash)
     val hashCopied = stringResource(R.string.pay_hash_copied)
+    val detailsLabel = stringResource(R.string.pay_fact_details)
+    val detailsCopied = stringResource(R.string.pay_details_copied)
     val (statusText, statusIcon, settled) = when (item.status) {
         PaymentItem.Status.COMPLETE -> Triple(stringResource(if (item.incoming) R.string.pay_status_received else R.string.pay_status_settled), Icons.Filled.Check, true)
         PaymentItem.Status.PENDING ->
             Triple(if (item.isToContact) stringResource(R.string.pay_waiting_online, item.chatName ?: stringResource(R.string.pay_them)) else stringResource(R.string.pay_status_pending), Icons.Filled.Schedule, false)
         PaymentItem.Status.FAILED ->
             Triple(
-                if (item.incoming) item.error ?: stringResource(R.string.pay_not_received)
-                else item.error?.let { stringResource(R.string.pay_failed_with, it) } ?: stringResource(R.string.pay_failed_plain),
+                if (item.incoming) stringResource(R.string.pay_not_received)
+                else stringResource(item.failure?.stringRes() ?: R.string.pay_failed_plain),
                 Icons.Filled.Close, false)
     }
     Card("") {
@@ -176,6 +178,11 @@ private fun Facts(item: PaymentItem) {
         FactBlock(stringResource(R.string.pay_fact_when)) { Text(moment(item.ts), color = Theme.colors.text) }
         FactBlock(stringResource(R.string.pay_fact_amount)) {
             Text("${Sats.format(item.amountMsat)} · ${NumberFormat.getIntegerInstance().format(item.amountMsat)} msat", color = Theme.colors.text)
+        }
+        item.error?.takeIf { item.status == PaymentItem.Status.FAILED }?.let { details ->
+            FactBlock(detailsLabel) {
+                OutlinedButton(onClick = { copy(context, details, detailsLabel, detailsCopied) }) { Text(stringResource(R.string.pay_copy)) }
+            }
         }
         FactBlock(hashLabel) {
             Row(verticalAlignment = Alignment.CenterVertically) {

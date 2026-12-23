@@ -39,8 +39,9 @@
     <string name="pay_expires_at">%1$s</string>
     <string name="pay_paying_pending">正在支付… 在服务器返回结果前会保持待处理状态，且绝不会重复发送。</string>
     <string name="pay_receive_sats">接收 sats</string>
-    <string name="pay_last_try_failed">上次尝试失败（%1$s）。未发送任何款项。</string>
-    <string name="pay_failed_word">失败</string>
+    <string name="pay_failure_unreachable">无法联系到对方。未发送任何款项。</string>
+    <string name="pay_failure_balance_too_low">余额不足。未发送任何款项。</string>
+    <string name="pay_failure_other">付款失败。未发送任何款项。</string>
     <string name="pay_routing_fee">路由手续费将另行计算。</string>
     <string name="pay_paying">正在支付…</string>
     <string name="pay_pay_amount">支付 %1$s</string>
@@ -98,13 +99,14 @@
     <string name="pay_waiting_online">等待 %1$s 上线，无法取消</string>
     <string name="pay_status_pending">处理中</string>
     <string name="pay_not_received">未收到</string>
-    <string name="pay_failed_with">失败：%1$s，未发送任何款项</string>
     <string name="pay_failed_plain">失败，未发送任何款项</string>
     <string name="pay_fact_status">状态</string>
     <string name="pay_fact_when">时间</string>
     <string name="pay_fact_amount">金额</string>
     <string name="pay_fact_hash">支付哈希</string>
     <string name="pay_hash_copied">已复制支付哈希</string>
+    <string name="pay_fact_details">详情</string>
+    <string name="pay_details_copied">已复制详情</string>
     <string name="pay_problem_no_amount">此账单未指定金额，无法在此支付。</string>
     <string name="pay_problem_expired">此账单已过期。未支付任何款项。</string>
     <string name="pay_problem_own">这是你自己的账单。</string>

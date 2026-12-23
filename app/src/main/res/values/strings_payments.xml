@@ -39,8 +39,9 @@
     <string name="pay_expires_at">At %1$s</string>
     <string name="pay_paying_pending">Paying… It stays pending until the server says how it went, and is never sent twice.</string>
     <string name="pay_receive_sats">Receive sats</string>
-    <string name="pay_last_try_failed">Last try failed (%1$s). Nothing was sent.</string>
-    <string name="pay_failed_word">failed</string>
+    <string name="pay_failure_unreachable">Couldn\'t reach them. Nothing was sent.</string>
+    <string name="pay_failure_balance_too_low">Your balance is too low. Nothing was sent.</string>
+    <string name="pay_failure_other">The payment failed. Nothing was sent.</string>
     <string name="pay_routing_fee">The routing fee is added on top.</string>
     <string name="pay_paying">Paying…</string>
     <string name="pay_pay_amount">Pay %1$s</string>
@@ -98,13 +99,14 @@
     <string name="pay_waiting_online">Waiting for %1$s to come online, can\'t be cancelled</string>
     <string name="pay_status_pending">Pending</string>
     <string name="pay_not_received">Not received</string>
-    <string name="pay_failed_with">Failed: %1$s, nothing was sent</string>
     <string name="pay_failed_plain">Failed, nothing was sent</string>
     <string name="pay_fact_status">Status</string>
     <string name="pay_fact_when">When</string>
     <string name="pay_fact_amount">Amount</string>
     <string name="pay_fact_hash">Payment hash</string>
     <string name="pay_hash_copied">Payment hash copied</string>
+    <string name="pay_fact_details">Details</string>
+    <string name="pay_details_copied">Details copied</string>
     <string name="pay_problem_no_amount">This invoice names no amount, so it can\'t be paid here.</string>
     <string name="pay_problem_expired">This invoice has expired. Nothing was paid.</string>
     <string name="pay_problem_own">This is your own invoice.</string>
