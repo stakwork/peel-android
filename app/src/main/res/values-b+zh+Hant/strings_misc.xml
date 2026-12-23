@@ -199,6 +199,7 @@
     <string name="misc_notif_payments">付款</string>
     <string name="misc_notif_calls">通話</string>
     <string name="misc_notif_ongoing">正在通話</string>
+    <string name="misc_notif_live_location_channel">即時位置</string>
     <string name="misc_notif_started_call">發起了通話</string>
     <string name="misc_notif_join">加入</string>
     <string name="misc_notif_new_messages">你有新訊息</string>

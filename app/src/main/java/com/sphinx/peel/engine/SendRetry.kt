@@ -71,8 +71,10 @@ object SendRetry {
     /// One of ours that a reconnect may send again by itself, once: retryable,
     /// never sent again that way, first sent at most an hour ago, carrying no
     /// sats (`Message.isAutoResendable`). Never in a tribe: the caller checks.
+    /// Excludes `live_update` events so stale coordinates are never auto-resent on reconnect.
     fun isAutoResendable(row: MessageRow, now: Long): Boolean {
         if (!isRetryable(row, now) || row.autoResentAt != null || (row.msat ?: 0) != 0L) return false
+        if (LocationPayload.fromMessage(row.type, row.deleted, row.body)?.kind == LocationPayload.Kind.LIVE_UPDATE) return false
         return now - firstSent(row) <= AUTO_RESEND_WINDOW_MS
     }
 

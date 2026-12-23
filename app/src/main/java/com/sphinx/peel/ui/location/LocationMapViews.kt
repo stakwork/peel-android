@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.LocationOn
@@ -40,10 +41,13 @@ import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +55,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -58,9 +63,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,13 +90,17 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.sphinx.peel.BuildConfig
 import com.sphinx.peel.R
+import com.sphinx.peel.engine.LiveLocationState
 import com.sphinx.peel.engine.LocationPayload
 import com.sphinx.peel.engine.OsmTileMath
+import com.sphinx.peel.location.ActiveLiveSession
+import com.sphinx.peel.location.LiveLocationDuration
 import com.sphinx.peel.ui.theme.Theme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -105,6 +116,7 @@ import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -139,6 +151,10 @@ private const val OSM_RASTER_STYLE_JSON = """
 private const val PIN_SOURCE_ID = "peel-location-pin-source"
 private const val PIN_HALO_LAYER_ID = "peel-location-pin-halo"
 private const val PIN_DOT_LAYER_ID = "peel-location-pin-dot"
+private const val USER_LOC_SOURCE_ID = "peel-user-location-source"
+private const val USER_LOC_PULSE_LAYER_ID = "peel-user-location-pulse"
+private const val USER_LOC_HALO_LAYER_ID = "peel-user-location-halo"
+private const val USER_LOC_DOT_LAYER_ID = "peel-user-location-dot"
 
 private val osmHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
@@ -245,13 +261,19 @@ object LocationSnapshotCache {
 
 /// Opens a shared location in the device's installed maps app via Android's `geo:` intent,
 /// falling back to OpenStreetMap in the browser if no maps app handles `geo:`.
-fun openInMapsApp(context: Context, location: LocationPayload, fallbackLabel: String? = null) {
-    val geoUri = location.geoUri(fallbackLabel) ?: return
+fun openInMapsApp(
+    context: Context,
+    location: LocationPayload,
+    fallbackLabel: String? = null,
+    liveState: LiveLocationState? = null,
+) {
+    val label = location.displayLabel ?: fallbackLabel
+    val geoUri = liveState?.geoUri(label) ?: location.geoUri(fallbackLabel) ?: return
+    val (lat, lng) = liveState?.coordinates ?: location.coordinates ?: return
     val geoIntent = Intent(Intent.ACTION_VIEW, Uri.parse(geoUri))
     try {
         context.startActivity(geoIntent)
     } catch (_: ActivityNotFoundException) {
-        val (lat, lng) = location.coordinates ?: return
         val webUri = String.format(
             Locale.US,
             "https://www.openstreetmap.org/?mlat=%.6f&mlon=%.6f#map=16/%.6f/%.6f",
@@ -264,14 +286,54 @@ fun openInMapsApp(context: Context, location: LocationPayload, fallbackLabel: St
     }
 }
 
+@Composable
+private fun rememberLiveTick(active: Boolean, intervalMs: Long = 15_000L): Long {
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(active, intervalMs) {
+        nowMs = System.currentTimeMillis()
+        while (active) {
+            delay(intervalMs)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    return nowMs
+}
+
+@Composable
+private fun liveBadgeLabel(liveState: LiveLocationState?, nowMs: Long): String {
+    if (liveState == null) return stringResource(R.string.conv_location_live_title)
+    if (!liveState.isActive(nowMs)) return stringResource(R.string.conv_location_live_ended)
+    val remainingSec = liveState.remainingSeconds(nowMs)
+    if (remainingSec < 60.0) return stringResource(R.string.conv_location_live_badge_lt_1m)
+    val totalMinutes = Math.ceil(remainingSec / 60.0).toInt()
+    if (totalMinutes < 60) return stringResource(R.string.conv_location_live_badge_mins, totalMinutes)
+    val hours = totalMinutes / 60
+    val mins = totalMinutes % 60
+    return if (mins == 0) {
+        stringResource(R.string.conv_location_live_badge_hrs, hours)
+    } else {
+        stringResource(R.string.conv_location_live_badge_hrs_mins, hours, mins)
+    }
+}
+
+@Composable
+private fun durationLabel(duration: LiveLocationDuration): String = when (duration) {
+    LiveLocationDuration.MINUTES_15 -> stringResource(R.string.conv_location_duration_15m)
+    LiveLocationDuration.HOUR_1 -> stringResource(R.string.conv_location_duration_1h)
+    LiveLocationDuration.HOURS_8 -> stringResource(R.string.conv_location_duration_8h)
+}
+
 /// Interactive MapLibre view backed by OpenStreetMap raster tiles (zero Google Play Services).
-/// Properly manages the native [MapView] lifecycle and draws a pin marker at `(lat, lng)`.
+/// Properly manages the native [MapView] lifecycle, draws a pin marker at `(lat, lng)`, and
+/// optionally draws a blue user-location dot at `(userLat, userLng)`.
 @Composable
 fun MapLibreMapView(
     lat: Double,
     lng: Double,
     zoom: Double = 15.0,
     recenterNonce: Int = 0,
+    userLat: Double? = null,
+    userLng: Double? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -291,6 +353,14 @@ fun MapLibreMapView(
         }
         return
     }
+
+    val latestUserCoords by rememberUpdatedState(
+        if (userLat != null && userLng != null && LocationPayload.isValidCoordinate(userLat, userLng)) {
+            userLat to userLng
+        } else {
+            null
+        },
+    )
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val mapView = remember {
@@ -340,6 +410,31 @@ fun MapLibreMapView(
                 existingStyle.getSourceAs<GeoJsonSource>(PIN_SOURCE_ID)?.setGeoJson(pinFeature)
             } else {
                 map.setStyle(Style.Builder().fromJson(OSM_RASTER_STYLE_JSON)) { style ->
+                    val userCollection = latestUserCoords?.let { (uLat, uLng) ->
+                        FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(uLng, uLat)))
+                    } ?: FeatureCollection.fromFeatures(emptyArray())
+                    style.addSource(GeoJsonSource(USER_LOC_SOURCE_ID, userCollection))
+                    style.addLayer(
+                        CircleLayer(USER_LOC_PULSE_LAYER_ID, USER_LOC_SOURCE_ID).withProperties(
+                            PropertyFactory.circleRadius(18f),
+                            PropertyFactory.circleColor("#331976D2"),
+                        ),
+                    )
+                    style.addLayer(
+                        CircleLayer(USER_LOC_HALO_LAYER_ID, USER_LOC_SOURCE_ID).withProperties(
+                            PropertyFactory.circleRadius(9.5f),
+                            PropertyFactory.circleColor("#FFFFFF"),
+                            PropertyFactory.circleStrokeColor("#33000000"),
+                            PropertyFactory.circleStrokeWidth(1.5f),
+                        ),
+                    )
+                    style.addLayer(
+                        CircleLayer(USER_LOC_DOT_LAYER_ID, USER_LOC_SOURCE_ID).withProperties(
+                            PropertyFactory.circleRadius(6.5f),
+                            PropertyFactory.circleColor("#1976D2"),
+                        ),
+                    )
+
                     val source = GeoJsonSource(PIN_SOURCE_ID, pinFeature)
                     style.addSource(source)
                     style.addLayer(
@@ -361,134 +456,216 @@ fun MapLibreMapView(
         }
     }
 
+    LaunchedEffect(mapView, userLat, userLng) {
+        mapView.getMapAsync { map ->
+            val style = map.style
+            if (style != null && style.isFullyLoaded) {
+                val collection = if (userLat != null && userLng != null && LocationPayload.isValidCoordinate(userLat, userLng)) {
+                    FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(userLng, userLat)))
+                } else {
+                    FeatureCollection.fromFeatures(emptyArray())
+                }
+                style.getSourceAs<GeoJsonSource>(USER_LOC_SOURCE_ID)?.setGeoJson(collection)
+            }
+        }
+    }
+
     AndroidView(
         factory = { mapView },
         modifier = modifier,
     )
 }
 
-/// Inline OpenStreetMap preview card shown in a chat bubble for a shared location.
+/// Inline OpenStreetMap preview card shown in a chat bubble for a shared or live location.
 /// Tapping opens [LocationMapViewerDialog].
 @Composable
 fun LocationCardView(
     location: LocationPayload,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    liveState: LiveLocationState? = null,
+    onStop: (() -> Unit)? = null,
 ) {
-    val coords = location.coordinates ?: return
+    val coords = liveState?.coordinates ?: location.coordinates ?: return
     val (lat, lng) = coords
-    var snapshot by remember(lat, lng) { mutableStateOf(LocationSnapshotCache.cached(lat, lng)) }
-    var loaded by remember(lat, lng) { mutableStateOf(snapshot != null) }
+    val isLive = location.isLive || liveState != null
+    val nowMs = rememberLiveTick(active = isLive && (liveState?.isActive() ?: true))
+    val isActiveLive = isLive && (liveState?.isActive(nowMs) ?: false)
 
-    LaunchedEffect(lat, lng) {
-        if (snapshot == null) {
-            snapshot = LocationSnapshotCache.snapshot(lat, lng)
+    var snapshot by remember(location.id) { mutableStateOf(LocationSnapshotCache.cached(lat, lng)) }
+    var loaded by remember(location.id) { mutableStateOf(snapshot != null) }
+
+    LaunchedEffect(location.id, lat, lng) {
+        val cached = LocationSnapshotCache.cached(lat, lng)
+        if (cached != null) {
+            snapshot = cached
+            loaded = true
+        } else {
+            val rendered = LocationSnapshotCache.snapshot(lat, lng)
+            if (rendered != null) snapshot = rendered
             loaded = true
         }
     }
 
     val shape = RoundedCornerShape(12.dp)
-    val title = location.displayLabel ?: stringResource(R.string.conv_shared_location)
-    val formattedCoords = location.formattedCoordinates
+    val title = when {
+        isLive && isActiveLive -> stringResource(R.string.conv_location_live_title)
+        isLive -> stringResource(R.string.conv_location_live_ended)
+        else -> location.displayLabel ?: stringResource(R.string.conv_shared_location)
+    }
+    val formattedCoords = liveState?.formattedCoordinates ?: location.formattedCoordinates
+    val pinTint = if (isLive) Color(0xFF1976D2) else Color(0xFFE53935)
 
     Column(
         modifier = modifier
             .width(260.dp)
             .clip(shape)
             .border(1.dp, Theme.colors.divider, shape)
-            .background(Theme.colors.fieldFill)
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.conv_location_open_map), onClick = onClick),
+            .background(Theme.colors.fieldFill),
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(148.dp)
-                .background(Theme.colors.fieldFill),
-            contentAlignment = Alignment.Center,
+                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.conv_location_open_map), onClick = onClick),
         ) {
-            val bmp = snapshot
-            if (bmp != null) {
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else if (!loaded) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
-                    strokeWidth = 2.dp,
-                    color = Theme.colors.secondaryText,
-                )
-            }
-
-            // Centered pin marker matching iOS LocationCardView.
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.92f)),
+                    .fillMaxWidth()
+                    .height(148.dp)
+                    .background(Theme.colors.fieldFill),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    Icons.Filled.LocationOn,
-                    contentDescription = null,
-                    tint = Color(0xFFE53935),
-                    modifier = Modifier.size(26.dp),
+                val bmp = snapshot
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else if (!loaded) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.dp,
+                        color = Theme.colors.secondaryText,
+                    )
+                }
+
+                // Centered pin marker matching iOS LocationCardView.
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.92f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.LocationOn,
+                        contentDescription = null,
+                        tint = pinTint,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+
+                if (isLive) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Theme.colors.background.copy(alpha = 0.9f))
+                            .border(0.75.dp, Theme.colors.divider, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (isActiveLive) Color(0xFF2E7D32) else Theme.colors.secondaryText),
+                        )
+                        Text(
+                            text = liveBadgeLabel(liveState, nowMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Theme.colors.text,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                Text(
+                    text = "© OpenStreetMap",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
                 )
             }
 
-            Text(
-                text = "© OpenStreetMap",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
+            Row(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .padding(horizontal = 5.dp, vertical = 1.dp),
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Theme.colors.background)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Theme.colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (formattedCoords != null) {
+                    .fillMaxWidth()
+                    .background(Theme.colors.background)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
                     Text(
-                        text = formattedCoords,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Theme.colors.secondaryText,
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Theme.colors.text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (formattedCoords != null) {
+                        Text(
+                            text = formattedCoords,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Theme.colors.secondaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
+                Icon(
+                    Icons.Filled.Map,
+                    contentDescription = stringResource(R.string.conv_location_open_map),
+                    tint = Theme.colors.secondaryText,
+                    modifier = Modifier.size(18.dp),
+                )
             }
-            Icon(
-                Icons.Filled.Map,
-                contentDescription = stringResource(R.string.conv_location_open_map),
-                tint = Theme.colors.secondaryText,
-                modifier = Modifier.size(18.dp),
-            )
+        }
+
+        if (isLive && onStop != null && isActiveLive) {
+            HorizontalDivider(color = Theme.colors.divider)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Theme.colors.background)
+                    .clickable(role = Role.Button, onClick = onStop)
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.conv_location_stop_sharing),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Theme.colors.destructive,
+                )
+            }
         }
     }
 }
 
-/// Full-screen interactive MapLibre map viewer for a shared location, with an icon button
+/// Full-screen interactive MapLibre map viewer for a shared or live location, with an icon button
 /// to hand the pin off to the phone's installed maps app via Android's `geo:` intent.
 @Composable
 fun LocationMapViewerDialog(
@@ -496,11 +673,50 @@ fun LocationMapViewerDialog(
     sender: String,
     timeLabel: String?,
     onDismiss: () -> Unit,
+    liveState: LiveLocationState? = null,
 ) {
-    val coords = location.coordinates ?: return
+    val coords = liveState?.coordinates ?: location.coordinates ?: return
     val (lat, lng) = coords
+    val isLive = location.isLive || liveState != null
+    val nowMs = rememberLiveTick(active = isLive && (liveState?.isActive() ?: true))
+    val isActiveLive = isLive && (liveState?.isActive(nowMs) ?: false)
     val context = LocalContext.current
     var recenterNonce by remember { mutableIntStateOf(0) }
+    var hasLocationPermission by remember { mutableStateOf(CurrentLocationFetcher.hasAnyPermission(context)) }
+    var userFix by remember { mutableStateOf<LocationFix?>(null) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { granted ->
+        hasLocationPermission = granted[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            granted[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+            CurrentLocationFetcher.hasAnyPermission(context)
+    }
+
+    LaunchedEffect(Unit) {
+        if (!hasLocationPermission) {
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        }
+    }
+
+    DisposableEffect(context, hasLocationPermission) {
+        if (!hasLocationPermission) {
+            userFix = null
+            onDispose {}
+        } else {
+            val stop = CurrentLocationFetcher.observe(context) { fix -> userFix = fix }
+            onDispose { stop?.invoke() }
+        }
+    }
+
+    val updatedTimeLabel = remember(liveState?.updatedAt, timeLabel) {
+        liveState?.updatedAt?.let { android.text.format.DateFormat.getTimeFormat(context).format(it) } ?: timeLabel
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -515,6 +731,8 @@ fun LocationMapViewerDialog(
                 lng = lng,
                 zoom = 15.5,
                 recenterNonce = recenterNonce,
+                userLat = userFix?.lat,
+                userLng = userFix?.lng,
                 modifier = Modifier.fillMaxSize(),
             )
 
@@ -535,18 +753,47 @@ fun LocationMapViewerDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(
-                            text = location.displayLabel ?: sender,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Theme.colors.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = location.displayLabel ?: sender,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Theme.colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (isLive) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Theme.colors.fieldFill)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isActiveLive) Color(0xFF2E7D32) else Theme.colors.secondaryText),
+                                    )
+                                    Text(
+                                        text = liveBadgeLabel(liveState, nowMs),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isActiveLive) Theme.colors.text else Theme.colors.secondaryText,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                         val subtitleParts = buildList {
                             if (location.displayLabel != null) add(sender)
-                            if (!timeLabel.isNullOrBlank()) add(timeLabel)
-                            location.formattedCoordinates?.let { add(it) }
+                            if (!updatedTimeLabel.isNullOrBlank()) add(updatedTimeLabel)
+                            (liveState?.formattedCoordinates ?: location.formattedCoordinates)?.let { add(it) }
                         }
                         if (subtitleParts.isNotEmpty()) {
                             Text(
@@ -559,7 +806,7 @@ fun LocationMapViewerDialog(
                         }
                     }
 
-                    IconButton(onClick = { openInMapsApp(context, location, fallbackLabel = sender) }) {
+                    IconButton(onClick = { openInMapsApp(context, location, fallbackLabel = sender, liveState = liveState) }) {
                         Icon(
                             Icons.Filled.Map,
                             contentDescription = stringResource(R.string.conv_location_open_in_maps),
@@ -593,7 +840,8 @@ fun LocationMapViewerDialog(
     }
 }
 
-/// Quick map confirmation preview before sending a one-time current location pin.
+/// Map confirmation preview before sending a one-time current location pin or starting
+/// a live-location sharing session (15 min, 1 hour, or 8 hours).
 /// Requests foreground location permission (`ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION`)
 /// and fetches a one-shot fix via standard AOSP [android.location.LocationManager].
 @OptIn(ExperimentalMaterial3Api::class)
@@ -601,6 +849,9 @@ fun LocationMapViewerDialog(
 fun LocationConfirmDialog(
     onDismiss: () -> Unit,
     onSend: suspend (LocationPayload) -> Boolean,
+    isTribe: Boolean = false,
+    tribeMessageAmountMsat: Long = 0L,
+    onStartLive: (suspend (LocationFix, LiveLocationDuration) -> Boolean)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -608,6 +859,23 @@ fun LocationConfirmDialog(
     var sending by remember { mutableStateOf(false) }
     var fetchNonce by remember { mutableIntStateOf(0) }
     var permissionRequested by remember { mutableStateOf(false) }
+    var liveMode by remember { mutableStateOf(false) }
+    var selectedDuration by remember { mutableStateOf(LiveLocationDuration.HOUR_1) }
+    var pendingTribeConfirm by remember { mutableStateOf<Pair<LocationFix, LiveLocationDuration>?>(null) }
+
+    fun submit(fix: LocationFix, isLive: Boolean, duration: LiveLocationDuration) {
+        if (sending) return
+        sending = true
+        scope.launch {
+            val ok = if (isLive && onStartLive != null) {
+                onStartLive(fix, duration)
+            } else {
+                onSend(fix.toPayload())
+            }
+            sending = false
+            if (ok) onDismiss()
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -788,15 +1056,95 @@ fun LocationConfirmDialog(
                                         }
                                     }
 
+                                    if (onStartLive != null) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(Theme.colors.fieldFill)
+                                                .padding(3.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            SegmentChip(
+                                                label = stringResource(R.string.conv_location_mode_current),
+                                                selected = !liveMode,
+                                                onClick = { liveMode = false },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            SegmentChip(
+                                                label = stringResource(R.string.conv_location_mode_live),
+                                                selected = liveMode,
+                                                onClick = { liveMode = true },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+
+                                        if (liveMode) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Theme.colors.fieldFill)
+                                                    .padding(3.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                for (preset in LiveLocationDuration.entries) {
+                                                    SegmentChip(
+                                                        label = durationLabel(preset),
+                                                        selected = selectedDuration == preset,
+                                                        onClick = { selectedDuration = preset },
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                }
+                                            }
+
+                                            if (isTribe) {
+                                                val estimate = TribeLiveCostEstimate.calculate(selectedDuration, tribeMessageAmountMsat)
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(Theme.colors.fieldFill)
+                                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.Top,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Icon(
+                                                        Icons.Filled.Bolt,
+                                                        contentDescription = null,
+                                                        tint = Theme.colors.accent,
+                                                        modifier = Modifier.size(16.dp).padding(top = 2.dp),
+                                                    )
+                                                    Text(
+                                                        text = stringResource(
+                                                            R.string.conv_location_tribe_cost_notice,
+                                                            estimate.pricePerMsgSats,
+                                                            estimate.minSats,
+                                                            estimate.maxSats,
+                                                            durationLabel(selectedDuration),
+                                                        ),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Theme.colors.secondaryText,
+                                                    )
+                                                }
+                                            } else {
+                                                Text(
+                                                    text = stringResource(R.string.conv_location_live_background_note),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Theme.colors.secondaryText,
+                                                )
+                                            }
+                                        }
+                                    }
+
                                     Button(
                                         enabled = !sending,
                                         onClick = {
                                             if (sending) return@Button
-                                            sending = true
-                                            scope.launch {
-                                                val ok = onSend(fix.toPayload())
-                                                sending = false
-                                                if (ok) onDismiss()
+                                            if (liveMode && onStartLive != null && isTribe) {
+                                                pendingTribeConfirm = fix to selectedDuration
+                                            } else {
+                                                submit(fix, liveMode && onStartLive != null, selectedDuration)
                                             }
                                         },
                                         modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -809,14 +1157,20 @@ fun LocationConfirmDialog(
                                             )
                                         } else {
                                             Icon(
-                                                Icons.AutoMirrored.Filled.Send,
+                                                if (liveMode && onStartLive != null) Icons.Filled.LocationOn else Icons.AutoMirrored.Filled.Send,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(18.dp),
                                             )
                                         }
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            stringResource(R.string.conv_location_send),
+                                            stringResource(
+                                                when {
+                                                    liveMode && onStartLive != null -> R.string.conv_location_share_live
+                                                    onStartLive != null -> R.string.conv_location_send_current
+                                                    else -> R.string.conv_location_send
+                                                },
+                                            ),
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                     }
@@ -828,6 +1182,99 @@ fun LocationConfirmDialog(
             }
         }
     }
+
+    pendingTribeConfirm?.let { (fix, duration) ->
+        TribeLiveLocationConfirmDialog(
+            duration = duration,
+            tribeMessageAmountMsat = tribeMessageAmountMsat,
+            onDismiss = { pendingTribeConfirm = null },
+            onConfirm = {
+                pendingTribeConfirm = null
+                submit(fix, isLive = true, duration = duration)
+            },
+        )
+    }
+}
+
+/// Pure sat-spend estimate for sharing live location in a tribe, matching the tribe throttle
+/// (every 60 s moving >= 25 m, every 3 min stationary, plus 1 start + 1 stop message).
+data class TribeLiveCostEstimate(
+    val pricePerMsgSats: Int,
+    val minMsgs: Int,
+    val maxMsgs: Int,
+    val minSats: Int,
+    val maxSats: Int,
+) {
+    companion object {
+        private const val TRIBE_MIN_MSG_MSAT = 3_000L
+
+        fun calculate(duration: LiveLocationDuration, tribeMessageAmountMsat: Long): TribeLiveCostEstimate {
+            val perMsgMsat = maxOf(TRIBE_MIN_MSG_MSAT, tribeMessageAmountMsat)
+            val pricePerMsg = maxOf(1, ((perMsgMsat + 999L) / 1_000L).toInt())
+            val (minMsgs, maxMsgs) = duration.estimatedTribeMessageRange()
+            return TribeLiveCostEstimate(
+                pricePerMsgSats = pricePerMsg,
+                minMsgs = minMsgs,
+                maxMsgs = maxMsgs,
+                minSats = minMsgs * pricePerMsg,
+                maxSats = maxMsgs * pricePerMsg,
+            )
+        }
+    }
+}
+
+/// Re-confirmation dialog shown before starting live-location sharing in a tribe so the user
+/// explicitly approves the per-message sat cost, update cadence, and estimated total spend.
+@Composable
+fun TribeLiveLocationConfirmDialog(
+    duration: LiveLocationDuration,
+    tribeMessageAmountMsat: Long,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val estimate = remember(duration, tribeMessageAmountMsat) {
+        TribeLiveCostEstimate.calculate(duration, tribeMessageAmountMsat)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Theme.colors.background,
+        titleContentColor = Theme.colors.text,
+        textContentColor = Theme.colors.secondaryText,
+        title = {
+            Text(
+                text = stringResource(R.string.conv_location_tribe_confirm_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(
+                    R.string.conv_location_tribe_confirm_body,
+                    estimate.pricePerMsgSats,
+                    durationLabel(duration),
+                    estimate.minSats,
+                    estimate.maxSats,
+                    estimate.minMsgs,
+                    estimate.maxMsgs,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = stringResource(R.string.conv_location_share_live),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = stringResource(R.string.common_cancel))
+            }
+        },
+    )
 }
 
 private sealed interface ConfirmState {
@@ -894,4 +1341,99 @@ private fun openAppSettings(context: Context) {
 
 private fun openLocationSettings(context: Context) {
     runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+}
+
+@Composable
+private fun SegmentChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(34.dp),
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) Theme.colors.background else Color.Transparent,
+        shadowElevation = if (selected) 1.dp else 0.dp,
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) Theme.colors.text else Theme.colors.secondaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/// Top banner shown in a chat while this device is actively sharing live location in it.
+@Composable
+fun LiveLocationActiveBanner(
+    session: ActiveLiveSession,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val nowMs = rememberLiveTick(active = true, intervalMs = 1_000L)
+    val remainingSec = Math.ceil(session.remainingMillis(nowMs) / 1000.0).toInt().coerceAtLeast(0)
+    val hours = remainingSec / 3600
+    val mins = (remainingSec % 3600) / 60
+    val secs = remainingSec % 60
+    val clock = if (hours > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs)
+    } else {
+        String.format(Locale.US, "%d:%02d", mins, secs)
+    }
+
+    Column(modifier = modifier.fillMaxWidth().background(Theme.colors.fieldFill)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF2E7D32)),
+            )
+            Icon(
+                Icons.Filled.LocationOn,
+                contentDescription = null,
+                tint = Color(0xFF2E7D32),
+                modifier = Modifier.size(16.dp),
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.conv_location_live_sharing),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Theme.colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(R.string.conv_location_countdown_left, clock),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Theme.colors.secondaryText,
+                    maxLines = 1,
+                )
+            }
+            TextButton(
+                onClick = onStop,
+                colors = ButtonDefaults.textButtonColors(contentColor = Theme.colors.destructive),
+            ) {
+                Text(
+                    text = stringResource(R.string.conv_location_stop),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        HorizontalDivider(color = Theme.colors.divider)
+    }
 }

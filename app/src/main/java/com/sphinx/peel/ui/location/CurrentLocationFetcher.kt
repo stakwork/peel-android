@@ -122,6 +122,62 @@ object CurrentLocationFetcher {
         return LocationFetchResult.Failed("Timed out waiting for your location.")
     }
 
+    /// Starts foreground location updates using standard AOSP [LocationManager] (zero Google Play
+    /// Services). Emits a recent last-known fix immediately if available, then streams updates as
+    /// the device moves. Returns a stop handle that unregisters the listener, or `null` if location
+    /// permission is not granted or no enabled provider is available.
+    @SuppressLint("MissingPermission")
+    fun observe(
+        context: Context,
+        minTimeMs: Long = 5_000L,
+        minDistanceMeters: Float = 5f,
+        onFix: (LocationFix) -> Unit,
+    ): (() -> Unit)? {
+        val hasFine = hasFinePermission(context)
+        val hasCoarse = hasCoarsePermission(context)
+        if (!hasFine && !hasCoarse) return null
+
+        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !manager.isLocationEnabled) return null
+
+        val enabled = runCatching { manager.getProviders(true).toSet() }.getOrDefault(emptySet())
+        val providers = LocationProviderOrder.select(Build.VERSION.SDK_INT, enabled, hasFine)
+        if (providers.isEmpty()) return null
+
+        val approximate = !hasFine
+        val now = System.currentTimeMillis()
+        providers
+            .mapNotNull { provider -> runCatching { manager.getLastKnownLocation(provider) }.getOrNull() }
+            .filter { it.time > 0L && (now - it.time) in 0..MAX_LAST_KNOWN_AGE_MS }
+            .maxByOrNull { it.time }
+            ?.toValidFix(approximate)
+            ?.let(onFix)
+
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                location.toValidFix(approximate)?.let(onFix)
+            }
+
+            override fun onProviderDisabled(provider: String) = Unit
+        }
+        var registeredAny = false
+        for (provider in providers) {
+            val ok = runCatching {
+                manager.requestLocationUpdates(
+                    provider,
+                    minTimeMs,
+                    minDistanceMeters,
+                    listener,
+                    Looper.getMainLooper(),
+                )
+                true
+            }.getOrDefault(false)
+            if (ok) registeredAny = true
+        }
+        if (!registeredAny) return null
+        return { runCatching { manager.removeUpdates(listener) } }
+    }
+
     @SuppressLint("MissingPermission")
     private suspend fun requestSingle(
         context: Context,

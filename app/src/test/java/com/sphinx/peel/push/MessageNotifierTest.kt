@@ -66,4 +66,25 @@ class MessageNotifierTest {
         deliver(context, storage, row("dm", "old"), now + 10 * 60_000L)
         assertEquals(0, posted.size)
     }
+
+    @Test fun `live location start notifies while hidden live updates and stops never notify`() {
+        val liveStart = com.sphinx.peel.engine.LocationPayload.liveStart(
+            id = "sess-notif", lat = 37.7749, lng = -122.4194, ts = now, expiresAt = now + 3_600_000L, seq = 0,
+        )
+        val liveUpdate = com.sphinx.peel.engine.LocationPayload.liveUpdate(
+            id = "sess-notif", lat = 37.7759, lng = -122.4184, ts = now + 1000L, seq = 1,
+        )
+        val liveStop = com.sphinx.peel.engine.LocationPayload.liveStop(
+            id = "sess-notif", ts = now + 2000L, seq = 2,
+        )
+
+        deliver(context, storage, row("dm", liveUpdate.fallbackText, liveUpdate.metadataJson()), now)
+        deliver(context, storage, row("dm", liveStop.fallbackText, liveStop.metadataJson()), now)
+        deliver(context, storage, row("tribe", liveUpdate.fallbackText, liveUpdate.metadataJson()), now)
+        deliver(context, storage, row("tribe", liveStop.fallbackText, liveStop.metadataJson()), now)
+        assertEquals(0, posted.size)
+
+        deliver(context, storage, row("dm", liveStart.fallbackText, liveStart.metadataJson()), now)
+        assertEquals(1, posted.size)
+    }
 }

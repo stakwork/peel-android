@@ -25,6 +25,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- Screen share: the capture runs in LiveKit's own mediaProjection
          service (merged in from the SDK), which needs this permission. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
@@ -154,6 +155,16 @@
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="microphone|camera" />
+
+        <!-- Keeps an active live-location sharing session running in the background
+             while Peel is backgrounded or screen-locked, started from the foreground
+             with ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION (never ACCESS_BACKGROUND_LOCATION).
+             stopWithTask is false so a swipe from Recents reaches onTaskRemoved, which sends live_stop. -->
+        <service
+            android:name=".location.LocationShareService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="location" />
 
         <!-- Self-update's install session result (update/AndroidUpdate.kt, InstallResultReceiver): only the system's
              PackageInstaller sends it, through Peel's own PendingIntent. -->

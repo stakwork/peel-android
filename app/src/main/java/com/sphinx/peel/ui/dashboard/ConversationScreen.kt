@@ -299,6 +299,11 @@ fun ConversationScreen(
     var sendingLabel by remember(chat) { mutableStateOf<String?>(null) }
     var cameraOutputUri by remember(chat) { mutableStateOf<android.net.Uri?>(null) }
     var locationDialogOpen by remember(chat) { mutableStateOf(false) }
+    val liveSessions by com.sphinx.peel.location.LiveLocationManager.sessions.collectAsState()
+    val activeLiveSession = liveSessions[chat]
+    val liveLocations = remember(messages, isTribe) {
+        com.sphinx.peel.engine.LiveLocationState.fold(messages, isTribe)
+    }
 
     // Every chat holds picked pictures until Send (`PendingAttachments`); the agent's DM also holds files, other chats send files on pick.
     val pending = remember(chat) { PendingAttachments(context, agent = isAgent) }
@@ -681,6 +686,13 @@ fun ConversationScreen(
             )
         }
 
+        if (activeLiveSession != null) {
+            com.sphinx.peel.ui.location.LiveLocationActiveBanner(
+                session = activeLiveSession,
+                onStop = { com.sphinx.peel.location.LiveLocationManager.stop(chat) },
+            )
+        }
+
         // A tribe's pinned message, loaded from SQLite so older pins outside any loaded page stay
         // visible; tapping jumps to the message (loading older history if needed).
         pinnedEntry?.let { (pinnedRow, pinnedFileName) ->
@@ -928,6 +940,9 @@ fun ConversationScreen(
                     onPin = if (canPin && row.isPinnable()) ({ setPin(if (row.uuid == pinned) null else row.uuid) }) else null,
                     onMoneyError = { error = it },
                     highlight = highlight.alphaFor(row.uuid),
+                    liveLocations = liveLocations,
+                    activeLiveSessionId = activeLiveSession?.id,
+                    onStopLiveLocation = { com.sphinx.peel.location.LiveLocationManager.stop(chat) },
                 )
             }
         }
@@ -944,6 +959,8 @@ fun ConversationScreen(
         if (locationDialogOpen) {
             com.sphinx.peel.ui.location.LocationConfirmDialog(
                 onDismiss = { locationDialogOpen = false },
+                isTribe = isTribe,
+                tribeMessageAmountMsat = if (isTribe) engine.tribeMessageAmountMsat(chat) else 0L,
                 onSend = { payload ->
                     val reply = replyTo
                     error = null
@@ -957,6 +974,27 @@ fun ConversationScreen(
                         error = e.message ?: context.str(R.string.conv_err_send)
                         false
                     }
+                },
+                onStartLive = { fix, duration ->
+                    val reply = replyTo
+                    error = null
+                    val ok = com.sphinx.peel.location.LiveLocationManager.start(
+                        fix = fix,
+                        duration = duration,
+                        chat = chat,
+                        chatName = title,
+                        isTribe = isTribe,
+                        replyTo = reply?.uuid,
+                        inThread = reply?.let { threadRoot(it) },
+                    )
+                    if (ok) {
+                        replyTo = null
+                        newAfterIndex = null
+                        reload()
+                    } else {
+                        error = context.str(R.string.conv_err_send)
+                    }
+                    ok
                 },
             )
         }
@@ -1111,7 +1149,14 @@ private fun ThreadScreen(
     val mentionMembers = remember(messages, myAlias, myPhotoUrl, isTribe) { chatMentionMembers(messages, myAlias, myPhotoUrl, isTribe, null) }
     val root = messages.firstOrNull { it.uuid == threadRootUuid }
     val replies = remember(messages, threadRootUuid) {
-        messages.filter { it.threadUuid == threadRootUuid }.sortedBy { it.timestamp ?: 0L }
+        messages.filter {
+            it.threadUuid == threadRootUuid && !com.sphinx.peel.engine.LocationPayload.isHiddenLiveUpdate(it)
+        }.sortedBy { it.timestamp ?: 0L }
+    }
+    val liveSessions by com.sphinx.peel.location.LiveLocationManager.sessions.collectAsState()
+    val activeLiveSession = liveSessions[chat]
+    val liveLocations = remember(messages, isTribe) {
+        com.sphinx.peel.engine.LiveLocationState.fold(messages, isTribe)
     }
 
     // A reply sent from inside a thread always targets the thread's own
@@ -1340,6 +1385,9 @@ private fun ThreadScreen(
                         onJoinCall = onJoinCall,
                         onDelete = { deleteMessage(root) },
                         highlight = highlight.alphaFor(root.uuid),
+                        liveLocations = liveLocations,
+                        activeLiveSessionId = activeLiveSession?.id,
+                        onStopLiveLocation = { com.sphinx.peel.location.LiveLocationManager.stop(chat) },
                     )
                     HorizontalDivider(color = Theme.colors.divider, modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp))
                 }
@@ -1367,6 +1415,9 @@ private fun ThreadScreen(
                     onJoinCall = onJoinCall,
                     onDelete = { deleteMessage(row) },
                     highlight = highlight.alphaFor(row.uuid),
+                    liveLocations = liveLocations,
+                    activeLiveSessionId = activeLiveSession?.id,
+                    onStopLiveLocation = { com.sphinx.peel.location.LiveLocationManager.stop(chat) },
                 )
             }
         }
@@ -1384,6 +1435,8 @@ private fun ThreadScreen(
         if (threadLocationDialogOpen) {
             com.sphinx.peel.ui.location.LocationConfirmDialog(
                 onDismiss = { threadLocationDialogOpen = false },
+                isTribe = isTribe,
+                tribeMessageAmountMsat = if (isTribe) engine.tribeMessageAmountMsat(chat) else 0L,
                 onSend = { payload ->
                     error = null
                     try {
@@ -1394,6 +1447,20 @@ private fun ThreadScreen(
                         error = e.message ?: context.str(R.string.conv_err_send)
                         false
                     }
+                },
+                onStartLive = { fix, duration ->
+                    error = null
+                    val ok = com.sphinx.peel.location.LiveLocationManager.start(
+                        fix = fix,
+                        duration = duration,
+                        chat = chat,
+                        chatName = chatName,
+                        isTribe = isTribe,
+                        replyTo = threadRootUuid,
+                        inThread = threadRootUuid,
+                    )
+                    if (ok) onSent() else error = context.str(R.string.conv_err_send)
+                    ok
                 },
             )
         }
@@ -1769,6 +1836,9 @@ private fun MessageRowView(
     deleteReplyCount: Int = threadSummary?.replyCount ?: 0,
     /// Alpha of the focus flash drawn behind the row; 0 for none.
     highlight: Float = 0f,
+    liveLocations: Map<String, com.sphinx.peel.engine.LiveLocationState> = emptyMap(),
+    activeLiveSessionId: String? = null,
+    onStopLiveLocation: (() -> Unit)? = null,
 ) {
     val (name, photoUrl, hueKey) = senderDisplay(row, myAlias, myPhotoUrl, isTribe)
     // Parsed once per body: a long message's JSON is hundreds of kilobytes.
@@ -1789,6 +1859,13 @@ private fun MessageRowView(
     }
     val location = remember(row.type, row.deleted, row.body) {
         com.sphinx.peel.engine.LocationPayload.fromMessage(row.type, row.deleted, row.body)
+    }
+    val liveState = remember(location, liveLocations, row, isTribe) {
+        if (location?.isLive == true) {
+            liveLocations[location.id] ?: com.sphinx.peel.engine.LiveLocationState.fromStart(location, row, isTribe)
+        } else {
+            null
+        }
     }
     var viewingLocation by remember { mutableStateOf(false) }
     // A long message gets no card: finding one reads every word; its links are all in the reader.
@@ -1875,8 +1952,11 @@ private fun MessageRowView(
             } else if (!row.deleted && callLink != null) {
                 CallBlock(callLink, engine, row.timestamp, onJoinCall)
             } else if (!row.deleted && location?.coordinates != null) {
+                val isOwnLive = location.isLive && row.fromMe && activeLiveSessionId == location.id
                 com.sphinx.peel.ui.location.LocationCardView(
                     location = location,
+                    liveState = liveState,
+                    onStop = if (isOwnLive) onStopLiveLocation else null,
                     onClick = { viewingLocation = true },
                     modifier = Modifier.padding(top = 2.dp).alpha(if (SendRetry.isSending(row, sendNow)) 0.6f else 1f),
                 )
@@ -1938,6 +2018,7 @@ private fun MessageRowView(
         if (viewingLocation && location?.coordinates != null) {
             com.sphinx.peel.ui.location.LocationMapViewerDialog(
                 location = location,
+                liveState = liveState,
                 sender = name,
                 timeLabel = time,
                 onDismiss = { viewingLocation = false },

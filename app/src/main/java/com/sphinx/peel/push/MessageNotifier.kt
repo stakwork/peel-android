@@ -44,6 +44,8 @@ internal fun deliver(context: Context, storage: Storage, row: MessageRow, nowMs:
     if (row.fromMe || !fresh(row.timestamp, nowMs)) return
     // A control message in a direct message is a line, never news (iOS `NotificationPolicy`: `isControl != true`).
     if (ControlMessages.control(row.type, row.deleted, row.body) != null && storage.contact(row.chat)?.isTribe != true) return
+    // Hidden live-location updates (`live_update`, `live_stop`) fold silently into their `live` card in every chat.
+    if (com.sphinx.peel.engine.LocationPayload.isHiddenLiveUpdate(row)) return
     val index = row.serverIndex
     if (index != null && index <= (storage.lastRead(row.chat) ?: -1L)) return
     if (storage.muteLevel(row.chat) != 0) return

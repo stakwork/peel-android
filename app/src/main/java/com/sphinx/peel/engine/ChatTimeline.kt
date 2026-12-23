@@ -50,9 +50,12 @@ object ChatTimeline {
 
     /// Whether [row] is eligible to appear in a conversation timeline
     /// (`Storage+Threads.swift`'s `messagesSQL`: allowlist `shownInChats`, excluding the
-    /// owner's own kick echo whose copy doesn't name whom it removed).
+    /// owner's own kick echo whose copy doesn't name whom it removed, and excluding hidden
+    /// live-location update/stop events that fold into their `live` start card).
     fun isShownInChat(row: MessageRow): Boolean =
-        row.type in SHOWN_IN_CHATS && !(row.fromMe && row.type == GROUP_KICK_MESSAGE_TYPE)
+        row.type in SHOWN_IN_CHATS &&
+            !(row.fromMe && row.type == GROUP_KICK_MESSAGE_TYPE) &&
+            !LocationPayload.isHiddenLiveUpdate(row)
 
     fun isContent(row: MessageRow): Boolean = row.type in CONTENT_TYPES
 
@@ -109,7 +112,7 @@ object ChatTimeline {
         val reply = row.replyUuid?.takeIf { it.isNotEmpty() } ?: return QuoteTarget.None
         if (reply == threadRoot) return QuoteTarget.None
         val parent = parents[reply] ?: return QuoteTarget.Missing
-        if (!isContent(parent) || isBlank(parent) || isControl(parent)) return QuoteTarget.None
+        if (!isContent(parent) || isBlank(parent) || isControl(parent) || LocationPayload.isHiddenLiveUpdate(parent)) return QuoteTarget.None
         return QuoteTarget.Parent(parent)
     }
 
