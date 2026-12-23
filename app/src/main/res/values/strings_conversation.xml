@@ -134,4 +134,22 @@
     <string name="conv_member_you_declined">You declined a request to join</string>
     <string name="conv_member_owner_declined">The owner declined your request to join</string>
     <string name="conv_tribe_owner_deleted">The owner deleted this tribe</string>
+    <string name="conv_location">Location</string>
+    <string name="conv_shared_location">Shared location</string>
+    <string name="conv_location_open_map">Open full-screen map</string>
+    <string name="conv_location_open_in_maps">Open in Maps</string>
+    <string name="conv_location_recenter">Recenter map</string>
+    <string name="conv_location_share_title">Share Location</string>
+    <string name="conv_location_finding">Finding your location…</string>
+    <string name="conv_location_permission_off">Location access is off</string>
+    <string name="conv_location_permission_body">Allow Peel to access your location while using the app in Settings to share where you are.</string>
+    <string name="conv_location_services_off">Location services are off</string>
+    <string name="conv_location_services_body">Turn on Location in your device Settings to share where you are.</string>
+    <string name="conv_location_open_settings">Open Settings</string>
+    <string name="conv_location_try_again">Try Again</string>
+    <string name="conv_location_failed_title">Couldn\'t get your location</string>
+    <string name="conv_location_approximate">Approximate location</string>
+    <string name="conv_location_current">Current location</string>
+    <string name="conv_location_refresh">Refresh location</string>
+    <string name="conv_location_send">Send Location</string>
 </resources>

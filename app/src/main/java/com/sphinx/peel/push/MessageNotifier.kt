@@ -51,7 +51,11 @@ internal fun deliver(context: Context, storage: Storage, row: MessageRow, nowMs:
     val rawContent = row.body?.let { runCatching { JSONObject(it).optString("content") }.getOrNull() }.orEmpty()
     val content = com.sphinx.peel.engine.AgentErrorDisplay.sanitize(rawContent)
     when (row.type) {
-        0 -> if (content.isNotBlank()) Notifications.showMessage(context, row.chat, name, content)
+        0 -> {
+            val location = com.sphinx.peel.engine.LocationPayload.fromMessage(row.type, row.deleted, row.body)
+            val text = location?.previewText ?: content
+            if (text.isNotBlank()) Notifications.showMessage(context, row.chat, name, text)
+        }
         ATTACHMENT_MESSAGE_TYPE ->
             Notifications.showMessage(context, row.chat, name, content.ifBlank { context.getString(R.string.misc_notif_attachment) })
         2 -> Notifications.showPayment(context, name, context.getString(R.string.misc_notif_requested), row.chat)

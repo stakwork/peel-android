@@ -41,6 +41,9 @@ biometric = "1.1.0"
 webkit = "1.14.0"
 # Local video compression before upload (Transformer, docs/phases/08-attachments.md).
 media3 = "1.8.0"
+# Interactive OpenStreetMap rendering for shared location previews and full-screen map viewer:
+# BSD-2-Clause, zero Google Play Services (GrapheneOS / Stadeum OS safe).
+maplibre = "13.8.1"
 
 [libraries]
 androidx-media3-transformer = { group = "androidx.media3", name = "media3-transformer", version.ref = "media3" }
@@ -80,6 +83,7 @@ androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycl
 androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
 
 androidx-lifecycle-process = { group = "androidx.lifecycle", name = "lifecycle-process", version.ref = "lifecycleRuntimeKtx" }
+maplibre-android = { group = "org.maplibre.gl", name = "android-sdk", version.ref = "maplibre" }
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging" }
 
