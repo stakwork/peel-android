@@ -946,7 +946,11 @@ fun ConversationScreen(
             onTextChange = { draft = it },
             members = mentionMembers,
             placeholder = if (isAgent) stringResource(R.string.conv_ask_peel) else stringResource(R.string.conv_message_to, title),
-            replyTarget = replyTo?.let { target -> (if (target.fromMe) myAlias else senderAlias(target)) to MessageMarkup.plainText(previewContent(target)) },
+            replyTarget = replyTo?.let { target ->
+                val raw = previewContent(target)
+                val shown = if (isAgent && !target.fromMe) com.sphinx.peel.engine.AgentErrorDisplay.sanitize(raw) else raw
+                (if (target.fromMe) myAlias else senderAlias(target)) to MessageMarkup.plainText(shown)
+            },
             onCancelReply = { replyTo = null },
             onPickPhoto = { galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             onTakePhoto = {
@@ -1723,7 +1727,11 @@ private fun MessageRowView(
 ) {
     val (name, photoUrl, hueKey) = senderDisplay(row, myAlias, myPhotoUrl, isTribe)
     // Parsed once per body: a long message's JSON is hundreds of kilobytes.
-    val content = remember(row.body) { previewContent(row) }
+    // Raw runner bridge 401/403 API key errors are rewritten to a clean message on render.
+    val content = remember(row.body, isAgent, row.fromMe) {
+        val raw = previewContent(row)
+        if (isAgent && !row.fromMe) com.sphinx.peel.engine.AgentErrorDisplay.sanitize(raw) else raw
+    }
     // Too long to lay out in a list row (iOS `ChatRow.longPreview`): its bounded start, and the rest in the reader.
     val longPreview = remember(content, row.deleted) { if (row.deleted) null else MessageMarkup.preview(content) }
     var readerOpen by remember { mutableStateOf(false) }
@@ -1798,7 +1806,7 @@ private fun MessageRowView(
             }
             if (replyUuid != null) {
                 Spacer(Modifier.height(2.dp))
-                QuoteBox(parent = parent, myAlias = myAlias)
+                QuoteBox(parent = parent, myAlias = myAlias, isAgent = isAgent)
                 Spacer(Modifier.height(2.dp))
             }
             if (row.deleted) {
@@ -2401,7 +2409,7 @@ private fun openAttachment(context: android.content.Context, attachment: Downloa
 /// `parent` null is "Original message not available" (not stored, or
 /// too far back to have loaded) — PeelCore's `Quote.missing`.
 @Composable
-private fun QuoteBox(parent: MessageRow?, myAlias: String) {
+private fun QuoteBox(parent: MessageRow?, myAlias: String, isAgent: Boolean = false) {
     val shape = RoundedCornerShape(8.dp)
     if (parent == null) {
         Text(
@@ -2418,6 +2426,12 @@ private fun QuoteBox(parent: MessageRow?, myAlias: String) {
     }
     val name = if (parent.fromMe) myAlias else senderAlias(parent)
     val hueKey = senderJson(parent)?.optString("pubkey")?.takeIf { it.isNotEmpty() } ?: parent.chat
+    val parentText = if (parent.deleted) {
+        stringResource(R.string.conv_message_deleted_short)
+    } else {
+        val raw = previewContent(parent)
+        MessageMarkup.plainText(if (isAgent && !parent.fromMe) com.sphinx.peel.engine.AgentErrorDisplay.sanitize(raw) else raw)
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -2427,7 +2441,7 @@ private fun QuoteBox(parent: MessageRow?, myAlias: String) {
     ) {
         Text(name, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PersonHue.of(hueKey).fill)
         Text(
-            if (parent.deleted) stringResource(R.string.conv_message_deleted_short) else MessageMarkup.plainText(previewContent(parent)),
+            parentText,
             style = MaterialTheme.typography.labelSmall,
             color = Theme.colors.secondaryText,
             maxLines = 1,

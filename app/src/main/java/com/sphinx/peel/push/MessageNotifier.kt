@@ -48,7 +48,8 @@ internal fun deliver(context: Context, storage: Storage, row: MessageRow, nowMs:
     if (index != null && index <= (storage.lastRead(row.chat) ?: -1L)) return
     if (storage.muteLevel(row.chat) != 0) return
     val name = storage.contact(row.chat)?.alias?.takeIf { it.isNotBlank() } ?: "Peel"
-    val content = row.body?.let { runCatching { JSONObject(it).optString("content") }.getOrNull() }.orEmpty()
+    val rawContent = row.body?.let { runCatching { JSONObject(it).optString("content") }.getOrNull() }.orEmpty()
+    val content = com.sphinx.peel.engine.AgentErrorDisplay.sanitize(rawContent)
     when (row.type) {
         0 -> if (content.isNotBlank()) Notifications.showMessage(context, row.chat, name, content)
         ATTACHMENT_MESSAGE_TYPE ->

@@ -31,7 +31,8 @@ object ConversationPreview {
         if (type == BOOST_MESSAGE_TYPE && deleted) return "Message deleted"
         if (type == BOOST_MESSAGE_TYPE) return boostLine(fromMe == true, boostOnMine, msat, senderJson)
         val json = body?.let { runCatching { JSONObject(it) }.getOrNull() }
-        val content = json?.optString("content")?.takeIf { it.isNotEmpty() }
+        val rawContent = json?.optString("content")?.takeIf { it.isNotEmpty() }
+        val content = if (rawContent != null && fromMe != true && !isTribe) AgentErrorDisplay.sanitize(rawContent) else rawContent
         val mediaType = json?.optString("mediaType")?.takeIf { it.isNotEmpty() }
         val text = text(type, content, mediaType, deleted)
         if (text.isEmpty()) return null
