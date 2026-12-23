@@ -1,5 +1,9 @@
 package com.sphinx.peel.ui.payments
 
+import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.sphinx.peel.R
 import com.sphinx.peel.engine.BOOST_MESSAGE_TYPE
 import com.sphinx.peel.engine.DIRECT_PAYMENT_MESSAGE_TYPE
 import com.sphinx.peel.engine.INVOICE_MESSAGE_TYPE
@@ -10,6 +14,19 @@ import com.sphinx.peel.engine.PaymentRecord
 import com.sphinx.peel.storage.ContactRow
 import com.sphinx.peel.storage.MessageRow
 import java.util.Calendar
+
+/// What a payment's row or page says: a string of ours and what goes in it, or a name, note or time as it is.
+sealed interface PaymentWords {
+    data class Ours(@StringRes val res: Int, val arg: String? = null) : PaymentWords
+    data class AsIs(val text: String) : PaymentWords
+}
+
+/// The words in the phone's language.
+@Composable
+internal fun PaymentWords.text(): String = when (this) {
+    is PaymentWords.Ours -> if (arg == null) stringResource(res) else stringResource(res, arg)
+    is PaymentWords.AsIs -> text
+}
 
 /// One row of the Payments list: the server's history joined to what this
 /// phone knows about it (the message it came with, the invoice record).
@@ -53,11 +70,11 @@ data class PaymentItem(
     }
 
     /// The row's name: who, or what it was when nobody is known (iOS `title`).
-    val title: String
-        get() = counterpart ?: when (kind) {
-            Kind.INVOICE -> if (incoming) "Invoice paid" else "Lightning invoice"
-            Kind.KEYSEND -> "Keysend"
-            else -> chatName ?: "Someone"
+    val title: PaymentWords
+        get() = counterpart?.let { PaymentWords.AsIs(it) } ?: when (kind) {
+            Kind.INVOICE -> PaymentWords.Ours(if (incoming) R.string.pay_item_invoice_paid else R.string.pay_item_lightning_invoice)
+            Kind.KEYSEND -> PaymentWords.Ours(R.string.pay_item_keysend)
+            else -> chatName?.let { PaymentWords.AsIs(it) } ?: PaymentWords.Ours(R.string.pay_someone)
         }
 
     /// Why a payment of ours failed, when the server said: the list and the detail show its words (`stringRes`), never
@@ -66,50 +83,54 @@ data class PaymentItem(
         get() = if (status == Status.FAILED && !incoming && error != null) PaymentFailure.of(error) else null
 
     /// The one line under the name (iOS `subtitle`), unless [failure] has words.
-    val subtitle: String
+    val subtitle: PaymentWords
         get() {
-            if (kind == Kind.BOOST) return if (isTribe) "Boost in #${chatName.orEmpty()}" else "Boost"
-            note?.let { return it }
+            if (kind == Kind.BOOST) return if (isTribe) inTribe(R.string.pay_item_boost_in_tribe) else PaymentWords.Ours(R.string.pay_item_boost)
+            note?.let { return PaymentWords.AsIs(it) }
             return when (kind) {
-                Kind.KEYSEND -> if (incoming) "Received, not tied to a chat" else "Sent, not tied to a chat"
-                Kind.INVOICE -> if (incoming) "Your invoice" else "Invoice"
-                Kind.PAYMENT, Kind.BOOST -> if (isTribe) "In #${chatName.orEmpty()}" else "Payment"
-                Kind.MESSAGE_FEE -> "Message fee in #${chatName.orEmpty()}"
+                Kind.KEYSEND -> PaymentWords.Ours(if (incoming) R.string.pay_item_received_no_chat else R.string.pay_item_sent_no_chat)
+                Kind.INVOICE -> PaymentWords.Ours(if (incoming) R.string.pay_item_your_invoice else R.string.pay_item_invoice)
+                Kind.PAYMENT, Kind.BOOST -> if (isTribe) inTribe(R.string.pay_item_in_tribe) else PaymentWords.Ours(R.string.pay_payment)
+                Kind.MESSAGE_FEE -> inTribe(R.string.pay_item_message_fee_in_tribe)
             }
         }
 
-    /// "Boost received", "Message fee sent" (iOS `headline`).
-    val headline: String
-        get() {
-            val what = when (kind) {
-                Kind.BOOST -> "Boost"
-                Kind.PAYMENT -> "Payment"
-                Kind.INVOICE -> "Invoice payment"
-                Kind.KEYSEND -> "Keysend"
-                Kind.MESSAGE_FEE -> "Message fee"
-            }
-            val how = when {
-                status == Status.PENDING && !incoming -> "on its way"
-                status == Status.FAILED && incoming -> "not received"
-                else -> if (incoming) "received" else "sent"
-            }
-            return "$what $how"
+    /// The two halves of the page's headline (iOS `headline`): "Boost", "Message fee"…
+    @get:StringRes
+    val headlineWhat: Int
+        get() = when (kind) {
+            Kind.BOOST -> R.string.pay_item_boost
+            Kind.PAYMENT -> R.string.pay_payment
+            Kind.INVOICE -> R.string.pay_item_invoice_payment
+            Kind.KEYSEND -> R.string.pay_item_keysend
+            Kind.MESSAGE_FEE -> R.string.pay_item_message_fee
+        }
+
+    /// …and "received", "sent".
+    @get:StringRes
+    val headlineHow: Int
+        get() = when {
+            status == Status.PENDING && !incoming -> R.string.pay_item_how_on_its_way
+            status == Status.FAILED && incoming -> R.string.pay_item_how_not_received
+            else -> if (incoming) R.string.pay_item_how_received else R.string.pay_item_how_sent
         }
 
     /// Who it was with, under their name in the detail (iOS `context`).
-    val context: String
+    val context: PaymentWords
         get() = when {
-            isTribe -> if (counterpart == null) "In #${chatName.orEmpty()}" else "Member of #${chatName.orEmpty()}"
-            chat != null -> "Contact"
-            else -> "Not tied to a contact"
+            isTribe -> inTribe(if (counterpart == null) R.string.pay_item_in_tribe else R.string.pay_item_member_of)
+            chat != null -> PaymentWords.Ours(R.string.pay_item_contact)
+            else -> PaymentWords.Ours(R.string.pay_item_no_contact)
         }
 
     /// A row's time with what is still to happen: "Pending · 14:22" (iOS `timeWithStatus`).
-    fun timeWithStatus(time: String): String = when (status) {
-        Status.COMPLETE -> time
-        Status.PENDING -> "${if (isToContact) "Waiting" else "Pending"} · $time"
-        Status.FAILED -> "${if (incoming) "Not received" else "Failed"} · $time"
+    fun timeWithStatus(time: String): PaymentWords = when (status) {
+        Status.COMPLETE -> PaymentWords.AsIs(time)
+        Status.PENDING -> PaymentWords.Ours(if (isToContact) R.string.pay_item_waiting_at else R.string.pay_item_pending_at, time)
+        Status.FAILED -> PaymentWords.Ours(if (incoming) R.string.pay_item_not_received_at else R.string.pay_item_failed_at, time)
     }
+
+    private fun inTribe(@StringRes res: Int) = PaymentWords.Ours(res, chatName.orEmpty())
 
     /// Sats of ours to a contact, which wait for the contact's app to come online.
     val isToContact: Boolean
