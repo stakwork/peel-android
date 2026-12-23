@@ -46,6 +46,7 @@ import com.sphinx.peel.engine.Engine
 import com.sphinx.peel.engine.Invoice
 import com.sphinx.peel.engine.InvoiceProblem
 import com.sphinx.peel.engine.InvoiceRecord
+import com.sphinx.peel.engine.PaymentFailure
 import com.sphinx.peel.engine.PaymentInput
 import com.sphinx.peel.engine.PaymentRefused
 import com.sphinx.peel.engine.PaymentRules
@@ -306,7 +307,7 @@ private fun PayInvoiceForm(engine: Engine, storage: Storage, bolt11: String, cle
                 }
             }
             else -> {
-                if (rec?.status == InvoiceRecord.Status.FAILED) Text(stringResource(R.string.pay_last_try_failed, rec.error ?: stringResource(R.string.pay_failed_word)), color = Theme.colors.attention)
+                if (rec?.status == InvoiceRecord.Status.FAILED) Text(stringResource(PaymentFailure.of(rec.error).stringRes()), color = Theme.colors.attention)
                 Text(stringResource(R.string.pay_routing_fee), style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText)
             }
         }
@@ -410,4 +411,14 @@ private fun InvoiceProblem.stringRes(): Int = when (this) {
     InvoiceProblem.ALREADY_PAID -> R.string.pay_problem_already_paid
     InvoiceProblem.BALANCE_UNKNOWN -> R.string.pay_problem_balance_unknown
     InvoiceProblem.INSUFFICIENT_BALANCE -> R.string.pay_problem_insufficient_balance
+}
+
+/// Why a payment failed, in words for the person; never the server's own text.
+internal fun PaymentFailure.stringRes(): Int = when (this) {
+    PaymentFailure.UNREACHABLE -> R.string.pay_failure_unreachable
+    PaymentFailure.EXPIRED -> R.string.pay_problem_expired
+    PaymentFailure.BALANCE_TOO_LOW -> R.string.pay_failure_balance_too_low
+    PaymentFailure.ALREADY_PAID -> R.string.pay_problem_already_paid
+    PaymentFailure.IN_PROGRESS -> R.string.pay_problem_pending
+    PaymentFailure.OTHER -> R.string.pay_failure_other
 }

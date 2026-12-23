@@ -41,6 +41,10 @@ sections for code that isn't written yet.
   - `engine/Payments.kt`, `Invoice.kt`, `Sats.kt` — money: balance checks,
     invoices, payment history, pay/request/send (ported from `Engine+Payments.swift`,
     `Invoice.swift`, `Sats.swift`); see `docs/money-parity.md`.
+  - `engine/PaymentFailure.kt` — why a payment failed, read from the server's
+    raw error, and the few words the screens show for it
+    (`PaymentFailure.stringRes`). The raw error is kept with the payment and
+    copied from its detail page, never shown. Peel's `PaymentFailure.swift`.
   - `ui/payments/` — the Payments tab, Receive/Send, the QR scanner (CameraX +
     ZXing) and the in-chat payment and request rows.
   - `engine/MediaPrefetcher.kt`, `AttachmentRules.kt` — engine-owned attachment downloads (bounded, deduped, retried; `Engine.media`) and the

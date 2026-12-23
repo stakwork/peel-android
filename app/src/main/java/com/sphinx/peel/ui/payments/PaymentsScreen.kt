@@ -264,7 +264,7 @@ private fun PaymentRow(item: PaymentItem, modifier: Modifier = Modifier) {
                 color = if (waiting) Theme.colors.secondaryText else Theme.colors.text, maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textDecoration = if (item.status == PaymentItem.Status.FAILED) TextDecoration.LineThrough else null)
-            Text(item.subtitle, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(item.failure?.let { stringResource(it.stringRes()) } ?: item.subtitle, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         Column(horizontalAlignment = Alignment.End) {

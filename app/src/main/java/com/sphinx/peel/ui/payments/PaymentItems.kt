@@ -5,6 +5,7 @@ import com.sphinx.peel.engine.DIRECT_PAYMENT_MESSAGE_TYPE
 import com.sphinx.peel.engine.INVOICE_MESSAGE_TYPE
 import com.sphinx.peel.engine.INVOICE_PAYMENT_MESSAGE_TYPE
 import com.sphinx.peel.engine.InvoiceRecord
+import com.sphinx.peel.engine.PaymentFailure
 import com.sphinx.peel.engine.PaymentRecord
 import com.sphinx.peel.storage.ContactRow
 import com.sphinx.peel.storage.MessageRow
@@ -59,10 +60,14 @@ data class PaymentItem(
             else -> chatName ?: "Someone"
         }
 
-    /// The one line under the name (iOS `subtitle`).
+    /// Why a payment of ours failed, when the server said: the list and the detail show its words (`stringRes`), never
+    /// [error], the server's own text, which the detail only copies.
+    val failure: PaymentFailure?
+        get() = if (status == Status.FAILED && !incoming && error != null) PaymentFailure.of(error) else null
+
+    /// The one line under the name (iOS `subtitle`), unless [failure] has words.
     val subtitle: String
         get() {
-            if (status == Status.FAILED && error != null) return error
             if (kind == Kind.BOOST) return if (isTribe) "Boost in #${chatName.orEmpty()}" else "Boost"
             note?.let { return it }
             return when (kind) {

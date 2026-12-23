@@ -1,6 +1,7 @@
 package com.sphinx.peel.ui.payments
 
 import com.sphinx.peel.engine.InvoiceRecord
+import com.sphinx.peel.engine.PaymentFailure
 import com.sphinx.peel.engine.PaymentRecord
 import com.sphinx.peel.storage.MessageRow
 import java.util.TimeZone
@@ -45,6 +46,20 @@ class PaymentItemsTest {
 
         val failed = PaymentItem.build(listOf(PaymentRecord(a, 1, 1, false, null, false, "no route")), emptyList()) { null }.single()
         assertEquals(PaymentItem.Status.FAILED, failed.status)
+    }
+
+    @Test
+    fun `a failure of ours has a reason, and its row never the server's own text`() {
+        val raw = "status: Unknown, message: \"Error calling method Pay: RpcError { code: Some(209) }\""
+        fun row(incoming: Boolean, error: String?) =
+            PaymentItem.build(listOf(PaymentRecord(a, 1, 1, incoming, null, false, error)), emptyList()) { null }.single()
+        val failed = row(false, raw)
+        assertEquals(PaymentFailure.UNREACHABLE, failed.failure)
+        assertEquals(raw, failed.error)
+        assertEquals("Sent, not tied to a chat", failed.subtitle)
+        assertNull(row(false, null).failure)
+        assertNull(row(true, raw).failure)
+        assertEquals("Received, not tied to a chat", row(true, raw).subtitle)
     }
 
     @Test

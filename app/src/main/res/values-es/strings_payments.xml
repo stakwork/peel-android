@@ -39,8 +39,9 @@
     <string name="pay_expires_at">El %1$s</string>
     <string name="pay_paying_pending">Pagando… Queda pendiente hasta que el servidor diga cómo fue, y nunca se envía dos veces.</string>
     <string name="pay_receive_sats">Recibir sats</string>
-    <string name="pay_last_try_failed">El último intento falló (%1$s). No se envió nada.</string>
-    <string name="pay_failed_word">falló</string>
+    <string name="pay_failure_unreachable">No se pudo llegar al destinatario. No se envió nada.</string>
+    <string name="pay_failure_balance_too_low">Tu saldo no alcanza. No se envió nada.</string>
+    <string name="pay_failure_other">El pago falló. No se envió nada.</string>
     <string name="pay_routing_fee">La comisión de enrutamiento se suma aparte.</string>
     <string name="pay_paying">Pagando…</string>
     <string name="pay_pay_amount">Pagar %1$s</string>
@@ -98,13 +99,14 @@
     <string name="pay_waiting_online">Esperando a que %1$s se conecte, no se puede cancelar</string>
     <string name="pay_status_pending">Pendiente</string>
     <string name="pay_not_received">No recibido</string>
-    <string name="pay_failed_with">Falló: %1$s, no se envió nada</string>
     <string name="pay_failed_plain">Falló, no se envió nada</string>
     <string name="pay_fact_status">Estado</string>
     <string name="pay_fact_when">Cuándo</string>
     <string name="pay_fact_amount">Cantidad</string>
     <string name="pay_fact_hash">Hash del pago</string>
     <string name="pay_hash_copied">Hash del pago copiado</string>
+    <string name="pay_fact_details">Detalles</string>
+    <string name="pay_details_copied">Detalles copiados</string>
     <string name="pay_problem_no_amount">Esta factura no indica una cantidad, así que no se puede pagar aquí.</string>
     <string name="pay_problem_expired">Esta factura ha caducado. No se ha pagado nada.</string>
     <string name="pay_problem_own">Esta es tu propia factura.</string>
