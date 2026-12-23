@@ -66,6 +66,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,6 +115,7 @@ import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -148,6 +150,10 @@ private const val OSM_RASTER_STYLE_JSON = """
 private const val PIN_SOURCE_ID = "peel-location-pin-source"
 private const val PIN_HALO_LAYER_ID = "peel-location-pin-halo"
 private const val PIN_DOT_LAYER_ID = "peel-location-pin-dot"
+private const val USER_LOC_SOURCE_ID = "peel-user-location-source"
+private const val USER_LOC_PULSE_LAYER_ID = "peel-user-location-pulse"
+private const val USER_LOC_HALO_LAYER_ID = "peel-user-location-halo"
+private const val USER_LOC_DOT_LAYER_ID = "peel-user-location-dot"
 
 private val osmHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
@@ -317,13 +323,16 @@ private fun durationLabel(duration: LiveLocationDuration): String = when (durati
 }
 
 /// Interactive MapLibre view backed by OpenStreetMap raster tiles (zero Google Play Services).
-/// Properly manages the native [MapView] lifecycle and draws a pin marker at `(lat, lng)`.
+/// Properly manages the native [MapView] lifecycle, draws a pin marker at `(lat, lng)`, and
+/// optionally draws a blue user-location dot at `(userLat, userLng)`.
 @Composable
 fun MapLibreMapView(
     lat: Double,
     lng: Double,
     zoom: Double = 15.0,
     recenterNonce: Int = 0,
+    userLat: Double? = null,
+    userLng: Double? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -343,6 +352,14 @@ fun MapLibreMapView(
         }
         return
     }
+
+    val latestUserCoords by rememberUpdatedState(
+        if (userLat != null && userLng != null && LocationPayload.isValidCoordinate(userLat, userLng)) {
+            userLat to userLng
+        } else {
+            null
+        },
+    )
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val mapView = remember {
@@ -392,6 +409,31 @@ fun MapLibreMapView(
                 existingStyle.getSourceAs<GeoJsonSource>(PIN_SOURCE_ID)?.setGeoJson(pinFeature)
             } else {
                 map.setStyle(Style.Builder().fromJson(OSM_RASTER_STYLE_JSON)) { style ->
+                    val userCollection = latestUserCoords?.let { (uLat, uLng) ->
+                        FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(uLng, uLat)))
+                    } ?: FeatureCollection.fromFeatures(emptyArray())
+                    style.addSource(GeoJsonSource(USER_LOC_SOURCE_ID, userCollection))
+                    style.addLayer(
+                        CircleLayer(USER_LOC_PULSE_LAYER_ID, USER_LOC_SOURCE_ID).withProperties(
+                            PropertyFactory.circleRadius(18f),
+                            PropertyFactory.circleColor("#331976D2"),
+                        ),
+                    )
+                    style.addLayer(
+                        CircleLayer(USER_LOC_HALO_LAYER_ID, USER_LOC_SOURCE_ID).withProperties(
+                            PropertyFactory.circleRadius(9.5f),
+                            PropertyFactory.circleColor("#FFFFFF"),
+                            PropertyFactory.circleStrokeColor("#33000000"),
+                            PropertyFactory.circleStrokeWidth(1.5f),
+                        ),
+                    )
+                    style.addLayer(
+                        CircleLayer(USER_LOC_DOT_LAYER_ID, USER_LOC_SOURCE_ID).withProperties(
+                            PropertyFactory.circleRadius(6.5f),
+                            PropertyFactory.circleColor("#1976D2"),
+                        ),
+                    )
+
                     val source = GeoJsonSource(PIN_SOURCE_ID, pinFeature)
                     style.addSource(source)
                     style.addLayer(
@@ -409,6 +451,20 @@ fun MapLibreMapView(
                         ),
                     )
                 }
+            }
+        }
+    }
+
+    LaunchedEffect(mapView, userLat, userLng) {
+        mapView.getMapAsync { map ->
+            val style = map.style
+            if (style != null && style.isFullyLoaded) {
+                val collection = if (userLat != null && userLng != null && LocationPayload.isValidCoordinate(userLat, userLng)) {
+                    FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(userLng, userLat)))
+                } else {
+                    FeatureCollection.fromFeatures(emptyArray())
+                }
+                style.getSourceAs<GeoJsonSource>(USER_LOC_SOURCE_ID)?.setGeoJson(collection)
             }
         }
     }
@@ -625,6 +681,38 @@ fun LocationMapViewerDialog(
     val isActiveLive = isLive && (liveState?.isActive(nowMs) ?: false)
     val context = LocalContext.current
     var recenterNonce by remember { mutableIntStateOf(0) }
+    var hasLocationPermission by remember { mutableStateOf(CurrentLocationFetcher.hasAnyPermission(context)) }
+    var userFix by remember { mutableStateOf<LocationFix?>(null) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { granted ->
+        hasLocationPermission = granted[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            granted[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+            CurrentLocationFetcher.hasAnyPermission(context)
+    }
+
+    LaunchedEffect(Unit) {
+        if (!hasLocationPermission) {
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        }
+    }
+
+    DisposableEffect(context, hasLocationPermission) {
+        if (!hasLocationPermission) {
+            userFix = null
+            onDispose {}
+        } else {
+            val stop = CurrentLocationFetcher.observe(context) { fix -> userFix = fix }
+            onDispose { stop?.invoke() }
+        }
+    }
+
     val updatedTimeLabel = remember(liveState?.updatedAt, timeLabel) {
         liveState?.updatedAt?.let { android.text.format.DateFormat.getTimeFormat(context).format(it) } ?: timeLabel
     }
@@ -642,6 +730,8 @@ fun LocationMapViewerDialog(
                 lng = lng,
                 zoom = 15.5,
                 recenterNonce = recenterNonce,
+                userLat = userFix?.lat,
+                userLng = userFix?.lng,
                 modifier = Modifier.fillMaxSize(),
             )
 

@@ -188,4 +188,56 @@ class LocationMapViewsUiTest {
         rule.onNodeWithText("Stop").performClick()
         assertTrue(stopped)
     }
+
+    @Test
+    fun `observe returns null without location permission and streams updates when granted`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        val shadowApp = org.robolectric.Shadows.shadowOf(context)
+        shadowApp.denyPermissions(
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+        org.junit.Assert.assertNull(CurrentLocationFetcher.observe(context) {})
+
+        shadowApp.grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        val manager = context.getSystemService(android.content.Context.LOCATION_SERVICE) as android.location.LocationManager
+        val shadowManager = org.robolectric.Shadows.shadowOf(manager)
+        shadowManager.setProviderEnabled(android.location.LocationManager.GPS_PROVIDER, true)
+
+        val now = System.currentTimeMillis()
+        val initial = android.location.Location(android.location.LocationManager.GPS_PROVIDER).apply {
+            latitude = 37.7749
+            longitude = -122.4194
+            accuracy = 12f
+            time = now
+        }
+        shadowManager.setLastKnownLocation(android.location.LocationManager.GPS_PROVIDER, initial)
+
+        val received = mutableListOf<LocationFix>()
+        val stop = CurrentLocationFetcher.observe(context) { received += it }
+        org.junit.Assert.assertNotNull(stop)
+        org.junit.Assert.assertEquals(1, received.size)
+        org.junit.Assert.assertEquals(37.7749, received[0].lat, 1e-6)
+
+        val moved = android.location.Location(android.location.LocationManager.GPS_PROVIDER).apply {
+            latitude = 37.7800
+            longitude = -122.4100
+            accuracy = 8f
+            time = now + 5_000L
+        }
+        shadowManager.simulateLocation(moved)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        org.junit.Assert.assertEquals(2, received.size)
+        org.junit.Assert.assertEquals(37.7800, received[1].lat, 1e-6)
+
+        stop!!.invoke()
+        val afterStop = android.location.Location(android.location.LocationManager.GPS_PROVIDER).apply {
+            latitude = 37.7900
+            longitude = -122.4000
+            time = now + 10_000L
+        }
+        shadowManager.simulateLocation(afterStop)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        org.junit.Assert.assertEquals(2, received.size)
+    }
 }
