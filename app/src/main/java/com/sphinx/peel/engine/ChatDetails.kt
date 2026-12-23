@@ -28,7 +28,6 @@ object ChatDetails {
     /// used: it is not kept up (iOS `TribeInfo.memberCount`).
     fun seenLabel(others: Int): String = "${Sats.grouped(others + 1L, Locale.getDefault())} seen"
 
-    private const val FLOOR_MSAT = 3_000L
     private const val JOIN_FLOOR_MSAT = 1_000L
 
     /// What a member pays and why when it is not the owner's price (iOS `TribePrice`).
@@ -41,14 +40,13 @@ object ChatDetails {
     fun joinPrice(priceToJoinMsat: Long): Price =
         if (priceToJoinMsat > 0) Price(priceToJoinMsat, null) else Price(JOIN_FLOOR_MSAT, "the minimum")
 
-    /// The price plus the escrow, or the 3-sat floor if higher (`TribePrice.message`).
+    /// The price plus the escrow, as sent, with no floor (`TribePrice.message`).
     fun messagePrice(pricePerMessageMsat: Long, escrowMsat: Long): Price {
         val price = pricePerMessageMsat.coerceAtLeast(0)
         val escrow = escrowMsat.coerceAtLeast(0)
         val sum = if (price > Long.MAX_VALUE - escrow) Long.MAX_VALUE else price + escrow
-        val msat = maxOf(sum, FLOOR_MSAT)
+        val msat = sum
         val note = when {
-            msat > sum -> "the minimum"
             escrow > 0 -> if (price > 0) "including ${Sats.exact(escrow)} escrow" else "all of it escrow"
             else -> null
         }

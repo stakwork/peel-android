@@ -1206,11 +1206,8 @@ data class TribeLiveCostEstimate(
     val maxSats: Int,
 ) {
     companion object {
-        private const val TRIBE_MIN_MSG_MSAT = 3_000L
-
         fun calculate(duration: LiveLocationDuration, tribeMessageAmountMsat: Long): TribeLiveCostEstimate {
-            val perMsgMsat = maxOf(TRIBE_MIN_MSG_MSAT, tribeMessageAmountMsat)
-            val pricePerMsg = maxOf(1, ((perMsgMsat + 999L) / 1_000L).toInt())
+            val pricePerMsg = ((tribeMessageAmountMsat + 999L) / 1_000L).toInt()
             val (minMsgs, maxMsgs) = duration.estimatedTribeMessageRange()
             return TribeLiveCostEstimate(
                 pricePerMsgSats = pricePerMsg,

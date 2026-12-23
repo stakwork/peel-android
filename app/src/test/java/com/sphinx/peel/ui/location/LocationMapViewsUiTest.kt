@@ -242,16 +242,23 @@ class LocationMapViewsUiTest {
     }
 
     @Test
-    fun `tribe live cost estimate matches cadence and 3-sat floor`() {
+    fun `tribe live cost estimate matches cadence and the tribe's own price`() {
         val hourAtFloor = TribeLiveCostEstimate.calculate(
             com.sphinx.peel.location.LiveLocationDuration.HOUR_1,
-            tribeMessageAmountMsat = 0L,
+            tribeMessageAmountMsat = 3_000L,
         )
         org.junit.Assert.assertEquals(3, hourAtFloor.pricePerMsgSats)
         org.junit.Assert.assertEquals(22, hourAtFloor.minMsgs)
         org.junit.Assert.assertEquals(62, hourAtFloor.maxMsgs)
         org.junit.Assert.assertEquals(66, hourAtFloor.minSats)
         org.junit.Assert.assertEquals(186, hourAtFloor.maxSats)
+
+        val freeHour = TribeLiveCostEstimate.calculate(
+            com.sphinx.peel.location.LiveLocationDuration.HOUR_1,
+            tribeMessageAmountMsat = 0L,
+        )
+        org.junit.Assert.assertEquals(0, freeHour.pricePerMsgSats)
+        org.junit.Assert.assertEquals(0, freeHour.maxSats)
 
         val min15At10Sats = TribeLiveCostEstimate.calculate(
             com.sphinx.peel.location.LiveLocationDuration.MINUTES_15,

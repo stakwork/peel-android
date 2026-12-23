@@ -19,7 +19,7 @@ class ChatDetailsTest {
     fun `before the registry answers its facts are dashes`() {
         val facts = ChatDetails.tribeFacts(null, 0, 0)
         assertEquals(listOf("Owner", "To join", "Each message", "Escrow"), facts.map { it.label })
-        assertEquals(listOf("\u2014", "\u2014", "3 sats, the minimum", "None"), facts.map { it.value })
+        assertEquals(listOf("\u2014", "\u2014", "0 sats", "None"), facts.map { it.value })
         assertEquals("Not given", ChatDetails.tribeFacts(info(), 0, 0)[0].value)
         assertEquals("1 sat, the minimum", ChatDetails.tribeFacts(info(), 0, 0)[1].value)
     }

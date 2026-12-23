@@ -1242,18 +1242,13 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         TimeZones.newest(storage.timeZoneBodies(chat, System.currentTimeMillis() - TimeZones.FRESHNESS_MS))
 
     /// What a tribe's member pays for an ordinary message (text or
-    /// attachment): the owner's own price plus escrow, or the 3-sat
-    /// floor if that's higher — PeelCore's own `Tribe.messageAmountMsat`/
-    /// `TribePrice.message`. Every tribe message carries at least the
-    /// floor, whether or not the tribe actually charges anything — the
-    /// official apps' own convention, not something the tribes server
-    /// requires. 0 for a DM, or a tribe whose price was never fetched
-    /// (`ContactRow.pricePerMessageMsat`'s own doc comment) — treated
-    /// the same as "no price", not an error.
-    internal fun tribeMessageAmountMsat(chat: String): Long {
-        val tribe = storage.contact(chat) ?: return MESSAGE_FLOOR_MSAT
-        return saturatingTribePrice(tribe).coerceAtLeast(MESSAGE_FLOOR_MSAT)
-    }
+    /// attachment): exactly what the tribes server requires, the tribe's
+    /// price plus escrow — PeelCore's own `Tribe.messageAmountMsat`. No
+    /// client floor: a free tribe takes 0 (the server tolerates 3 sats
+    /// of shortfall, which is never relied on). The price is the last one
+    /// stored for the tribe; a tribe this account has no record of is an
+    /// error rather than a guess that could be rejected (`messageAmountMsat`).
+    internal fun tribeMessageAmountMsat(chat: String): Long = messageAmountMsat(storage.contact(chat))
 
     /// What a boost pays a tribe on top of its own tip: price plus
     /// escrow, with no floor (unlike an ordinary message) — PeelCore's
@@ -1336,10 +1331,9 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     /// Starts a call in a contact's chat or a tribe: a new room with a
     /// random name on the call server, posted as a call message in the
     /// `call::` form — PeelCore's own `Engine.startCall`. A tribe takes
-    /// only the 3-sat floor for it, never its own real per-message price
-    /// (`tribeMessageAmountMsat`'s own price+escrow) — PeelCore's own
-    /// comment on `startCall` is explicit about this: a call itself isn't
-    /// the thing the tribe charges for, the floor alone still applies.
+    /// nothing for it, never its own per-message price
+    /// (`tribeMessageAmountMsat`'s own price+escrow): a call itself isn't
+    /// the thing the tribe charges for (`type_that_need_ppm` in the tribes server).
     /// Joining is the caller's — this round has no in-app call UI, so the
     /// link is only ever handed off externally (an `Intent.ACTION_VIEW`),
     /// same as `callServer()`'s own doc comment implies by returning a
@@ -1352,7 +1346,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         val server = callServer() ?: error("No call server is configured for this account.")
         require(made == null || made.server == server) { "The call is on another call server." }
         val link = made ?: CallLink.new(server, audioOnly)
-        val amountMsat = if (isTribe) MESSAGE_FLOOR_MSAT else 0L
+        val amountMsat = 0L
         val body = JSONObject().apply { put("content", link.message) }.toString()
         val (myAlias, myPhoto) = sentIdentity(chat, isTribe)
         val result = run { time, stateBytes ->
@@ -3544,10 +3538,5 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
 
         /// The largest image downloaded unasked; bigger ones wait for a tap.
         const val AUTO_DOWNLOAD_IMAGE_LIMIT = AutoDownloadPolicy.IMAGE_LIMIT
-
-        /// The official apps always send a tribe message with at least
-        /// this many msat (3 sats), whatever the tribe's own price —
-        /// PeelCore's own `TribePrice.messageFloorMsat`.
-        private const val MESSAGE_FLOOR_MSAT = 3_000L
     }
 }
