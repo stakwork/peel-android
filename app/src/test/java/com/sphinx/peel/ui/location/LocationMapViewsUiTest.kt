@@ -240,4 +240,60 @@ class LocationMapViewsUiTest {
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         org.junit.Assert.assertEquals(2, received.size)
     }
+
+    @Test
+    fun `tribe live cost estimate matches cadence and 3-sat floor`() {
+        val hourAtFloor = TribeLiveCostEstimate.calculate(
+            com.sphinx.peel.location.LiveLocationDuration.HOUR_1,
+            tribeMessageAmountMsat = 0L,
+        )
+        org.junit.Assert.assertEquals(3, hourAtFloor.pricePerMsgSats)
+        org.junit.Assert.assertEquals(22, hourAtFloor.minMsgs)
+        org.junit.Assert.assertEquals(62, hourAtFloor.maxMsgs)
+        org.junit.Assert.assertEquals(66, hourAtFloor.minSats)
+        org.junit.Assert.assertEquals(186, hourAtFloor.maxSats)
+
+        val min15At10Sats = TribeLiveCostEstimate.calculate(
+            com.sphinx.peel.location.LiveLocationDuration.MINUTES_15,
+            tribeMessageAmountMsat = 10_000L,
+        )
+        org.junit.Assert.assertEquals(10, min15At10Sats.pricePerMsgSats)
+        org.junit.Assert.assertEquals(7, min15At10Sats.minMsgs)
+        org.junit.Assert.assertEquals(17, min15At10Sats.maxMsgs)
+        org.junit.Assert.assertEquals(70, min15At10Sats.minSats)
+        org.junit.Assert.assertEquals(170, min15At10Sats.maxSats)
+
+        val hours8AtFloor = TribeLiveCostEstimate.calculate(
+            com.sphinx.peel.location.LiveLocationDuration.HOURS_8,
+            tribeMessageAmountMsat = 3_000L,
+        )
+        org.junit.Assert.assertEquals(162, hours8AtFloor.minMsgs)
+        org.junit.Assert.assertEquals(482, hours8AtFloor.maxMsgs)
+        org.junit.Assert.assertEquals(486, hours8AtFloor.minSats)
+        org.junit.Assert.assertEquals(1446, hours8AtFloor.maxSats)
+    }
+
+    @Test
+    fun `tribe live confirmation dialog shows approved copy and handles Cancel and Share`() {
+        var dismissed = false
+        var confirmed = false
+        rule.setContent {
+            PeelTheme {
+                TribeLiveLocationConfirmDialog(
+                    duration = com.sphinx.peel.location.LiveLocationDuration.HOUR_1,
+                    tribeMessageAmountMsat = 3_000L,
+                    onDismiss = { dismissed = true },
+                    onConfirm = { confirmed = true },
+                )
+            }
+        }
+        rule.onNodeWithText("Share live location in this tribe?").assertIsDisplayed()
+        rule.onNodeWithText(
+            "Messages in this tribe cost 3 sats each. Peel sends an update every 60 seconds while you move (at least 25 meters) and every 3 minutes while you stay still. It also sends one message when sharing starts and one when it stops.\n\nFor 1 hour, this will cost about 66 to 186 sats (22 to 62 messages). You can stop sharing at any time.",
+        ).assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick()
+        assertTrue(dismissed)
+        rule.onNodeWithText("Share Live Location").performClick()
+        assertTrue(confirmed)
+    }
 }

@@ -161,6 +161,8 @@
     <string name="conv_location_share_live">Live-Standort teilen</string>
     <string name="conv_location_live_background_note">Aktualisiert deinen Standort im Hintergrund, bis der Timer abläuft oder du Stopp tippst.</string>
     <string name="conv_location_tribe_cost_notice">Tribe-Updates alle 1–3 Min. (%1$d Sats pro Update, ca. %2$d–%3$d Sats für %4$s).</string>
+    <string name="conv_location_tribe_confirm_title">Live-Standort in diesem Tribe teilen?</string>
+    <string name="conv_location_tribe_confirm_body">Nachrichten in diesem Tribe kosten jeweils %1$d Sats. Peel sendet alle 60 Sekunden ein Update, während du dich bewegst (mindestens 25 Meter), und alle 3 Minuten, wenn du stillstehst. Außerdem wird jeweils eine Nachricht beim Starten und beim Beenden gesendet.\n\nFür %2$s kostet das etwa %3$d bis %4$d Sats (%5$d bis %6$d Nachrichten). Du kannst das Teilen jederzeit beenden.</string>
     <string name="conv_location_live_title">Live-Standort</string>
     <string name="conv_location_live_ended">Live-Standort beendet</string>
     <string name="conv_location_live_sharing">Live-Standort wird geteilt</string>

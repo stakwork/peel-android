@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -860,6 +861,21 @@ fun LocationConfirmDialog(
     var permissionRequested by remember { mutableStateOf(false) }
     var liveMode by remember { mutableStateOf(false) }
     var selectedDuration by remember { mutableStateOf(LiveLocationDuration.HOUR_1) }
+    var pendingTribeConfirm by remember { mutableStateOf<Pair<LocationFix, LiveLocationDuration>?>(null) }
+
+    fun submit(fix: LocationFix, isLive: Boolean, duration: LiveLocationDuration) {
+        if (sending) return
+        sending = true
+        scope.launch {
+            val ok = if (isLive && onStartLive != null) {
+                onStartLive(fix, duration)
+            } else {
+                onSend(fix.toPayload())
+            }
+            sending = false
+            if (ok) onDismiss()
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -1083,11 +1099,7 @@ fun LocationConfirmDialog(
                                             }
 
                                             if (isTribe) {
-                                                val perMsgMsat = maxOf(3_000L, tribeMessageAmountMsat)
-                                                val perMsgSats = maxOf(1, ((perMsgMsat + 999L) / 1_000L).toInt())
-                                                val (minCount, maxCount) = selectedDuration.estimatedTribeMessageRange()
-                                                val minSats = minCount * perMsgSats
-                                                val maxSats = maxCount * perMsgSats
+                                                val estimate = TribeLiveCostEstimate.calculate(selectedDuration, tribeMessageAmountMsat)
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
@@ -1106,9 +1118,9 @@ fun LocationConfirmDialog(
                                                     Text(
                                                         text = stringResource(
                                                             R.string.conv_location_tribe_cost_notice,
-                                                            perMsgSats,
-                                                            minSats,
-                                                            maxSats,
+                                                            estimate.pricePerMsgSats,
+                                                            estimate.minSats,
+                                                            estimate.maxSats,
                                                             durationLabel(selectedDuration),
                                                         ),
                                                         style = MaterialTheme.typography.labelSmall,
@@ -1129,15 +1141,10 @@ fun LocationConfirmDialog(
                                         enabled = !sending,
                                         onClick = {
                                             if (sending) return@Button
-                                            sending = true
-                                            scope.launch {
-                                                val ok = if (liveMode && onStartLive != null) {
-                                                    onStartLive(fix, selectedDuration)
-                                                } else {
-                                                    onSend(fix.toPayload())
-                                                }
-                                                sending = false
-                                                if (ok) onDismiss()
+                                            if (liveMode && onStartLive != null && isTribe) {
+                                                pendingTribeConfirm = fix to selectedDuration
+                                            } else {
+                                                submit(fix, liveMode && onStartLive != null, selectedDuration)
                                             }
                                         },
                                         modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -1175,6 +1182,99 @@ fun LocationConfirmDialog(
             }
         }
     }
+
+    pendingTribeConfirm?.let { (fix, duration) ->
+        TribeLiveLocationConfirmDialog(
+            duration = duration,
+            tribeMessageAmountMsat = tribeMessageAmountMsat,
+            onDismiss = { pendingTribeConfirm = null },
+            onConfirm = {
+                pendingTribeConfirm = null
+                submit(fix, isLive = true, duration = duration)
+            },
+        )
+    }
+}
+
+/// Pure sat-spend estimate for sharing live location in a tribe, matching the tribe throttle
+/// (every 60 s moving >= 25 m, every 3 min stationary, plus 1 start + 1 stop message).
+data class TribeLiveCostEstimate(
+    val pricePerMsgSats: Int,
+    val minMsgs: Int,
+    val maxMsgs: Int,
+    val minSats: Int,
+    val maxSats: Int,
+) {
+    companion object {
+        private const val TRIBE_MIN_MSG_MSAT = 3_000L
+
+        fun calculate(duration: LiveLocationDuration, tribeMessageAmountMsat: Long): TribeLiveCostEstimate {
+            val perMsgMsat = maxOf(TRIBE_MIN_MSG_MSAT, tribeMessageAmountMsat)
+            val pricePerMsg = maxOf(1, ((perMsgMsat + 999L) / 1_000L).toInt())
+            val (minMsgs, maxMsgs) = duration.estimatedTribeMessageRange()
+            return TribeLiveCostEstimate(
+                pricePerMsgSats = pricePerMsg,
+                minMsgs = minMsgs,
+                maxMsgs = maxMsgs,
+                minSats = minMsgs * pricePerMsg,
+                maxSats = maxMsgs * pricePerMsg,
+            )
+        }
+    }
+}
+
+/// Re-confirmation dialog shown before starting live-location sharing in a tribe so the user
+/// explicitly approves the per-message sat cost, update cadence, and estimated total spend.
+@Composable
+fun TribeLiveLocationConfirmDialog(
+    duration: LiveLocationDuration,
+    tribeMessageAmountMsat: Long,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val estimate = remember(duration, tribeMessageAmountMsat) {
+        TribeLiveCostEstimate.calculate(duration, tribeMessageAmountMsat)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Theme.colors.background,
+        titleContentColor = Theme.colors.text,
+        textContentColor = Theme.colors.secondaryText,
+        title = {
+            Text(
+                text = stringResource(R.string.conv_location_tribe_confirm_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(
+                    R.string.conv_location_tribe_confirm_body,
+                    estimate.pricePerMsgSats,
+                    durationLabel(duration),
+                    estimate.minSats,
+                    estimate.maxSats,
+                    estimate.minMsgs,
+                    estimate.maxMsgs,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = stringResource(R.string.conv_location_share_live),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = stringResource(R.string.common_cancel))
+            }
+        },
+    )
 }
 
 private sealed interface ConfirmState {

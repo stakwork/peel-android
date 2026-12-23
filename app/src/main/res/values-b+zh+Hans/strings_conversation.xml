@@ -157,6 +157,8 @@
     <string name="conv_location_share_live">共享实时位置</string>
     <string name="conv_location_live_background_note">将在后台持续更新您的位置，直到计时结束或点击停止。</string>
     <string name="conv_location_tribe_cost_notice">群组每 1–3 分钟更新一次（每次 %1$d sats，%4$s 预计 %2$d–%3$d sats）。</string>
+    <string name="conv_location_tribe_confirm_title">在此群组中共享实时位置？</string>
+    <string name="conv_location_tribe_confirm_body">此群组每条消息费用为 %1$d sats。移动时（至少 25 米）Peel 每 60 秒发送一次更新，静止时每 3 分钟发送一次。开始和停止共享时也会各发送一条消息。\n\n在 %2$s 内，预计将花费约 %3$d 至 %4$d sats（%5$d 至 %6$d 条消息）。您可以随时停止共享。</string>
     <string name="conv_location_live_title">实时位置</string>
     <string name="conv_location_live_ended">实时位置已结束</string>
     <string name="conv_location_live_sharing">正在共享实时位置</string>
