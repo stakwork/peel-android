@@ -186,6 +186,7 @@ dependencies {
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.maplibre.android)
     debugImplementation(libs.androidx.ui.tooling)
 
     testImplementation(libs.junit)

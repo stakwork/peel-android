@@ -130,4 +130,22 @@
     <string name="conv_member_you_declined">你拒絕了一則加入請求</string>
     <string name="conv_member_owner_declined">擁有者拒絕了你的加入請求</string>
     <string name="conv_tribe_owner_deleted">擁有者已刪除此部落</string>
+    <string name="conv_location">位置</string>
+    <string name="conv_shared_location">分享的位置</string>
+    <string name="conv_location_open_map">開啟全螢幕地圖</string>
+    <string name="conv_location_open_in_maps">在地圖中開啟</string>
+    <string name="conv_location_recenter">重新置中地圖</string>
+    <string name="conv_location_share_title">分享位置</string>
+    <string name="conv_location_finding">正在取得你的位置…</string>
+    <string name="conv_location_permission_off">位置權限已關閉</string>
+    <string name="conv_location_permission_body">請在設定中允許 Peel 在使用應用程式期間存取你的位置，以便分享所在位置。</string>
+    <string name="conv_location_services_off">定位服務已關閉</string>
+    <string name="conv_location_services_body">請在裝置設定中開啟位置資訊，以便分享所在位置。</string>
+    <string name="conv_location_open_settings">開啟設定</string>
+    <string name="conv_location_try_again">重試</string>
+    <string name="conv_location_failed_title">無法取得你的位置</string>
+    <string name="conv_location_approximate">大約位置</string>
+    <string name="conv_location_current">目前位置</string>
+    <string name="conv_location_refresh">重新整理位置</string>
+    <string name="conv_location_send">傳送位置</string>
 </resources>

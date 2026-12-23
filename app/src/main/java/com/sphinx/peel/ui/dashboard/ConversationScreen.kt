@@ -298,6 +298,7 @@ fun ConversationScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     var sendingLabel by remember(chat) { mutableStateOf<String?>(null) }
     var cameraOutputUri by remember(chat) { mutableStateOf<android.net.Uri?>(null) }
+    var locationDialogOpen by remember(chat) { mutableStateOf(false) }
 
     // Every chat holds picked pictures until Send (`PendingAttachments`); the agent's DM also holds files, other chats send files on pick.
     val pending = remember(chat) { PendingAttachments(context, agent = isAgent) }
@@ -940,13 +941,38 @@ fun ConversationScreen(
             )
         }
 
+        if (locationDialogOpen) {
+            com.sphinx.peel.ui.location.LocationConfirmDialog(
+                onDismiss = { locationDialogOpen = false },
+                onSend = { payload ->
+                    val reply = replyTo
+                    error = null
+                    try {
+                        engine.sendLocation(chat, payload, isTribe, replyTo = reply?.uuid, inThread = reply?.let { threadRoot(it) })
+                        replyTo = null
+                        newAfterIndex = null
+                        reload()
+                        true
+                    } catch (e: Exception) {
+                        error = e.message ?: context.str(R.string.conv_err_send)
+                        false
+                    }
+                },
+            )
+        }
+
         // Hidden while searching; `draft` is kept and the composer comes back with it.
         if (search == null) Composer(
             text = draft,
             onTextChange = { draft = it },
             members = mentionMembers,
             placeholder = if (isAgent) stringResource(R.string.conv_ask_peel) else stringResource(R.string.conv_message_to, title),
-            replyTarget = replyTo?.let { target -> (if (target.fromMe) myAlias else senderAlias(target)) to MessageMarkup.plainText(previewContent(target)) },
+            replyTarget = replyTo?.let { target ->
+                val targetName = if (target.fromMe) myAlias else senderAlias(target)
+                val targetText = com.sphinx.peel.engine.LocationPayload.fromMessage(target.type, target.deleted, target.body)?.previewText
+                    ?: MessageMarkup.plainText(previewContent(target))
+                targetName to targetText
+            },
             onCancelReply = { replyTo = null },
             onPickPhoto = { galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             onTakePhoto = {
@@ -957,6 +983,7 @@ fun ConversationScreen(
                 cameraLauncher.launch(uri)
             },
             onPickFile = { fileLauncher.launch(arrayOf("*/*")) },
+            onShareLocation = { locationDialogOpen = true },
             recorder = voiceRecorder,
             onPressRecord = { onPressRecord() },
             onReleaseRecord = { voiceRecorder.release() },
@@ -1350,6 +1377,24 @@ private fun ThreadScreen(
             )
         }
 
+        var threadLocationDialogOpen by remember(threadRootUuid) { mutableStateOf(false) }
+        if (threadLocationDialogOpen) {
+            com.sphinx.peel.ui.location.LocationConfirmDialog(
+                onDismiss = { threadLocationDialogOpen = false },
+                onSend = { payload ->
+                    error = null
+                    try {
+                        engine.sendLocation(chat, payload, isTribe, replyTo = threadRootUuid, inThread = threadRootUuid)
+                        onSent()
+                        true
+                    } catch (e: Exception) {
+                        error = e.message ?: context.str(R.string.conv_err_send)
+                        false
+                    }
+                },
+            )
+        }
+
         Composer(
             text = draft,
             onTextChange = { draft = it },
@@ -1366,6 +1411,7 @@ private fun ThreadScreen(
                 cameraLauncher.launch(uri)
             },
             onPickFile = { fileLauncher.launch(arrayOf("*/*")) },
+            onShareLocation = { threadLocationDialogOpen = true },
             recorder = voiceRecorder,
             onPressRecord = { onPressRecord() },
             onReleaseRecord = { voiceRecorder.release() },
@@ -1734,9 +1780,13 @@ private fun MessageRowView(
     val callLink = remember(content, row.type) {
         engine.callServer()?.let { CallLink.inMessage(content, isCallType = row.type == CALL_MESSAGE_TYPE, server = it) }
     }
+    val location = remember(row.type, row.deleted, row.body) {
+        com.sphinx.peel.engine.LocationPayload.fromMessage(row.type, row.deleted, row.body)
+    }
+    var viewingLocation by remember { mutableStateOf(false) }
     // A long message gets no card: finding one reads every word; its links are all in the reader.
-    val tribeCard = remember(content, callLink, row.deleted, longPreview) {
-        if (callLink == null && !row.deleted && longPreview == null) com.sphinx.peel.engine.TribeLinks.card(content) else null
+    val tribeCard = remember(content, callLink, location, row.deleted, longPreview) {
+        if (callLink == null && location == null && !row.deleted && longPreview == null) com.sphinx.peel.engine.TribeLinks.card(content) else null
     }
     val shownContent = tribeCard?.text ?: content
     // The device's own 12/24-hour setting, not a hardcoded format -
@@ -1817,6 +1867,12 @@ private fun MessageRowView(
                 RequestMessage(row, name, engine, engine.storage, onError = onMoneyError)
             } else if (!row.deleted && callLink != null) {
                 CallBlock(callLink, engine, row.timestamp, onJoinCall)
+            } else if (!row.deleted && location?.coordinates != null) {
+                com.sphinx.peel.ui.location.LocationCardView(
+                    location = location,
+                    onClick = { viewingLocation = true },
+                    modifier = Modifier.padding(top = 2.dp).alpha(if (SendRetry.isSending(row, sendNow)) 0.6f else 1f),
+                )
             } else if (!row.deleted && (shownContent.isNotEmpty() || (tribeCard == null && row.type != ATTACHMENT_MESSAGE_TYPE))) {
                 // Markdown as the iOS app reads it; an @mention of this
                 // account (or @all) lights up. None in the agent chat.
@@ -1872,6 +1928,14 @@ private fun MessageRowView(
         // for a content row with a uuid at all (the `combinedClickable`
         // above), so nothing here needs to re-check that.
         if (readerOpen) MessageReaderDialog(sender = name, time = time, text = content) { readerOpen = false }
+        if (viewingLocation && location?.coordinates != null) {
+            com.sphinx.peel.ui.location.LocationMapViewerDialog(
+                location = location,
+                sender = name,
+                timeLabel = time,
+                onDismiss = { viewingLocation = false },
+            )
+        }
         val linkToCopy = remember(content, callLink) { callLink?.url ?: MessageMarkup.firstLink(content) }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             if (longPreview != null) {
@@ -2427,7 +2491,12 @@ private fun QuoteBox(parent: MessageRow?, myAlias: String) {
     ) {
         Text(name, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PersonHue.of(hueKey).fill)
         Text(
-            if (parent.deleted) stringResource(R.string.conv_message_deleted_short) else MessageMarkup.plainText(previewContent(parent)),
+            if (parent.deleted) {
+                stringResource(R.string.conv_message_deleted_short)
+            } else {
+                com.sphinx.peel.engine.LocationPayload.fromMessage(parent.type, parent.deleted, parent.body)?.previewText
+                    ?: MessageMarkup.plainText(previewContent(parent))
+            },
             style = MaterialTheme.typography.labelSmall,
             color = Theme.colors.secondaryText,
             maxLines = 1,
@@ -2606,6 +2675,7 @@ private fun Composer(
     onPickPhoto: () -> Unit,
     onTakePhoto: () -> Unit,
     onPickFile: () -> Unit,
+    onShareLocation: (() -> Unit)? = null,
     recorder: VoiceRecorder,
     onPressRecord: () -> Unit,
     onReleaseRecord: () -> Unit,
@@ -2674,6 +2744,7 @@ private fun Composer(
                     // app has no dedicated video picker either; a video
                     // reaches the send path through this same option there.
                     DropdownMenuItem(text = { Text(stringResource(R.string.conv_file)) }, onClick = { attachMenuOpen = false; onPickFile() })
+                    if (onShareLocation != null) DropdownMenuItem(text = { Text(stringResource(R.string.conv_location)) }, onClick = { attachMenuOpen = false; onShareLocation() })
                     if (onSendSats != null) DropdownMenuItem(text = { Text(stringResource(R.string.conv_send_sats)) }, onClick = { attachMenuOpen = false; onSendSats() })
                     if (onRequestSats != null) DropdownMenuItem(text = { Text(stringResource(R.string.conv_request_sats)) }, onClick = { attachMenuOpen = false; onRequestSats() })
                 }

@@ -97,4 +97,16 @@ class ConversationPreviewTest {
         assertEquals("Call", ConversationPreview.messageText(CALL_MESSAGE_TYPE, """{"content":"   "}""", false))
         assertEquals("Message deleted", ConversationPreview.messageText(ATTACHMENT_MESSAGE_TYPE, body("handbook"), true))
     }
+
+    @Test
+    fun `location messages show Shared location in conversation and message previews`() {
+        val pin = LocationPayload.staticPin(id = "loc-preview-1", lat = 37.7749, lng = -122.4194, ts = 1L)
+        val rawBody = JSONObject().put("content", pin.fallbackText).put("metadata", pin.metadataJson()).toString()
+        val paul = JSONObject().put("alias", "Paul").toString()
+        assertEquals("Shared location", ConversationPreview.line(0, rawBody, deleted = false, fromMe = false, isTribe = false, senderJson = null))
+        assertEquals("You: Shared location", ConversationPreview.line(0, rawBody, deleted = false, fromMe = true, isTribe = false, senderJson = null))
+        assertEquals("Paul: Shared location", ConversationPreview.line(0, rawBody, deleted = false, fromMe = false, isTribe = true, senderJson = paul))
+        assertEquals("Message deleted", ConversationPreview.line(0, rawBody, deleted = true, fromMe = false, isTribe = false, senderJson = null))
+        assertEquals("Shared location", ConversationPreview.messageText(0, rawBody, deleted = false))
+    }
 }

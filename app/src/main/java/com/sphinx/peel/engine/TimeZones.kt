@@ -75,9 +75,16 @@ object TimeZones {
         }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
 
-    /// `body` with its metadata's `tz` set to `offset` (a JSON object of strings in, one out).
+    /// `body` with its metadata's `tz` set to `offset` (a JSON object of strings in, one out),
+    /// preserving any existing metadata fields (such as `peel.location`).
     fun setting(offset: String?, body: JSONObject): JSONObject {
-        if (offset != null) body.put("metadata", JSONObject().put("tz", offset).toString())
+        if (offset != null) {
+            val existing = body.optString("metadata").takeIf { it.isNotEmpty() }
+                ?.let { runCatching { JSONObject(it) }.getOrNull() }
+                ?: JSONObject()
+            existing.put("tz", offset)
+            body.put("metadata", existing.toString())
+        }
         return body
     }
 

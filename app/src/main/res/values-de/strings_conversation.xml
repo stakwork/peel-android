@@ -134,4 +134,22 @@
     <string name="conv_member_you_declined">Du hast eine Beitrittsanfrage abgelehnt</string>
     <string name="conv_member_owner_declined">Der Besitzer hat deine Beitrittsanfrage abgelehnt</string>
     <string name="conv_tribe_owner_deleted">Der Besitzer hat diesen Tribe gelöscht</string>
+    <string name="conv_location">Standort</string>
+    <string name="conv_shared_location">Geteilter Standort</string>
+    <string name="conv_location_open_map">Vollbildkarte öffnen</string>
+    <string name="conv_location_open_in_maps">In Karten öffnen</string>
+    <string name="conv_location_recenter">Karte zentrieren</string>
+    <string name="conv_location_share_title">Standort teilen</string>
+    <string name="conv_location_finding">Standort wird ermittelt…</string>
+    <string name="conv_location_permission_off">Standortzugriff ist deaktiviert</string>
+    <string name="conv_location_permission_body">Erlaube Peel in den Einstellungen den Standortzugriff bei Verwendung der App, um deinen Standort zu teilen.</string>
+    <string name="conv_location_services_off">Standortdienste sind deaktiviert</string>
+    <string name="conv_location_services_body">Aktiviere den Standort in den Geräteeinstellungen, um deinen Standort zu teilen.</string>
+    <string name="conv_location_open_settings">Einstellungen öffnen</string>
+    <string name="conv_location_try_again">Erneut versuchen</string>
+    <string name="conv_location_failed_title">Standort konnte nicht ermittelt werden</string>
+    <string name="conv_location_approximate">Ungefährer Standort</string>
+    <string name="conv_location_current">Aktueller Standort</string>
+    <string name="conv_location_refresh">Standort aktualisieren</string>
+    <string name="conv_location_send">Standort senden</string>
 </resources>
