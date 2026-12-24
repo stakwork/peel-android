@@ -153,6 +153,11 @@ data class BoxLink(
     val linkedAt: Instant,
     /// When the token was last made: at linking, or renewed.
     val renewedAt: Instant,
+    /// Whether this account's profile picture is synced to the box.
+    val syncPhoto: Boolean = false,
+    /// The last profile picture URL successfully pushed to the box (null when
+    /// none was pushed or the synced picture was cleared).
+    val syncedPhotoUrl: String? = null,
 ) {
     /// The box's host, its full address: for a linked server, shown only under [shortName] in You › Stadeum servers.
     val host: String get() = Seller.host(url) ?: url
@@ -209,13 +214,26 @@ data class BoxLink(
     fun toJson(): JSONObject = JSONObject().apply {
         put("url", url); put("actor", actor); name?.let { put("name", it) }; put("token", token)
         put("exp", exp.toString()); put("linkedAt", linkedAt.toString()); put("renewedAt", renewedAt.toString())
+        put("syncPhoto", syncPhoto)
+        syncedPhotoUrl?.let { put("syncedPhotoUrl", it) }
     }
 
     companion object {
         /// How often the token is renewed: it lasts a week.
         const val RENEW_EVERY_MS = 24L * 3600 * 1000
+        /// Maximum length of a synced profile picture URL accepted by strut.
+        const val MAX_PHOTO_URL_LENGTH = 2048
         /// iOS `TextLine.maxName`.
         private const val MAX_NAME = 60
+
+        /// A profile picture URL as strut accepts it: an `https://` URL of at most
+        /// 2048 characters; null for anything else.
+        fun validPhotoUrl(raw: String?): String? {
+            val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_PHOTO_URL_LENGTH } ?: return null
+            val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
+            if (uri.scheme?.lowercase() != "https" || uri.host.isNullOrEmpty()) return null
+            return trimmed
+        }
 
         /// A Stadeum server's short name (iOS `BoxLink.shortName`), from its address alone, nothing stored or asked: the host without
         /// a leading `strut.`, then its first label. `strut.stadeum.stakwork.ai` is "stadeum", `strut.stadeum1.sphinx.chat`
@@ -272,10 +290,21 @@ data class BoxLink(
             val boxes = JSONObject(text).getJSONArray("boxes")
             (0 until boxes.length()).map { i ->
                 val b = boxes.getJSONObject(i)
+                val syncPhoto = when (val v = b.opt("syncPhoto")) {
+                    null, JSONObject.NULL -> false
+                    is Boolean -> v
+                    else -> return null
+                }
+                val syncedPhotoUrl = when (val v = b.opt("syncedPhotoUrl")) {
+                    null, JSONObject.NULL -> null
+                    is String -> v.ifEmpty { null }
+                    else -> return null
+                }
                 BoxLink(
                     url = b.getString("url"), actor = b.getString("actor"), name = (b.opt("name") as? String)?.ifEmpty { null },
                     token = b.getString("token"), exp = Instant.parse(b.getString("exp")),
                     linkedAt = Instant.parse(b.getString("linkedAt")), renewedAt = Instant.parse(b.getString("renewedAt")),
+                    syncPhoto = syncPhoto, syncedPhotoUrl = syncedPhotoUrl,
                 )
             }
         } catch (_: Exception) {
@@ -332,17 +361,56 @@ class BoxClient(val box: String, private val http: BoxHttp = OkHttpBox()) {
         data object Unlinked : Renewal()
     }
 
+    /// What updating the synced profile picture (`PUT /people/photo`) comes to.
+    enum class PhotoUpdate {
+        /// The box accepted the new picture (or cleared it).
+        Updated,
+        /// The box is an older strut without `PUT /people/photo` (404).
+        Unsupported,
+        /// The member removed the link (403): the box is let go.
+        Unlinked,
+    }
+
     /// Links this account's key to the member [challenge] names (`POST /people/link`), with the account's [signed] signature over
-    /// it, its [name] (its alias) and its Sphinx address. Answers the link to keep.
-    suspend fun link(challenge: BoxChallenge, signed: VisitorSignature, name: String?, now: Instant = Instant.now()): BoxLink {
+    /// it, its [name] (its alias), its Sphinx address, and optionally its [photoUrl] when [syncPhoto] is enabled. Answers the
+    /// link to keep.
+    suspend fun link(
+        challenge: BoxChallenge,
+        signed: VisitorSignature,
+        name: String?,
+        now: Instant = Instant.now(),
+        photoUrl: String? = null,
+        syncPhoto: Boolean = false,
+    ): BoxLink {
         val body = JSONObject().put("challenge", challenge.text).put("key", signed.key).put("sig", signed.sig)
         // One line of at most 80 characters, as strut keeps a name.
         name?.let { TextLine.clean(it, 80).trim() }?.takeIf { it.isNotEmpty() }?.let { body.put("name", it) }
         signed.address?.let { body.put("address", it) }
+        val sentPhoto = if (syncPhoto) BoxLink.validPhotoUrl(photoUrl) else null
+        sentPhoto?.let { body.put("photoUrl", it) }
         val r = request("POST", "people/link", body.toString())
         if (r.status != 200) throw failure(r.status, r.body, linking = true)
         val answer = answer(r.body, now, host)
-        return BoxLink(box, answer.actor, answer.name, answer.token, answer.exp, linkedAt = now, renewedAt = now)
+        return BoxLink(
+            box, answer.actor, answer.name, answer.token, answer.exp,
+            linkedAt = now, renewedAt = now, syncPhoto = syncPhoto, syncedPhotoUrl = sentPhoto,
+        )
+    }
+
+    /// Updates or clears the synced profile picture on [link]'s box (`PUT /people/photo`).
+    /// Sends `{"photoUrl":"https://…"}` or `{"photoUrl":null}`. A 401 throws [BoxTokenRefused].
+    suspend fun setPhoto(link: BoxLink, photoUrl: String?): PhotoUpdate {
+        val normalized = BoxLink.validPhotoUrl(photoUrl)
+        val body = JSONObject().put("photoUrl", normalized ?: JSONObject.NULL).toString()
+        val r = http.call("PUT", "$box/people/photo", body, link.token, LIMIT, 30)
+        return when (r.status) {
+            200 -> PhotoUpdate.Updated
+            401 -> throw BoxTokenRefused(name)
+            403 -> PhotoUpdate.Unlinked
+            404 -> PhotoUpdate.Unsupported
+            429 -> throw BoxException("$name is busy. Try again in a minute.")
+            else -> throw failure(r.status, r.body, linking = false, couldNot = "update your profile picture")
+        }
     }
 
     /// A new token for [link]: a fresh challenge from the box (`GET /people/challenge`), for its own host, signed with [sign] (the

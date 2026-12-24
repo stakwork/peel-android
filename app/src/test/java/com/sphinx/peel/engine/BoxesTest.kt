@@ -35,18 +35,20 @@ class BoxesTest {
             accountName = { "Ada on Sphinx" }
         }
 
-    /// A stand-in strut: a renewal's challenge for 127.0.0.1, [token]'s answer to `POST /people/token`, [apps]' to `GET /apps`, and
-    /// [link]'s to `POST /people/link`.
+    /// A stand-in strut: a renewal's challenge for 127.0.0.1, [token]'s answer to `POST /people/token`, [apps]' to `GET /apps`,
+    /// [link]'s to `POST /people/link`, and [photo]'s to `PUT /people/photo`.
     private fun strut(
         token: (bearer: String?) -> BoxResponse = { BoxResponse(200, BoxFixture.answer(token = "strut-person.renewed")) },
         apps: (bearer: String?) -> BoxResponse = { BoxResponse(200, """{"apps":[]}""") },
         link: () -> BoxResponse = { BoxResponse(200, BoxFixture.answer()) },
-    ) = FakeBox { method, url, _, bearer ->
+        photo: (json: String?, bearer: String?) -> BoxResponse = { _, _ -> BoxResponse(404, """{"error":"not here"}""") },
+    ) = FakeBox { method, url, json, bearer ->
         when {
             url.endsWith("/people/challenge") ->
                 BoxResponse(200, """{"challenge":"${BoxFixture.challenge("127.0.0.1", actor = null, name = null, exp = BoxFixture.LATER)}","exp":1}""")
             url.endsWith("/people/token") -> token(bearer)
             url.endsWith("/people/link") && method == "POST" -> link()
+            url.endsWith("/people/photo") && method == "PUT" -> photo(json, bearer)
             url.endsWith("/apps") -> apps(bearer)
             else -> BoxResponse(404, """{"error":"not here"}""")
         }
@@ -369,5 +371,93 @@ class BoxesTest {
     @Test fun `errors are said as sentences`() {
         assertEquals("Could not open a.example.com. a.example.com is busy.", BoxesModel.noted(BoxException("a.example.com is busy"), "open a.example.com"))
         assertEquals("Could not link Peel. Failed to connect.", BoxesModel.noted(java.io.IOException("failed to connect:"), "link Peel"))
+    }
+
+    /// Profile picture sync: linking with sync enabled sends `photoUrl`, toggling per-server sync on pushes immediately,
+    /// profile updates push changes and clears (`null`) with 401 token renewal, 403 drops the box, 404 (older server) leaves
+    /// the link intact, and offline failures catch up on the next sync or foreground resume.
+    @Test fun `profile picture syncs on link toggle update and catch up`() = runBlocking {
+        var photoStatus = 200
+        var needsRenewal = false
+        val receivedPhotos = mutableListOf<String>()
+        val box = strut(
+            token = { BoxResponse(200, BoxFixture.answer(token = "strut-person.renewed", exp = BoxFixture.LATER)) },
+            photo = { json, bearer ->
+                if (needsRenewal && bearer != "strut-person.renewed") {
+                    BoxResponse(401, """{"error":"unauthorized"}""")
+                } else if (photoStatus == 200) {
+                    receivedPhotos += json.orEmpty()
+                    BoxResponse(200, """{"ok":true,"photoUrl":null}""")
+                } else {
+                    BoxResponse(photoStatus, """{"error":"status $photoStatus"}""")
+                }
+            },
+        )
+        val store = MemoryBoxStore()
+        var currentPhoto: String? = "https://memes.example.com/public/v1.jpg"
+        val model = model(mapOf("http://127.0.0.1:3400" to box))
+        model.accountPhotoUrl = { currentPhoto }
+        model.open(store)
+
+        // 1. Link with syncPhoto = true sends photoUrl and records syncedPhotoUrl.
+        model.take(offer())
+        model.accept(syncPhoto = true)!!.join()
+        val linked = model.links.single()
+        assertTrue(linked.syncPhoto)
+        assertEquals(currentPhoto, linked.syncedPhotoUrl)
+        val linkCall = box.calls.first { it.method == "POST" && it.url.endsWith("/people/link") }
+        assertEquals(currentPhoto, JSONObject(linkCall.json!!).getString("photoUrl"))
+
+        // 2. Profile photo change with 401 renews once and pushes v2.
+        needsRenewal = true
+        currentPhoto = "https://memes.example.com/public/v2.jpg"
+        model.syncPhotosIfNeeded().join()
+        assertEquals("strut-person.renewed", model.links.single().token)
+        assertEquals(currentPhoto, model.links.single().syncedPhotoUrl)
+        assertEquals(currentPhoto, JSONObject(receivedPhotos.last()).getString("photoUrl"))
+
+        // 3. Clearing profile photo sends {"photoUrl":null} and clears syncedPhotoUrl.
+        currentPhoto = null
+        model.syncPhotosIfNeeded().join()
+        assertNull(model.links.single().syncedPhotoUrl)
+        assertTrue(JSONObject(receivedPhotos.last()).isNull("photoUrl"))
+
+        // 4. Offline failure leaves syncedPhotoUrl stale without surfacing problem; cameToFront catches up.
+        photoStatus = 503
+        currentPhoto = "https://memes.example.com/public/v3.jpg"
+        model.syncPhotosIfNeeded().join()
+        assertNull(model.links.single().syncedPhotoUrl)
+        assertNull(model.problem)
+
+        photoStatus = 200
+        model.cameToFront()
+        assertEquals(currentPhoto, model.links.single().syncedPhotoUrl)
+
+        // 5. Turning sync off stops pushes; turning it back on pushes immediately.
+        model.setSyncPhoto(false, model.links.single())
+        assertFalse(model.links.single().syncPhoto)
+        val beforeOff = receivedPhotos.size
+        currentPhoto = "https://memes.example.com/public/v4.jpg"
+        model.syncPhotosIfNeeded().join()
+        assertEquals(beforeOff, receivedPhotos.size)
+
+        model.setSyncPhoto(true, model.links.single())!!.join()
+        assertTrue(model.links.single().syncPhoto)
+        assertEquals(currentPhoto, model.links.single().syncedPhotoUrl)
+        assertEquals(beforeOff + 1, receivedPhotos.size)
+
+        // 6. Older server (404) is handled gracefully without dropping the link.
+        photoStatus = 404
+        currentPhoto = "https://memes.example.com/public/v5.jpg"
+        model.syncPhotosIfNeeded().join()
+        assertEquals(1, model.links.size)
+        assertNull(model.notice)
+        assertNull(model.problem)
+
+        // 7. Unlinked server (403) lets the box go.
+        photoStatus = 403
+        model.syncPhotosIfNeeded().join()
+        assertTrue(model.links.isEmpty())
+        assertTrue(model.notice!!.contains("removed Peel's link"))
     }
 }

@@ -103,6 +103,7 @@
     <string name="call_device_switch">Cambiar a este dispositivo</string>
     <string name="call_device_stay">Quedarme en ambos dispositivos</string>
     <string name="box_link">Vincular</string>
+    <string name="box_sync_photo">Sincronizar foto de perfil</string>
 
     <!-- Tabs -->
     <string name="tab_apps">Apps</string>
