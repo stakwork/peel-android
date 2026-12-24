@@ -13,10 +13,13 @@ class TribeMessageAmountTest {
     )
 
     @Test
-    fun `a free tribe takes nothing`() = assertEquals(0L, messageAmountMsat(tribe(0)))
+    fun `a free tribe takes the 1 sat the core needs`() = assertEquals(1_000L, messageAmountMsat(tribe(0)))
 
     @Test
-    fun `a price under 3 sats is sent as is`() = assertEquals(1_000L, messageAmountMsat(tribe(1_000)))
+    fun `a price under 3 sats is sent as is`() = assertEquals(2_000L, messageAmountMsat(tribe(2_000)))
+
+    @Test
+    fun `a price under 1 sat is raised to 1 sat`() = assertEquals(1_000L, messageAmountMsat(tribe(500)))
 
     @Test
     fun `a price above 3 sats adds the escrow`() = assertEquals(15_000L, messageAmountMsat(tribe(10_000, 5_000)))

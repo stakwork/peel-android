@@ -1244,8 +1244,8 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     /// What a tribe's member pays for an ordinary message (text or
     /// attachment): exactly what the tribes server requires, the tribe's
     /// price plus escrow — PeelCore's own `Tribe.messageAmountMsat`. No
-    /// client floor: a free tribe takes 0 (the server tolerates 3 sats
-    /// of shortfall, which is never relied on). The price is the last one
+    /// client floor beyond the 1 sat the core needs to send, so a free tribe
+    /// takes 1 sat (the server tolerates 3 sats of shortfall, never relied on). The price is the last one
     /// stored for the tribe; a tribe this account has no record of is an
     /// error rather than a guess that could be rejected (`messageAmountMsat`).
     internal fun tribeMessageAmountMsat(chat: String): Long = messageAmountMsat(storage.contact(chat))
@@ -1331,7 +1331,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     /// Starts a call in a contact's chat or a tribe: a new room with a
     /// random name on the call server, posted as a call message in the
     /// `call::` form — PeelCore's own `Engine.startCall`. A tribe takes
-    /// nothing for it, never its own per-message price
+    /// only the 1-sat send floor for it, never its own per-message price
     /// (`tribeMessageAmountMsat`'s own price+escrow): a call itself isn't
     /// the thing the tribe charges for (`type_that_need_ppm` in the tribes server).
     /// Joining is the caller's — this round has no in-app call UI, so the
@@ -1346,7 +1346,7 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         val server = callServer() ?: error("No call server is configured for this account.")
         require(made == null || made.server == server) { "The call is on another call server." }
         val link = made ?: CallLink.new(server, audioOnly)
-        val amountMsat = 0L
+        val amountMsat = if (isTribe) SEND_FLOOR_MSAT else 0L
         val body = JSONObject().apply { put("content", link.message) }.toString()
         val (myAlias, myPhoto) = sentIdentity(chat, isTribe)
         val result = run { time, stateBytes ->

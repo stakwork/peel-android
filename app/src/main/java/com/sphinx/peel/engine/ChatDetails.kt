@@ -40,13 +40,14 @@ object ChatDetails {
     fun joinPrice(priceToJoinMsat: Long): Price =
         if (priceToJoinMsat > 0) Price(priceToJoinMsat, null) else Price(JOIN_FLOOR_MSAT, "the minimum")
 
-    /// The price plus the escrow, as sent, with no floor (`TribePrice.message`).
+    /// The price plus the escrow, or the 1 sat sending needs if less (`TribePrice.message`).
     fun messagePrice(pricePerMessageMsat: Long, escrowMsat: Long): Price {
         val price = pricePerMessageMsat.coerceAtLeast(0)
         val escrow = escrowMsat.coerceAtLeast(0)
         val sum = if (price > Long.MAX_VALUE - escrow) Long.MAX_VALUE else price + escrow
-        val msat = sum
+        val msat = maxOf(sum, SEND_FLOOR_MSAT)
         val note = when {
+            msat > sum -> "the minimum"
             escrow > 0 -> if (price > 0) "including ${Sats.exact(escrow)} escrow" else "all of it escrow"
             else -> null
         }

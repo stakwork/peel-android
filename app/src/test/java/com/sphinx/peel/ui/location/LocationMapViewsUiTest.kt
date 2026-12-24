@@ -257,8 +257,8 @@ class LocationMapViewsUiTest {
             com.sphinx.peel.location.LiveLocationDuration.HOUR_1,
             tribeMessageAmountMsat = 0L,
         )
-        org.junit.Assert.assertEquals(0, freeHour.pricePerMsgSats)
-        org.junit.Assert.assertEquals(0, freeHour.maxSats)
+        org.junit.Assert.assertEquals(1, freeHour.pricePerMsgSats)
+        org.junit.Assert.assertEquals(62, freeHour.maxSats)
 
         val min15At10Sats = TribeLiveCostEstimate.calculate(
             com.sphinx.peel.location.LiveLocationDuration.MINUTES_15,
