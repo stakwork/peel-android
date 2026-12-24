@@ -382,6 +382,22 @@ suspend fun Engine.pinMessage(chat: String, uuid: String?, isOwner: Boolean? = n
     storage.updateTribePin(chat, normalized)
 }
 
+/// What a message to [tribe] pays: its stored price plus escrow, saturating, exactly what the
+/// tribes server requires (`tribes/src/forward.rs`), but at least [SEND_FLOOR_MSAT]: the core
+/// refuses a tribe message with no sats ("tribe messages must have sats"), so a free tribe sends 1 sat.
+/// A tribe with no stored row has no known price, and guessing a low one would be rejected:
+/// that is an error, never a default.
+internal fun messageAmountMsat(tribe: ContactRow?): Long {
+    checkNotNull(tribe) { "This tribe is not known yet, so its price is not either. Open it once it has loaded, then send again." }
+    val price = tribe.pricePerMessageMsat.coerceAtLeast(0)
+    val escrow = tribe.escrowMsat.coerceAtLeast(0)
+    val sum = if (price > Long.MAX_VALUE - escrow) Long.MAX_VALUE else price + escrow
+    return maxOf(sum, SEND_FLOOR_MSAT)
+}
+
+/// The least a tribe message carries: 1 sat, only because the core needs some sats to send. Not a price.
+internal const val SEND_FLOOR_MSAT = 1_000L
+
 // MARK: - Sending a tribe command
 
 /// A tribe message that is a command, sent as any tribe message is (paying the tribe's price).
