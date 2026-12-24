@@ -166,39 +166,38 @@ class BoxesModel(
     fun accept(): Job? {
         val offer = asking ?: return null
         asking = null
-        linking?.let { busy ->
-            problem = "Peel is still linking to ${busy.host}. Open the link from ${offer.host} again once it's done."
-            return null
-        }
-        val store = store
-        val sign = sign
-        if (store == null || sign == null) {
-            problem = "Unlock Peel to link it to ${offer.host}."
-            return null
-        }
-        if (unreadable) {
-            problem = "Peel couldn't read the Stadeum servers it keeps, so it won't change them now. Quit and reopen Peel, then link again."
-            return null
-        }
-        offer.problem(now().toEpochMilli(), allowsLoopback)?.let { problem = it; return null }
+        problem = refusal(offer)
+        if (problem != null) return null
+        notice = null
+        return scope.launch { link(offer)?.let { problem = it } }
+    }
+
+    /// Why Peel can't link to a box now, in words; null when it can.
+    private fun refusal(offer: BoxLinkOffer): String? {
+        linking?.let { busy -> return "Peel is still linking to ${busy.host}. Open the link from ${offer.host} again once it's done." }
+        if (store == null || sign == null) return "Unlock Peel to link it to ${offer.host}."
+        if (unreadable) return "Peel couldn't read the Stadeum servers it keeps, so it won't change them now. Quit and reopen Peel, then link again."
+        return offer.problem(now().toEpochMilli(), allowsLoopback)
+    }
+
+    /// Links to a box the person said yes to: the one asked about ([accept]), or the one a Stadeum server they just linked names
+    /// next ([StadeumSignInModel]). Why not, in words; null once it's kept.
+    suspend fun link(offer: BoxLinkOffer): String? {
+        refusal(offer)?.let { return it }
+        val sign = sign ?: return null
         val gen = generation
         linking = offer
-        problem = null
-        notice = null
-        val name = accountName?.invoke()
-        return scope.launch {
-            try {
-                val signed = sign(offer.challenge)
-                val link = clientFor(offer.box).link(offer.challenge, signed, name, now())
-                if (gen != generation) return@launch
-                keep(link)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (gen == generation) problem = noted(e, "link Peel to ${offer.host}")
-            } finally {
-                if (gen == generation) linking = null
-            }
+        return try {
+            val signed = sign(offer.challenge)
+            val link = clientFor(offer.box).link(offer.challenge, signed, accountName?.invoke(), now())
+            if (gen == generation) keep(link)
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (gen == generation) noted(e, "link Peel to ${offer.host}") else null
+        } finally {
+            if (gen == generation) linking = null
         }
     }
 
