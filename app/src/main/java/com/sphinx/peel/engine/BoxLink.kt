@@ -99,6 +99,9 @@ data class BoxLinkOffer(
     /// The box's host as the person reads it, and as its challenge names it.
     val host: String get() = Seller.host(box) ?: ""
 
+    /// Whether a yes to linking [host] is one to this box too: it is that host, or under it (`strut.acme.com` under `acme.com`).
+    fun isCoveredBy(host: String): Boolean = this.host == host || this.host.endsWith(".$host")
+
     /// Why Peel will not sign it at [nowMs], in words; null when it may ask. It must link someone, be for this box's own host, not
     /// have run out, and be at an address Peel sends a token to ([BoxLink.reachable]).
     fun problem(nowMs: Long = System.currentTimeMillis(), allowsLoopback: Boolean): String? {

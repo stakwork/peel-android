@@ -147,8 +147,8 @@ class MainActivity : FragmentActivity() {
         deepLink = DeepLink.YOU
     }
 
-    /// A Stadeum sign-in link, `peel://stadeum/signin?url=…&challenge=…`: asks "Sign in to <host>?"
-    /// over the tabs once unlocked, signs on approval, and posts to `/api/signin/peel/verify`.
+    /// A Stadeum sign-in link, `peel://stadeum/signin?url=…&challenge=…`: asks "Sign in to <host>?", or "Link Peel to <host> as
+    /// <name>?" when it names someone, over the tabs once unlocked, signs on approval, and posts to `/api/signin/peel/verify`.
     private fun takeStadeumSignInLink(intent: Intent?) {
         val data = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data ?: return
         if (data.scheme?.lowercase() != "peel" || data.host?.lowercase() != "stadeum") return
@@ -507,6 +507,8 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
         model.accountName = { storage.value(com.sphinx.peel.storage.Setting.ALIAS)?.takeIf { it.isNotBlank() } }
         stadeumSignIn.sign = { challenge -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { engine.signStadeumSignIn(challenge) } }
         stadeumSignIn.accountName = { storage.value(com.sphinx.peel.storage.Setting.ALIAS)?.takeIf { it.isNotBlank() } }
+        stadeumSignIn.link = { offer -> model.link(offer) }
+        stadeumSignIn.ask = { offer -> model.take(offer) }
         model.open(com.sphinx.peel.account.KeystoreBoxStore(context.applicationContext))
         // The proposal cards kept for this account's tribes (docs/phases/61-box-proposal-cards.md).
         com.sphinx.peel.engine.Boxes.proposals.open(storage)

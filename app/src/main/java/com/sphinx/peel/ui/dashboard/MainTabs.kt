@@ -15,6 +15,7 @@ import com.sphinx.peel.call.CallNotice
 import androidx.compose.runtime.LaunchedEffect
 import com.sphinx.peel.engine.Boxes
 import com.sphinx.peel.engine.BoxWords
+import com.sphinx.peel.engine.StadeumSignInWords
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -298,9 +299,9 @@ fun MainTabs(
         AlertDialog(
             onDismissRequest = {},
             properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-            title = { Text("Sign in to ${offer.host}?") },
-            text = { Text("Approve signing in to ${offer.host} with your Peel account.") },
-            confirmButton = { TextButton(onClick = { stadeumSignIn.accept() }) { Text("Sign in") } },
+            title = { Text(StadeumSignInWords.question(offer)) },
+            text = { Text(StadeumSignInWords.detail(offer)) },
+            confirmButton = { TextButton(onClick = { stadeumSignIn.accept() }) { Text(StadeumSignInWords.yes(offer)) } },
             dismissButton = { TextButton(onClick = { stadeumSignIn.decline() }) { Text(androidx.compose.ui.res.stringResource(com.sphinx.peel.R.string.common_cancel)) } },
         )
     }
@@ -308,7 +309,7 @@ fun MainTabs(
         AlertDialog(
             onDismissRequest = {},
             properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-            title = { Text("Signing in to ${offer.host}…") },
+            title = { Text(StadeumSignInWords.progress(offer)) },
             text = {
                 androidx.compose.foundation.layout.Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -322,24 +323,17 @@ fun MainTabs(
         )
     }
     stadeumSignIn.result?.let { outcome ->
-        when (outcome) {
-            is com.sphinx.peel.engine.StadeumSignInResult.SignedIn -> {
-                AlertDialog(
-                    onDismissRequest = { stadeumSignIn.dismissResult() },
-                    title = { Text("Signed in to ${outcome.host}") },
-                    text = { Text("You can return to your browser.") },
-                    confirmButton = { TextButton(onClick = { stadeumSignIn.dismissResult() }) { Text("Done") } },
-                )
-            }
-            is com.sphinx.peel.engine.StadeumSignInResult.Failed -> {
-                AlertDialog(
-                    onDismissRequest = { stadeumSignIn.dismissResult() },
-                    title = { Text("Sign-in failed") },
-                    text = { Text(outcome.message) },
-                    confirmButton = { TextButton(onClick = { stadeumSignIn.dismissResult() }) { Text("Done") } },
-                )
-            }
+        val done = {
+            stadeumSignIn.dismissResult()
+            // A box now asked about is asked over You, as a scanned box's link is: what came of it shows there.
+            if (boxes.asking != null) { openChat = null; openRoute = null; openInvite = null; openThreadRoot = null; tab = MainTab.YOU }
         }
+        AlertDialog(
+            onDismissRequest = done,
+            title = { Text(StadeumSignInWords.title(outcome)) },
+            text = { Text(StadeumSignInWords.detail(outcome)) },
+            confirmButton = { TextButton(onClick = done) { Text("Done") } },
+        )
     }
 
     // The call being joined is on another device of this account too: asked before anything connects (iOS wording).

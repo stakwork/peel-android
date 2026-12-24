@@ -62,6 +62,17 @@ coming back to the front (Android's own, as `StadeumModel.cameToFront`). Its wor
   org's page: Bearer on the first load, the `sessionStorage["strut/apiKey"]` hand-over, only that strut's UI folder, Reload with the
   bearer); a long press offers Forget; the linking row, the notice/problem lines, and how a box is linked.
 
+## One yes for two servers (2026-12)
+
+Port of Peel for iOS/Mac's (its `docs/box-link.md`, the same heading). A Stadeum server's `peel://stadeum/signin` challenge that
+carries a `name` links Peel to that person ("Link Peel to <host> as <name>?", `StadeumSignInWords`) instead of signing in once. Peel
+posts `follows: true`, and the answer may name the server's box in `next`, a `peel://strut/link?…`
+(`StadeumSignInClient.verify`). The yes covers a box at the same host or under it (`BoxLinkOffer.isCoveredBy`), linked at once
+(`BoxesModel.link`, with every check of a box's link); any other box, or one named after a yes to signing in only, is asked about on
+its own once the outcome is dismissed (`StadeumSignInModel.dismissResult`), over You. A challenge that names a person is never signed
+for a web page's `sign_in` (`WalletHost`). A `next` that can't be read, or a box that refuses, is
+said. Older servers send no `next`, and older Peels no `follows`. Tests: `engine/StadeumSignInTest`.
+
 ## Decided (iOS's, kept)
 
 - **A box's apps are its own strut UI's**, opened as the member, and a box is never put into `Stadeum.live` (which Talk, the Apps

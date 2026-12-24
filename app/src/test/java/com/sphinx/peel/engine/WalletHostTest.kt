@@ -180,6 +180,16 @@ class WalletHostTest {
         assertTrue(person.asks.isEmpty() && signer.signed.isEmpty())
     }
 
+    /// A challenge that links Peel to someone, not one that signs in: a page never gets it signed.
+    @Test fun aChallengeThatNamesAPersonIsNeverAPages() = runBlocking {
+        val claims = JSONObject().put("host", "shop.example.com").put("visitorKey", "root").put("nonce", "n").put("exp", NOW + 600_000).put("name", "Ada")
+        val part = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(claims.toString().toByteArray())
+        val r = host().handle(signIn("strut-visitor.$part.c2ln"), caller())
+        assertEquals("BAD_REQUEST", r.code())
+        assertTrue(r.text().contains("links Peel to someone"))
+        assertTrue(person.asks.isEmpty() && signer.signed.isEmpty())
+    }
+
     @Test fun noSheetWithoutAGesture() = runBlocking {
         val r = host().handle(signIn(), caller(acted = false))
         assertEquals("RESTRICTED", r.code())
