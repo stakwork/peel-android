@@ -19,6 +19,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -281,12 +283,31 @@ fun MainTabs(
     // two buttons answer it; nothing else shuts it (no tap outside, no Back).
     val boxes = Boxes.model
     boxes.asking?.let { offer ->
+        var syncPhoto by remember(offer.id) { mutableStateOf(true) }
         AlertDialog(
             onDismissRequest = {},
             properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
             title = { Text(BoxWords.title(offer)) },
-            text = { Text(BoxWords.question(offer)) },
-            confirmButton = { TextButton(onClick = { boxes.accept() }) { Text(androidx.compose.ui.res.stringResource(com.sphinx.peel.R.string.box_link)) } },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(BoxWords.question(offer))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = syncPhoto,
+                                role = androidx.compose.ui.semantics.Role.Checkbox,
+                                onValueChange = { syncPhoto = it },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.Checkbox(checked = syncPhoto, onCheckedChange = null)
+                        androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+                        Text(androidx.compose.ui.res.stringResource(com.sphinx.peel.R.string.box_sync_photo))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { boxes.accept(syncPhoto = syncPhoto) }) { Text(androidx.compose.ui.res.stringResource(com.sphinx.peel.R.string.box_link)) } },
             dismissButton = { TextButton(onClick = { boxes.decline() }) { Text(androidx.compose.ui.res.stringResource(com.sphinx.peel.R.string.common_cancel)) } },
         )
     }

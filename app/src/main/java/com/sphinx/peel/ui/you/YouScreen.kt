@@ -1456,34 +1456,51 @@ private fun BoxesSection(model: BoxesModel) {
             Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) {
                 links.forEachIndexed { i, box ->
                     if (i > 0) AccountDivider()
-                    Box {
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .combinedClickable(
-                                    enabled = opening == null,
-                                    onClickLabel = stringResource(R.string.misc_you_box_open, box.shortName, box.person),
-                                    onLongClickLabel = stringResource(R.string.misc_forget),
-                                    onLongClick = { menuFor = box.url },
-                                    onClick = { open(box) },
-                                )
-                                .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            // Its short name, and under it the one place its full address shows.
-                            Column(Modifier.weight(1f)) {
-                                Text(box.shortName, style = MaterialTheme.typography.bodyLarge, color = Theme.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(box.host, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.fillMaxWidth()) {
+                        Box {
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .combinedClickable(
+                                        enabled = opening == null,
+                                        onClickLabel = stringResource(R.string.misc_you_box_open, box.shortName, box.person),
+                                        onLongClickLabel = stringResource(R.string.misc_forget),
+                                        onLongClick = { menuFor = box.url },
+                                        onClick = { open(box) },
+                                    )
+                                    .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                // Its short name, and under it the one place its full address shows.
+                                Column(Modifier.weight(1f)) {
+                                    Text(box.shortName, style = MaterialTheme.typography.bodyLarge, color = Theme.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(box.host, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (opening == box.url) {
+                                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Text(box.person, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText, textAlign = TextAlign.End)
+                                }
                             }
-                            if (opening == box.url) {
-                                androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            } else {
-                                Text(box.person, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText, textAlign = TextAlign.End)
+                            DropdownMenu(expanded = menuFor == box.url, onDismissRequest = { menuFor = null }) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.misc_forget), color = Theme.colors.destructive) },
+                                    onClick = { menuFor = null; model.forget(box) },
+                                )
                             }
                         }
-                        DropdownMenu(expanded = menuFor == box.url, onDismissRequest = { menuFor = null }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.misc_forget), color = Theme.colors.destructive) },
-                                onClick = { menuFor = null; model.forget(box) },
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                stringResource(R.string.box_sync_photo),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Theme.colors.secondaryText,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(
+                                checked = box.syncPhoto,
+                                onCheckedChange = { model.setSyncPhoto(it, box) },
                             )
                         }
                     }

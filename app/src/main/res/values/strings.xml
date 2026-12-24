@@ -105,6 +105,7 @@
     <string name="call_device_switch">Switch to this device</string>
     <string name="call_device_stay">Stay on both devices</string>
     <string name="box_link">Link</string>
+    <string name="box_sync_photo">Sync profile picture</string>
 
     <!-- Tabs -->
     <string name="tab_apps">Apps</string>

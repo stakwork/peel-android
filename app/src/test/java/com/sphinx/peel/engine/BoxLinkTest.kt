@@ -301,6 +301,88 @@ class BoxLinkTest {
         assertEquals(setOf("challenge", "key", "sig"), JSONObject(box.calls.last().json!!).keys().asSequence().toSet())
     }
 
+    /// Existing links stored before profile picture sync decode with `syncPhoto == false` and `syncedPhotoUrl == null`;
+    /// new fields round-trip, and `validPhotoUrl` enforces https URLs up to 2048 chars.
+    @Test fun `box link persists and migrates photo sync fields`() {
+        val legacy = """{"boxes":[{"url":"https://one.example.com","actor":"ada-3f9a","name":"Ada","token":"strut-person.abc","exp":"2026-11-25T00:00:00Z","linkedAt":"2026-11-18T00:00:00Z","renewedAt":"2026-11-18T00:00:00Z"}]}"""
+        val store = MemoryBoxStore(legacy)
+        val migrated = BoxLink.read(store)
+        assertEquals(1, migrated.size)
+        assertFalse(migrated[0].syncPhoto)
+        assertNull(migrated[0].syncedPhotoUrl)
+
+        val updated = migrated[0].copy(syncPhoto = true, syncedPhotoUrl = "https://memes.example.com/public/ada.jpg")
+        BoxLink.write(listOf(updated), store)
+        val reread = BoxLink.read(store)
+        assertEquals(listOf(updated), reread)
+        assertTrue(reread.single().syncPhoto)
+        assertEquals("https://memes.example.com/public/ada.jpg", reread.single().syncedPhotoUrl)
+
+        assertEquals("https://memes.example.com/a.jpg", BoxLink.validPhotoUrl("  https://memes.example.com/a.jpg  "))
+        assertNull(BoxLink.validPhotoUrl(null))
+        assertNull(BoxLink.validPhotoUrl("   "))
+        assertNull(BoxLink.validPhotoUrl("http://memes.example.com/a.jpg"))
+        assertNull(BoxLink.validPhotoUrl("https:///no-host.jpg"))
+        assertNull(BoxLink.validPhotoUrl("https://memes.example.com/" + "a".repeat(BoxLink.MAX_PHOTO_URL_LENGTH)))
+    }
+
+    /// Linking sends `photoUrl` only when `syncPhoto` is enabled and the URL is HTTPS; `PUT /people/photo` sets or clears the
+    /// picture and reports 200 (`Updated`), 401 (`BoxTokenRefused`), 403 (`Unlinked`) and 404 (`Unsupported`).
+    @Test fun `linking and setPhoto respect syncPhoto and server responses`() = runBlocking {
+        var photoStatus = 200
+        val box = FakeBox { method, url, _, _ ->
+            when {
+                method == "POST" && url.endsWith("/lab/people/link") -> BoxResponse(200, BoxFixture.answer())
+                method == "PUT" && url.endsWith("/lab/people/photo") ->
+                    if (photoStatus == 200) BoxResponse(200, """{"ok":true,"photoUrl":null}""")
+                    else BoxResponse(photoStatus, """{"error":"status $photoStatus"}""")
+                else -> BoxResponse(404, """{"error":"not found"}""")
+            }
+        }
+        val base = Seller.base("http://127.0.0.1:3400/lab")!!
+        val client = BoxClient(base, box)
+        val challenge = BoxChallenge.parse(challenge("127.0.0.1"))!!
+        val photo = "https://memes.example.com/public/avatar.jpg"
+
+        val synced = client.link(challenge, signed, "Ada", BoxFixture.now, photoUrl = photo, syncPhoto = true)
+        assertTrue(synced.syncPhoto)
+        assertEquals(photo, synced.syncedPhotoUrl)
+        assertEquals(photo, JSONObject(box.calls.last().json!!).getString("photoUrl"))
+
+        val unsynced = client.link(challenge, signed, "Ada", BoxFixture.now, photoUrl = photo, syncPhoto = false)
+        assertFalse(unsynced.syncPhoto)
+        assertNull(unsynced.syncedPhotoUrl)
+        assertFalse(JSONObject(box.calls.last().json!!).has("photoUrl"))
+
+        val insecure = client.link(challenge, signed, "Ada", BoxFixture.now, photoUrl = "http://memes.example.com/a.jpg", syncPhoto = true)
+        assertTrue(insecure.syncPhoto)
+        assertNull(insecure.syncedPhotoUrl)
+        assertFalse(JSONObject(box.calls.last().json!!).has("photoUrl"))
+
+        assertEquals(BoxClient.PhotoUpdate.Updated, client.setPhoto(synced, photo))
+        val setCall = box.calls.last()
+        assertEquals("PUT", setCall.method)
+        assertEquals("http://127.0.0.1:3400/lab/people/photo", setCall.url)
+        assertEquals(synced.token, setCall.bearer)
+        assertEquals(photo, JSONObject(setCall.json!!).getString("photoUrl"))
+
+        assertEquals(BoxClient.PhotoUpdate.Updated, client.setPhoto(synced, null))
+        val clearCall = box.calls.last()
+        assertTrue(JSONObject(clearCall.json!!).isNull("photoUrl"))
+
+        photoStatus = 401
+        try { client.setPhoto(synced, photo); fail("401 should throw BoxTokenRefused") } catch (_: BoxTokenRefused) {}
+
+        photoStatus = 403
+        assertEquals(BoxClient.PhotoUpdate.Unlinked, client.setPhoto(synced, photo))
+
+        photoStatus = 404
+        assertEquals(BoxClient.PhotoUpdate.Unsupported, client.setPhoto(synced, photo))
+
+        photoStatus = 500
+        try { client.setPhoto(synced, photo); fail("500 should throw BoxException") } catch (_: BoxException) {}
+    }
+
     /// strut's refusals of a link, in words the person can act on; an answer that is not a person token is not kept.
     @Test fun `a refused link is said plainly`() = runBlocking {
         for ((status, body, words) in listOf(

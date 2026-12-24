@@ -71,6 +71,8 @@ class BoxesModel(
     var sign: (suspend (BoxChallenge) -> VisitorSignature)? = null
     /// The open account's own name (its alias), sent with a link.
     var accountName: (() -> String?)? = null
+    /// The open account's own profile picture URL, synced to boxes with `syncPhoto` enabled.
+    var accountPhotoUrl: (() -> String?)? = null
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private var store: BoxStore? = null
@@ -78,6 +80,8 @@ class BoxesModel(
     /// read again.
     private var unreadable = false
     private var renewing: Job? = null
+    /// The profile picture sync under way for each box ([pushPhoto]).
+    private val photoSyncing = mutableMapOf<String, Job>()
     /// Whether the renewal loop is renewing right now (not sleeping): Peel coming to the front leaves it be.
     private var renewingNow = false
     /// Counts closes: what was begun before the last one keeps and says nothing.
@@ -113,6 +117,8 @@ class BoxesModel(
         renewing?.cancel()
         renewing = null
         renewingNow = false
+        photoSyncing.values.forEach { it.cancel() }
+        photoSyncing.clear()
         store = null
         unreadable = false
         links = emptyList()
@@ -163,7 +169,7 @@ class BoxesModel(
     /// Yes to the waiting link, taken at once ([asking] is null from here): signed with the account's key and posted to the box,
     /// and the link it answers kept. A challenge is good once, so a refused one is not offered again: the box's Connect makes
     /// another. The work, for a caller that waits for it; null when there was nothing to link.
-    fun accept(): Job? {
+    fun accept(syncPhoto: Boolean = true): Job? {
         val offer = asking ?: return null
         asking = null
         linking?.let { busy ->
@@ -186,10 +192,13 @@ class BoxesModel(
         problem = null
         notice = null
         val name = accountName?.invoke()
+        val photoUrl = currentPhotoUrl
         return scope.launch {
             try {
                 val signed = sign(offer.challenge)
-                val link = clientFor(offer.box).link(offer.challenge, signed, name, now())
+                val link = clientFor(offer.box).link(
+                    offer.challenge, signed, name, now(), photoUrl = photoUrl, syncPhoto = syncPhoto,
+                )
                 if (gen != generation) return@launch
                 keep(link)
             } catch (e: CancellationException) {
@@ -200,6 +209,82 @@ class BoxesModel(
                 if (gen == generation) linking = null
             }
         }
+    }
+
+    // Profile picture sync
+
+    private val currentPhotoUrl: String? get() = BoxLink.validPhotoUrl(accountPhotoUrl?.invoke())
+
+    /// Enables or disables profile picture sync for [box]. Turning it on immediately pushes the current profile picture in the
+    /// background.
+    fun setSyncPhoto(enabled: Boolean, box: BoxLink): Job? {
+        if (store == null || unreadable) return null
+        val current = links.firstOrNull { it.url == box.url } ?: return null
+        val wasEnabled = current.syncPhoto
+        val updated = current.copy(syncPhoto = enabled)
+        try {
+            keep(updated)
+        } catch (e: Exception) {
+            problem = noted(e, "update profile picture sync for ${box.shortName}")
+            return null
+        }
+        if (!enabled) {
+            photoSyncing.remove(box.url)?.cancel()
+            return null
+        }
+        val target = currentPhotoUrl
+        if (!wasEnabled || updated.syncedPhotoUrl != target) {
+            return pushPhoto(updated, target)
+        }
+        return null
+    }
+
+    /// Pushes the account's current profile picture (or `null` when removed) to every linked box where `syncPhoto` is enabled
+    /// and `syncedPhotoUrl` differs from the current URL. Safe to call from any thread.
+    fun syncPhotosIfNeeded(): Job = scope.launch {
+        val target = currentPhotoUrl
+        val jobs = links.mapNotNull { box ->
+            if (!box.syncPhoto || box.syncedPhotoUrl == target) null
+            else pushPhoto(box, target)
+        }
+        jobs.forEach { it.join() }
+    }
+
+    private fun pushPhoto(box: BoxLink, photoUrl: String?): Job {
+        photoSyncing.remove(box.url)?.cancel()
+        val gen = generation
+        val normalized = BoxLink.validPhotoUrl(photoUrl)
+        var job: Job? = null
+        job = scope.launch {
+            try {
+                val outcome = asMember(box) { link ->
+                    clientFor(link.url).setPhoto(link, normalized)
+                }
+                if (gen != generation) return@launch
+                val current = links.firstOrNull { it.url == box.url } ?: return@launch
+                when (outcome) {
+                    BoxClient.PhotoUpdate.Updated -> {
+                        if (!current.syncPhoto) return@launch
+                        runCatching { keep(current.copy(syncedPhotoUrl = normalized)) }
+                    }
+                    BoxClient.PhotoUpdate.Unlinked -> drop(current)
+                    BoxClient.PhotoUpdate.Unsupported -> Unit
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: BoxTokenRefused) {
+                // Refused even a renewed token: let go, as [home] and [readApps] do.
+                if (gen == generation) links.firstOrNull { it.url == box.url }?.let { drop(it) }
+            } catch (e: Exception) {
+                if (gen == generation) {
+                    com.sphinx.peel.diagnostics.Diagnostics.note(com.sphinx.peel.diagnostics.ErrorKinds.of(e))
+                }
+            } finally {
+                if (gen == generation && photoSyncing[box.url] === job) photoSyncing.remove(box.url)
+            }
+        }
+        if (job.isActive) photoSyncing[box.url] = job
+        return job
     }
 
     /// Forget: the box's link and token gone from this device. The box keeps the link until its member removes it in Connect there.
@@ -369,26 +454,40 @@ class BoxesModel(
 
     /// [url]'s apps gone: its box forgotten, let go, or linked again as another member.
     private fun forgetApps(url: String) {
+        photoSyncing.remove(url)?.cancel()
         appsByBox = appsByBox - url
         unreadAppBoxes = unreadAppBoxes - url
     }
 
     // Renewing
 
-    /// Peel came back to the front: a box due is renewed now, where the hourly look may have slept through its turn (Android's own).
+    /// Peel came back to the front: a box due is renewed now, where the hourly look may have slept through its turn (Android's own),
+    /// and any unsynced profile picture changes catch up.
     fun cameToFront() {
-        if (store == null || renewingNow || links.none { it.due(now()) }) return
-        keepRenewed()
+        if (store == null || renewingNow) return
+        if (links.any { it.due(now()) }) {
+            keepRenewed()
+        } else {
+            val target = currentPhotoUrl
+            if (links.any { it.syncPhoto && it.syncedPhotoUrl != target }) {
+                syncPhotosIfNeeded()
+            }
+        }
     }
 
-    /// Renews each box when due, looking every hour while the account is open.
+    /// Renews each box when due, looking every hour while the account is open, and catches up any pending profile picture syncs.
     private fun keepRenewed() {
         renewing?.cancel()
         val gen = generation
         renewing = scope.launch {
             while (isActive && gen == generation) {
                 renewingNow = true
-                try { renewDue() } finally { if (gen == generation) renewingNow = false }
+                try {
+                    renewDue()
+                    if (gen == generation) syncPhotosIfNeeded().join()
+                } finally {
+                    if (gen == generation) renewingNow = false
+                }
                 sleep(3_600_000)
             }
         }
