@@ -28,6 +28,9 @@ data class VisitorChallenge(
     val nonce: String,
     /// Unix milliseconds.
     val expiresAtMs: Long,
+    /// Who the server links the key to, as the person reads it: a Stadeum server's own challenge to one of its people
+    /// ([StadeumSignInOffer]). Null for any other, which signs its visitor in.
+    val person: String? = null,
 ) {
     companion object {
         const val PREFIX = "strut-visitor."
@@ -40,7 +43,7 @@ data class VisitorChallenge(
             val exp = WalletProtocol.integer(json.opt("exp")) ?: return null
             if (exp < 1) return null
             val key = SignInKey.fromWire(json.opt("visitorKey") as? String) ?: return null
-            return VisitorChallenge(text, host, key, nonce, exp)
+            return VisitorChallenge(text, host, key, nonce, exp, BoxLink.person(json.opt("name") as? String, null))
         }
     }
 }
