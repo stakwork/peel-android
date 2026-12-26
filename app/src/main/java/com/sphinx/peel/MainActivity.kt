@@ -505,6 +505,8 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
         // Signing off the main thread: the native core's work, not the screen's.
         model.sign = { challenge -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { engine.signBoxLink(challenge) } }
         model.accountName = { storage.value(com.sphinx.peel.storage.Setting.ALIAS)?.takeIf { it.isNotBlank() } }
+        model.accountPhotoUrl = { storage.value(com.sphinx.peel.storage.Setting.PHOTO_URL)?.takeIf { it.isNotBlank() } }
+        engine.onPhotoUrlChanged = { model.syncPhotosIfNeeded() }
         stadeumSignIn.sign = { challenge -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { engine.signStadeumSignIn(challenge) } }
         stadeumSignIn.accountName = { storage.value(com.sphinx.peel.storage.Setting.ALIAS)?.takeIf { it.isNotBlank() } }
         stadeumSignIn.link = { offer -> model.link(offer) }
@@ -529,6 +531,8 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
             com.sphinx.peel.engine.Boxes.calls.close()
             model.sign = null
             model.accountName = null
+            model.accountPhotoUrl = null
+            engine.onPhotoUrlChanged = null
             stadeumSignIn.close()
             stadeumSignIn.sign = null
             stadeumSignIn.accountName = null

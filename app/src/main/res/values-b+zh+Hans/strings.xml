@@ -103,6 +103,7 @@
     <string name="call_device_switch">切换到此设备</string>
     <string name="call_device_stay">同时保持在两台设备上</string>
     <string name="box_link">关联</string>
+    <string name="box_sync_photo">同步头像</string>
 
     <!-- Tabs -->
     <string name="tab_apps">应用</string>

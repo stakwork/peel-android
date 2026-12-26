@@ -1451,11 +1451,16 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         return memes.publicUrl(muid)
     }
 
+    /// Called when this account's profile photo URL changes (set, uploaded, cleared, or recovered from history)
+    /// so linked Stadeum servers with picture sync enabled can push the update.
+    var onPhotoUrlChanged: (() -> Unit)? = null
+
     /// The photo others see beside this account's messages: an https link, or empty for none
     /// (iOS `setPhotoURL`). It travels like the name: every message sent from now on carries it.
     fun setPhotoUrl(url: String) {
         val clean = ProfilePhoto.clean(url).getOrThrow()
         storage.apply(Storage.Commit(settings = mapOf(Setting.PHOTO_URL to clean)))
+        onPhotoUrlChanged?.invoke()
     }
 
     /// Makes `jpeg` this account's photo (iOS `uploadPhoto`): uploads it, then stores its link.
@@ -3274,7 +3279,10 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         }
         // The profile screen reads these straight from storage (same
         // `Commit(settings=...)` it writes), so there is no flow to update.
-        if (settings.isNotEmpty()) storage.apply(Storage.Commit(settings = settings))
+        if (settings.isNotEmpty()) {
+            storage.apply(Storage.Commit(settings = settings))
+            if (Setting.PHOTO_URL in settings) onPhotoUrlChanged?.invoke()
+        }
     }
 
     /// iOS's post-restore read pass (`historyEnded`): the first `getReads`

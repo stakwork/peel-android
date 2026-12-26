@@ -103,6 +103,7 @@
     <string name="call_device_switch">切換至此裝置</string>
     <string name="call_device_stay">同時保持在兩台裝置上</string>
     <string name="box_link">連結</string>
+    <string name="box_sync_photo">同步個人頭像</string>
 
     <!-- Tabs -->
     <string name="tab_apps">應用程式</string>
