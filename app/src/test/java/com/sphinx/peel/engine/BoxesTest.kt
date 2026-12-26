@@ -378,6 +378,7 @@ class BoxesTest {
     /// the link intact, and offline failures catch up on the next sync or foreground resume.
     @Test fun `profile picture syncs on link toggle update and catch up`() = runBlocking {
         var photoStatus = 200
+        var photoError = ""
         var needsRenewal = false
         val receivedPhotos = mutableListOf<String>()
         val box = strut(
@@ -389,7 +390,7 @@ class BoxesTest {
                     receivedPhotos += json.orEmpty()
                     BoxResponse(200, """{"ok":true,"photoUrl":null}""")
                 } else {
-                    BoxResponse(photoStatus, """{"error":"status $photoStatus"}""")
+                    BoxResponse(photoStatus, """{"error":"${photoError.ifEmpty { "status $photoStatus" }}"}""")
                 }
             },
         )
@@ -454,8 +455,15 @@ class BoxesTest {
         assertNull(model.notice)
         assertNull(model.problem)
 
-        // 7. Unlinked server (403) lets the box go.
+        // 7. A strut from before the route refuses a person's token (403 forbidden): the link stays.
         photoStatus = 403
+        photoError = "forbidden: a peer may read, launch a run"
+        model.syncPhotosIfNeeded().join()
+        assertEquals(1, model.links.size)
+        assertNull(model.notice)
+
+        // 8. Unlinked server (403 not_linked) lets the box go.
+        photoError = "not_linked: sphinx:02ab is no longer linked to ada-3f9a here"
         model.syncPhotosIfNeeded().join()
         assertTrue(model.links.isEmpty())
         assertTrue(model.notice!!.contains("removed Peel's link"))

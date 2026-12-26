@@ -368,9 +368,10 @@ class BoxClient(val box: String, private val http: BoxHttp = OkHttpBox()) {
     enum class PhotoUpdate {
         /// The box accepted the new picture (or cleared it).
         Updated,
-        /// The box is an older strut without `PUT /people/photo` (404).
+        /// The box is an older strut without `PUT /people/photo` (404, or the 403 it answers a person's token on a route it
+        /// doesn't take).
         Unsupported,
-        /// The member removed the link (403): the box is let go.
+        /// The member removed the link (403 `not_linked:`): the box is let go.
         Unlinked,
     }
 
@@ -389,9 +390,16 @@ class BoxClient(val box: String, private val http: BoxHttp = OkHttpBox()) {
         // One line of at most 80 characters, as strut keeps a name.
         name?.let { TextLine.clean(it, 80).trim() }?.takeIf { it.isNotEmpty() }?.let { body.put("name", it) }
         signed.address?.let { body.put("address", it) }
-        val sentPhoto = if (syncPhoto) BoxLink.validPhotoUrl(photoUrl) else null
+        var sentPhoto = if (syncPhoto) BoxLink.validPhotoUrl(photoUrl) else null
         sentPhoto?.let { body.put("photoUrl", it) }
-        val r = request("POST", "people/link", body.toString())
+        var r = request("POST", "people/link", body.toString())
+        // A picture the box won't take (not a host it allows) never stops the link: strut checks it before the signature, so the
+        // challenge is unspent and goes again without it; the picture stays unsynced.
+        if (r.status == 400 && sentPhoto != null && errorOf(r.body)?.startsWith("photoUrl") == true) {
+            body.remove("photoUrl")
+            sentPhoto = null
+            r = request("POST", "people/link", body.toString())
+        }
         if (r.status != 200) throw failure(r.status, r.body, linking = true)
         val answer = answer(r.body, now, host)
         return BoxLink(
@@ -402,6 +410,10 @@ class BoxClient(val box: String, private val http: BoxHttp = OkHttpBox()) {
 
     /// Updates or clears the synced profile picture on [link]'s box (`PUT /people/photo`).
     /// Sends `{"photoUrl":"https://…"}` or `{"photoUrl":null}`. A 401 throws [BoxTokenRefused].
+    /// strut's `error`, as it wrote it; null when the body says none.
+    private fun errorOf(body: String): String? =
+        runCatching { JSONObject(body).optString("error").takeIf { it.isNotEmpty() } }.getOrNull()
+
     suspend fun setPhoto(link: BoxLink, photoUrl: String?): PhotoUpdate {
         val normalized = BoxLink.validPhotoUrl(photoUrl)
         val body = JSONObject().put("photoUrl", normalized ?: JSONObject.NULL).toString()
@@ -409,7 +421,9 @@ class BoxClient(val box: String, private val http: BoxHttp = OkHttpBox()) {
         return when (r.status) {
             200 -> PhotoUpdate.Updated
             401 -> throw BoxTokenRefused(name)
-            403 -> PhotoUpdate.Unlinked
+            // Only strut's `not_linked:` lets the box go: any other 403 is a strut from before the route, where a person's token
+            // may not PUT there.
+            403 -> if (errorOf(r.body)?.startsWith("not_linked:") == true) PhotoUpdate.Unlinked else PhotoUpdate.Unsupported
             404 -> PhotoUpdate.Unsupported
             429 -> throw BoxException("$name is busy. Try again in a minute.")
             else -> throw failure(r.status, r.body, linking = false, couldNot = "update your profile picture")
