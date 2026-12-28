@@ -245,4 +245,9 @@
     <string name="misc_update_permission_body">Android benötigt dein OK, bevor Peel ein eigenes Update installieren kann. Erlaube auf dem nächsten Bildschirm \"Unbekannte Apps installieren\" für Peel und komm dann zurück; das Update wird hier fortgesetzt.</string>
     <string name="misc_update_open_settings">Einstellungen öffnen</string>
     <string name="misc_update_failed_title">Update wurde nicht abgeschlossen</string>
+    <string name="misc_you_appearance">Erscheinungsbild</string>
+    <string name="misc_you_theme">Design</string>
+    <string name="misc_you_appearance_default">Standard</string>
+    <string name="misc_you_appearance_light">Hell</string>
+    <string name="misc_you_appearance_dark">Dunkel</string>
 </resources>

@@ -126,6 +126,13 @@ import kotlinx.coroutines.withContext
 
 private enum class YouRoute { AUTHENTICATOR, WORDS, CHANGE_PIN, DIAGNOSTICS, CONNECTED_APPS, SITE_LOCATION }
 
+@androidx.annotation.StringRes
+private fun com.sphinx.peel.engine.AppearanceMode.labelRes(): Int = when (this) {
+    com.sphinx.peel.engine.AppearanceMode.DEFAULT -> R.string.misc_you_appearance_default
+    com.sphinx.peel.engine.AppearanceMode.LIGHT -> R.string.misc_you_appearance_light
+    com.sphinx.peel.engine.AppearanceMode.DARK -> R.string.misc_you_appearance_dark
+}
+
 /// "You" (docs/design/iphone.md, screen 6; iOS `YouTab`): a centred "You" title, then you in one
 /// card (photo, whose tap offers add/change/remove; name, whose tap edits it; balance; the
 /// contact-code button that opens [ContactSheet]), "Back up your account" under it until the
@@ -289,6 +296,9 @@ private fun YouMain(
     var editingBoostAmount by remember { mutableStateOf(false) }
     var editingConfirmation by remember { mutableStateOf(false) }
     var editingPinTimeout by remember { mutableStateOf(false) }
+    var editingAppearance by remember { mutableStateOf(false) }
+    val appearancePrefs = remember { com.sphinx.peel.engine.AppearancePrefs.of(appContext) }
+    var appearanceMode by remember { mutableStateOf(appearancePrefs.mode) }
     var pinTimeoutHours by remember { mutableStateOf(engine.pinTimeoutHours()) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val biometricsAvailable = remember { BiometricUnlock.available(context) }
@@ -588,6 +598,18 @@ private fun YouMain(
             Spacer(Modifier.height(24.dp))
         }
 
+        item { SectionHeader(stringResource(R.string.misc_you_appearance)) }
+        item {
+            Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) {
+                AccountRow(
+                    label = stringResource(R.string.misc_you_theme),
+                    value = stringResource(appearanceMode.labelRes()),
+                    onClick = { editingAppearance = true },
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+
         item { SectionHeader(stringResource(R.string.misc_you_updates)) }
         item {
             Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) { UpdateRow() }
@@ -821,6 +843,31 @@ private fun YouMain(
             },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { editingConfirmation = false }) { Text(stringResource(R.string.common_cancel)) } },
+        )
+    }
+
+    if (editingAppearance) {
+        AlertDialog(
+            onDismissRequest = { editingAppearance = false },
+            title = { Text(stringResource(R.string.misc_you_theme)) },
+            text = {
+                Column {
+                    for (mode in com.sphinx.peel.engine.AppearanceMode.entries) {
+                        TextButton(onClick = {
+                            appearancePrefs.mode = mode
+                            appearanceMode = mode
+                            editingAppearance = false
+                        }) {
+                            Text(
+                                stringResource(mode.labelRes()) + if (mode == appearanceMode) "  ✓" else "",
+                                color = Theme.colors.text,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { editingAppearance = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 

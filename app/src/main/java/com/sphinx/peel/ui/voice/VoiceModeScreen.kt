@@ -50,7 +50,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import com.sphinx.peel.ui.theme.Theme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -593,12 +593,12 @@ private class Recognizer(private val context: Context) {
 }
 
 @Composable
-private fun inkColor(): Color = if (isSystemInDarkTheme()) Color(0xFFEDE6DA) else Color(0xFF4A4034)
+private fun inkColor(): Color = if (Theme.isDark) Color(0xFFEDE6DA) else Color(0xFF4A4034)
 
 /// The mic in a softly glowing circle; while listening, rings pulse outward and the icon is a stop.
 @Composable
 private fun MicButton(listening: Boolean, onClick: () -> Unit, dimmed: Boolean = false) {
-    val dark = isSystemInDarkTheme()
+    val dark = Theme.isDark
     val accent = MaterialTheme.colorScheme.primary.copy(alpha = if (dimmed) 0.4f else 1f)
     val transition = rememberInfiniteTransition(label = "mic")
     val phase by transition.animateFloat(
@@ -639,7 +639,7 @@ private fun TypeBox(modifier: Modifier, onSend: (String) -> Unit) {
     val requester = remember { FocusRequester() }
     var hadFocus by remember { mutableStateOf(false) }
     val ink = inkColor()
-    val fill = if (isSystemInDarkTheme()) Color(0xFF2B2926) else Color(0xFFFBF7EE)
+    val fill = if (Theme.isDark) Color(0xFF2B2926) else Color(0xFFFBF7EE)
 
     if (expanded) BackHandler { focus.clearFocus(); if (text.isEmpty()) expanded = false }
     androidx.compose.runtime.LaunchedEffect(expanded) { if (expanded) { requester.requestFocus(); keyboard?.show() } }
@@ -690,7 +690,7 @@ private fun TypeBox(modifier: Modifier, onSend: (String) -> Unit) {
 /// vignette. Charcoal in dark mode. Drawn once per size (cached by `drawWithCache`-like remember on the flecks).
 @Composable
 fun LinenBackground(modifier: Modifier = Modifier) {
-    val dark = isSystemInDarkTheme()
+    val dark = Theme.isDark
     val flecks = remember { Linen.flecks() }
     Canvas(modifier) {
         val base = if (dark) Color(0xFF232220) else Color(0xFFE9E0CE)

@@ -12,6 +12,7 @@ import com.sphinx.peel.push.PushRegistrar
 import com.sphinx.peel.ui.dashboard.DeepLink
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -20,10 +21,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.sphinx.peel.engine.AppearancePrefs
 import com.sphinx.peel.engine.VoiceModePrefs
 import com.sphinx.peel.engine.VoiceModeRoute
 import com.sphinx.peel.ui.voice.VoiceModeScreen
@@ -31,6 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowInsetsControllerCompat
 import com.sphinx.peel.ui.str
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -228,7 +233,21 @@ class MainActivity : FragmentActivity() {
         secretStore = FileSecretStore(applicationContext)
         val storage = Storage(applicationContext)
         setContent {
-            PeelTheme {
+            val appearancePrefs = remember { AppearancePrefs.of(applicationContext) }
+            var appearanceMode by remember { mutableStateOf(appearancePrefs.mode) }
+            DisposableEffect(appearancePrefs) {
+                val listener = appearancePrefs.onModeChanged { appearanceMode = it }
+                onDispose { appearancePrefs.removeListener(listener) }
+            }
+            val darkTheme = appearanceMode.isDark(isSystemInDarkTheme())
+            val view = LocalView.current
+            SideEffect {
+                WindowInsetsControllerCompat(window, view).apply {
+                    isAppearanceLightStatusBars = !darkTheme
+                    isAppearanceLightNavigationBars = !darkTheme
+                }
+            }
+            PeelTheme(darkTheme = darkTheme) {
                 // The background paints the whole screen, behind the system
                 // bars too (edge-to-edge is mandatory from API 35); only the
                 // content inside is pushed clear of them.
