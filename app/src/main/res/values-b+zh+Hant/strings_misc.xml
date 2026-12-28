@@ -245,4 +245,9 @@
     <string name="misc_update_permission_body">在 Peel 安裝自身更新前，Android 需要你的同意。請在下一個畫面中為 Peel 開啟\"安裝未知應用程式\"，然後返回，更新將從此處繼續。</string>
     <string name="misc_update_open_settings">開啟設定</string>
     <string name="misc_update_failed_title">更新未能完成</string>
+    <string name="misc_you_appearance">外觀</string>
+    <string name="misc_you_theme">主題</string>
+    <string name="misc_you_appearance_default">預設</string>
+    <string name="misc_you_appearance_light">淺色</string>
+    <string name="misc_you_appearance_dark">深色</string>
 </resources>

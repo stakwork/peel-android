@@ -245,4 +245,9 @@
     <string name="misc_update_permission_body">Android necesita tu permiso antes de que Peel pueda instalar su propia actualización. Permite \"Instalar aplicaciones desconocidas\" para Peel en la siguiente pantalla y vuelve aquí; la actualización continuará desde este punto.</string>
     <string name="misc_update_open_settings">Abrir ajustes</string>
     <string name="misc_update_failed_title">La actualización no terminó</string>
+    <string name="misc_you_appearance">Apariencia</string>
+    <string name="misc_you_theme">Tema</string>
+    <string name="misc_you_appearance_default">Predeterminado</string>
+    <string name="misc_you_appearance_light">Claro</string>
+    <string name="misc_you_appearance_dark">Oscuro</string>
 </resources>
