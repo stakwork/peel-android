@@ -12,6 +12,7 @@ import com.sphinx.peel.push.PushRegistrar
 import com.sphinx.peel.ui.dashboard.DeepLink
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -20,10 +21,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.sphinx.peel.engine.AppearancePrefs
 import com.sphinx.peel.engine.VoiceModePrefs
 import com.sphinx.peel.engine.VoiceModeRoute
 import com.sphinx.peel.ui.voice.VoiceModeScreen
@@ -31,6 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowInsetsControllerCompat
 import com.sphinx.peel.ui.str
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -147,8 +152,8 @@ class MainActivity : FragmentActivity() {
         deepLink = DeepLink.YOU
     }
 
-    /// A Stadeum sign-in link, `peel://stadeum/signin?url=…&challenge=…`: asks "Sign in to <host>?"
-    /// over the tabs once unlocked, signs on approval, and posts to `/api/signin/peel/verify`.
+    /// A Stadeum sign-in link, `peel://stadeum/signin?url=…&challenge=…`: asks "Sign in to <host>?", or "Link Peel to <host> as
+    /// <name>?" when it names someone, over the tabs once unlocked, signs on approval, and posts to `/api/signin/peel/verify`.
     private fun takeStadeumSignInLink(intent: Intent?) {
         val data = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data ?: return
         if (data.scheme?.lowercase() != "peel" || data.host?.lowercase() != "stadeum") return
@@ -228,7 +233,21 @@ class MainActivity : FragmentActivity() {
         secretStore = FileSecretStore(applicationContext)
         val storage = Storage(applicationContext)
         setContent {
-            PeelTheme {
+            val appearancePrefs = remember { AppearancePrefs.of(applicationContext) }
+            var appearanceMode by remember { mutableStateOf(appearancePrefs.mode) }
+            DisposableEffect(appearancePrefs) {
+                val listener = appearancePrefs.onModeChanged { appearanceMode = it }
+                onDispose { appearancePrefs.removeListener(listener) }
+            }
+            val darkTheme = appearanceMode.isDark(isSystemInDarkTheme())
+            val view = LocalView.current
+            SideEffect {
+                WindowInsetsControllerCompat(window, view).apply {
+                    isAppearanceLightStatusBars = !darkTheme
+                    isAppearanceLightNavigationBars = !darkTheme
+                }
+            }
+            PeelTheme(darkTheme = darkTheme) {
                 // The background paints the whole screen, behind the system
                 // bars too (edge-to-edge is mandatory from API 35); only the
                 // content inside is pushed clear of them.
@@ -505,8 +524,12 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
         // Signing off the main thread: the native core's work, not the screen's.
         model.sign = { challenge -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { engine.signBoxLink(challenge) } }
         model.accountName = { storage.value(com.sphinx.peel.storage.Setting.ALIAS)?.takeIf { it.isNotBlank() } }
+        model.accountPhotoUrl = { storage.value(com.sphinx.peel.storage.Setting.PHOTO_URL)?.takeIf { it.isNotBlank() } }
+        engine.onPhotoUrlChanged = { model.syncPhotosIfNeeded() }
         stadeumSignIn.sign = { challenge -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { engine.signStadeumSignIn(challenge) } }
         stadeumSignIn.accountName = { storage.value(com.sphinx.peel.storage.Setting.ALIAS)?.takeIf { it.isNotBlank() } }
+        stadeumSignIn.link = { offer -> model.link(offer) }
+        stadeumSignIn.ask = { offer -> model.take(offer) }
         model.open(com.sphinx.peel.account.KeystoreBoxStore(context.applicationContext))
         // The proposal cards kept for this account's tribes (docs/phases/61-box-proposal-cards.md).
         com.sphinx.peel.engine.Boxes.proposals.open(storage)
@@ -527,6 +550,8 @@ private fun BoxesHousekeeping(engine: Engine, storage: Storage) {
             com.sphinx.peel.engine.Boxes.calls.close()
             model.sign = null
             model.accountName = null
+            model.accountPhotoUrl = null
+            engine.onPhotoUrlChanged = null
             stadeumSignIn.close()
             stadeumSignIn.sign = null
             stadeumSignIn.accountName = null

@@ -5,6 +5,7 @@ import com.sphinx.peel.engine.InviteLink
 import com.sphinx.peel.engine.PaymentInput
 import com.sphinx.peel.engine.Sats
 import com.sphinx.peel.engine.Seller
+import com.sphinx.peel.engine.StadeumSignInOffer
 import com.sphinx.peel.engine.TotpUri
 import com.sphinx.peel.engine.TribeLink
 import java.net.URLDecoder
@@ -60,6 +61,7 @@ object ScanLabel {
         }
         if (lower.startsWith("peel://strut")) return words.linkBox
         if (lower.startsWith("peel://stadeum")) {
+            if (StadeumSignInOffer.parse(text)?.person != null) return words.linkBox
             val host = param(text, "url")?.let { Seller.host(it) ?: web(it) }?.removePrefix("www.")
             return if (host == null) words.signInStadeum else words.signInHost(host)
         }

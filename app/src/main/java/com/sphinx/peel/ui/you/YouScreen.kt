@@ -126,6 +126,13 @@ import kotlinx.coroutines.withContext
 
 private enum class YouRoute { AUTHENTICATOR, WORDS, CHANGE_PIN, DIAGNOSTICS, CONNECTED_APPS, SITE_LOCATION }
 
+@androidx.annotation.StringRes
+private fun com.sphinx.peel.engine.AppearanceMode.labelRes(): Int = when (this) {
+    com.sphinx.peel.engine.AppearanceMode.DEFAULT -> R.string.misc_you_appearance_default
+    com.sphinx.peel.engine.AppearanceMode.LIGHT -> R.string.misc_you_appearance_light
+    com.sphinx.peel.engine.AppearanceMode.DARK -> R.string.misc_you_appearance_dark
+}
+
 /// "You" (docs/design/iphone.md, screen 6; iOS `YouTab`): a centred "You" title, then you in one
 /// card (photo, whose tap offers add/change/remove; name, whose tap edits it; balance; the
 /// contact-code button that opens [ContactSheet]), "Back up your account" under it until the
@@ -289,6 +296,9 @@ private fun YouMain(
     var editingBoostAmount by remember { mutableStateOf(false) }
     var editingConfirmation by remember { mutableStateOf(false) }
     var editingPinTimeout by remember { mutableStateOf(false) }
+    var editingAppearance by remember { mutableStateOf(false) }
+    val appearancePrefs = remember { com.sphinx.peel.engine.AppearancePrefs.of(appContext) }
+    var appearanceMode by remember { mutableStateOf(appearancePrefs.mode) }
     var pinTimeoutHours by remember { mutableStateOf(engine.pinTimeoutHours()) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val biometricsAvailable = remember { BiometricUnlock.available(context) }
@@ -588,6 +598,18 @@ private fun YouMain(
             Spacer(Modifier.height(24.dp))
         }
 
+        item { SectionHeader(stringResource(R.string.misc_you_appearance)) }
+        item {
+            Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) {
+                AccountRow(
+                    label = stringResource(R.string.misc_you_theme),
+                    value = stringResource(appearanceMode.labelRes()),
+                    onClick = { editingAppearance = true },
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+
         item { SectionHeader(stringResource(R.string.misc_you_updates)) }
         item {
             Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) { UpdateRow() }
@@ -821,6 +843,31 @@ private fun YouMain(
             },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { editingConfirmation = false }) { Text(stringResource(R.string.common_cancel)) } },
+        )
+    }
+
+    if (editingAppearance) {
+        AlertDialog(
+            onDismissRequest = { editingAppearance = false },
+            title = { Text(stringResource(R.string.misc_you_theme)) },
+            text = {
+                Column {
+                    for (mode in com.sphinx.peel.engine.AppearanceMode.entries) {
+                        TextButton(onClick = {
+                            appearancePrefs.mode = mode
+                            appearanceMode = mode
+                            editingAppearance = false
+                        }) {
+                            Text(
+                                stringResource(mode.labelRes()) + if (mode == appearanceMode) "  ✓" else "",
+                                color = Theme.colors.text,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { editingAppearance = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 
@@ -1456,34 +1503,51 @@ private fun BoxesSection(model: BoxesModel) {
             Column(Modifier.fillMaxWidth().clip(CardShape).background(Theme.colors.fieldFill)) {
                 links.forEachIndexed { i, box ->
                     if (i > 0) AccountDivider()
-                    Box {
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .combinedClickable(
-                                    enabled = opening == null,
-                                    onClickLabel = stringResource(R.string.misc_you_box_open, box.shortName, box.person),
-                                    onLongClickLabel = stringResource(R.string.misc_forget),
-                                    onLongClick = { menuFor = box.url },
-                                    onClick = { open(box) },
-                                )
-                                .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            // Its short name, and under it the one place its full address shows.
-                            Column(Modifier.weight(1f)) {
-                                Text(box.shortName, style = MaterialTheme.typography.bodyLarge, color = Theme.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(box.host, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.fillMaxWidth()) {
+                        Box {
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .combinedClickable(
+                                        enabled = opening == null,
+                                        onClickLabel = stringResource(R.string.misc_you_box_open, box.shortName, box.person),
+                                        onLongClickLabel = stringResource(R.string.misc_forget),
+                                        onLongClick = { menuFor = box.url },
+                                        onClick = { open(box) },
+                                    )
+                                    .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                // Its short name, and under it the one place its full address shows.
+                                Column(Modifier.weight(1f)) {
+                                    Text(box.shortName, style = MaterialTheme.typography.bodyLarge, color = Theme.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(box.host, style = MaterialTheme.typography.bodySmall, color = Theme.colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (opening == box.url) {
+                                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Text(box.person, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText, textAlign = TextAlign.End)
+                                }
                             }
-                            if (opening == box.url) {
-                                androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            } else {
-                                Text(box.person, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.secondaryText, textAlign = TextAlign.End)
+                            DropdownMenu(expanded = menuFor == box.url, onDismissRequest = { menuFor = null }) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.misc_forget), color = Theme.colors.destructive) },
+                                    onClick = { menuFor = null; model.forget(box) },
+                                )
                             }
                         }
-                        DropdownMenu(expanded = menuFor == box.url, onDismissRequest = { menuFor = null }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.misc_forget), color = Theme.colors.destructive) },
-                                onClick = { menuFor = null; model.forget(box) },
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                stringResource(R.string.box_sync_photo),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Theme.colors.secondaryText,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(
+                                checked = box.syncPhoto,
+                                onCheckedChange = { model.setSyncPhoto(it, box) },
                             )
                         }
                     }

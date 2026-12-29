@@ -90,6 +90,7 @@ private val DarkPeelPalette = PeelPalette(
 )
 
 val LocalPeelPalette = compositionLocalOf { LightPeelPalette }
+val LocalIsDarkTheme = compositionLocalOf { false }
 
 /// Peel's own colour tokens, for components ported pixel-for-pixel from the
 /// Swift apps (PIN pad, word grid). Material3's `MaterialTheme.colorScheme`
@@ -97,6 +98,9 @@ val LocalPeelPalette = compositionLocalOf { LightPeelPalette }
 object Theme {
     val colors: PeelPalette
         @Composable get() = LocalPeelPalette.current
+
+    val isDark: Boolean
+        @Composable get() = LocalIsDarkTheme.current
 }
 
 @Composable
@@ -110,7 +114,10 @@ fun PeelTheme(
     } else {
         lightColorScheme(primary = palette.accent, background = palette.background)
     }
-    CompositionLocalProvider(LocalPeelPalette provides palette) {
+    CompositionLocalProvider(
+        LocalPeelPalette provides palette,
+        LocalIsDarkTheme provides darkTheme,
+    ) {
         MaterialTheme(colorScheme = materialColors, content = content)
     }
 }
