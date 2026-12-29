@@ -511,7 +511,7 @@ class WalletHost(
         }
         val challenge = request.challenge
         // One that names a person links Peel to them, which is asked in those words (StadeumSignInModel), never by a page.
-        if (challenge.person != null) {
+        if (challenge.links) {
             throw WalletRefusal(WalletError.BAD_REQUEST, "Peel does not sign that: it links Peel to someone, and is not a sign-in.")
         }
         if (challenge.visitorKey == SignInKey.domain && !wallet.signsPerDomain) {

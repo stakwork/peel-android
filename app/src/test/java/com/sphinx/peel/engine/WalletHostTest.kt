@@ -180,14 +180,20 @@ class WalletHostTest {
         assertTrue(person.asks.isEmpty() && signer.signed.isEmpty())
     }
 
-    /// A challenge that links Peel to someone, not one that signs in: a page never gets it signed.
+    /// A challenge that links Peel to someone, not one that signs in: a page never gets it signed. Whether it links goes by
+    /// what it holds (a `name`, a `keepFor`), not by whether the name shows: one that shows nothing was signed as a sign-in.
     @Test fun aChallengeThatNamesAPersonIsNeverAPages() = runBlocking {
-        val claims = JSONObject().put("host", "shop.example.com").put("visitorKey", "root").put("nonce", "n").put("exp", NOW + 600_000).put("name", "Ada")
-        val part = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(claims.toString().toByteArray())
-        val r = host().handle(signIn("strut-visitor.$part.c2ln"), caller())
-        assertEquals("BAD_REQUEST", r.code())
-        assertTrue(r.text().contains("links Peel to someone"))
-        assertTrue(person.asks.isEmpty() && signer.signed.isEmpty())
+        val names = listOf("Ada", "", " ", "\u2800", "\u3164", "\u200B", "\uFE0F")
+        val cases = names.map { name -> JSONObject().put("name", name) } + JSONObject().put("keepFor", "ada-3f9a")
+        for (extra in cases) {
+            val claims = JSONObject().put("host", "shop.example.com").put("visitorKey", "root").put("nonce", "n").put("exp", NOW + 600_000)
+            for (key in extra.keys()) claims.put(key, extra.get(key))
+            val part = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(claims.toString().toByteArray())
+            val r = host().handle(signIn("strut-visitor.$part.c2ln"), caller())
+            assertEquals(extra.toString(), "BAD_REQUEST", r.code())
+            assertTrue(extra.toString(), r.text().contains("links Peel to someone"))
+            assertTrue(extra.toString(), person.asks.isEmpty() && signer.signed.isEmpty())
+        }
     }
 
     @Test fun noSheetWithoutAGesture() = runBlocking {

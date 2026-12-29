@@ -29,7 +29,10 @@ data class StadeumSignInOffer(
     /// The Stadeum server's lowercase host name, no port.
     val host: String get() = Seller.host(server) ?: ""
 
-    /// Who it links Peel to there; null when it only signs in.
+    /// Whether it links Peel to someone there, rather than signing in ([VisitorChallenge.links]).
+    val links: Boolean get() = challenge.links
+
+    /// Who it links Peel to; null when nothing of the name shows (such a link is refused, [problem]).
     val person: String? get() = challenge.person
 
     /// Why Peel will not sign this challenge at [nowMs], in words; null when it may ask the user.
@@ -37,6 +40,9 @@ data class StadeumSignInOffer(
         val host = host
         if (challenge.visitorKey != SignInKey.root) {
             return "This sign-in link requests an unsupported key type for $host."
+        }
+        if (links && person == null) {
+            return "This link doesn't show who it links Peel to, so Peel won't sign it."
         }
         if (challenge.host.lowercase() != host) {
             return "This sign-in link is for ${TextLine.clean(challenge.host, 80)}, not $host, so Peel won't sign it."
@@ -170,7 +176,7 @@ class StadeumSignInModel(
         val refusal = offer.problem(nowMs = nowMs(), allowsLoopback = allowsLoopback)
         if (refusal != null) {
             asking = null
-            result = StadeumSignInResult.Failed(offer.host, refusal, linking = offer.person != null)
+            result = StadeumSignInResult.Failed(offer.host, refusal, linking = offer.links)
             return
         }
         asking = offer
@@ -208,7 +214,7 @@ class StadeumSignInModel(
     fun accept(): Job? {
         val offer = asking ?: return null
         asking = null
-        val linking = offer.person != null
+        val linking = offer.links
         val busy = signing
         if (busy != null) {
             result = StadeumSignInResult.Failed(offer.host, "Peel is still signing in to ${busy.host}. Try again once it finishes.", linking)
@@ -265,15 +271,16 @@ class StadeumSignInModel(
 /// What the dialogs say of the link, which signs in or, naming a person, links Peel to them (iOS `StadeumSignInOffer`'s words).
 object StadeumSignInWords {
     fun question(offer: StadeumSignInOffer): String =
-        offer.person?.let { "Link Peel to ${offer.host} as $it?" } ?: "Sign in to ${offer.host}?"
+        if (offer.links) "Link Peel to ${offer.host} as ${offer.person}?" else "Sign in to ${offer.host}?"
 
     fun detail(offer: StadeumSignInOffer): String =
-        if (offer.person == null) "Approve signing in to ${offer.host} with your Peel account." else "Link only if you just asked for this there."
+        if (offer.links) "Link only if you just asked for this there."
+        else "The browser that asked will be signed in as you. Sign in only if you just asked for this."
 
-    fun yes(offer: StadeumSignInOffer): String = if (offer.person == null) "Sign in" else "Link"
+    fun yes(offer: StadeumSignInOffer): String = if (offer.links) "Link" else "Sign in"
 
     fun progress(offer: StadeumSignInOffer): String =
-        if (offer.person == null) "Signing in to ${offer.host}…" else "Linking to ${offer.host}…"
+        if (offer.links) "Linking to ${offer.host}…" else "Signing in to ${offer.host}…"
 
     fun title(result: StadeumSignInResult): String = when (result) {
         is StadeumSignInResult.SignedIn -> "Signed in to ${result.host}"
