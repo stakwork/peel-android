@@ -28,26 +28,22 @@ object ChatDetails {
     /// used: it is not kept up (iOS `TribeInfo.memberCount`).
     fun seenLabel(others: Int): String = "${Sats.grouped(others + 1L, Locale.getDefault())} seen"
 
-    private const val JOIN_FLOOR_MSAT = 1_000L
-
     /// What a member pays and why when it is not the owner's price (iOS `TribePrice`).
     data class Price(val msat: Long, val note: String?) {
         val text: String get() = Sats.exact(msat)
         val described: String get() = note?.let { "$text, $it" } ?: text
     }
 
-    /// The price to join, or 1 sat ("the minimum") when there is none (`TribePrice.join`).
+    /// The price to join, or 0 when there is none (`TribePrice.join`).
     fun joinPrice(priceToJoinMsat: Long): Price =
-        if (priceToJoinMsat > 0) Price(priceToJoinMsat, null) else Price(JOIN_FLOOR_MSAT, "the minimum")
+        Price(priceToJoinMsat.coerceAtLeast(0), null)
 
-    /// The price plus the escrow, or the 1 sat sending needs if less (`TribePrice.message`).
+    /// The price plus the escrow, or 0 when both are 0 (`TribePrice.message`).
     fun messagePrice(pricePerMessageMsat: Long, escrowMsat: Long): Price {
         val price = pricePerMessageMsat.coerceAtLeast(0)
         val escrow = escrowMsat.coerceAtLeast(0)
-        val sum = if (price > Long.MAX_VALUE - escrow) Long.MAX_VALUE else price + escrow
-        val msat = maxOf(sum, SEND_FLOOR_MSAT)
+        val msat = if (price > Long.MAX_VALUE - escrow) Long.MAX_VALUE else price + escrow
         val note = when {
-            msat > sum -> "the minimum"
             escrow > 0 -> if (price > 0) "including ${Sats.exact(escrow)} escrow" else "all of it escrow"
             else -> null
         }

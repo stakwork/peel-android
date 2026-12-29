@@ -960,7 +960,7 @@ fun ConversationScreen(
             com.sphinx.peel.ui.location.LocationConfirmDialog(
                 onDismiss = { locationDialogOpen = false },
                 isTribe = isTribe,
-                tribeMessageAmountMsat = if (isTribe) engine.tribeMessageAmountMsat(chat) else 0L,
+                tribeMessageAmountMsat = if (isTribe && !isTribeOwner) engine.tribeMessageAmountMsat(chat) else 0L,
                 onSend = { payload ->
                     val reply = replyTo
                     error = null

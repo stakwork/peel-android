@@ -159,12 +159,12 @@ class TribePinTest {
     }
 
     @Test
-    fun `pinAmountMsat uses 1-sat floor for owner and max(pricePerMessageMsat, 1000) without escrow for members`() {
-        assertEquals(1_000L, pinAmountMsat(isOwner = true, pricePerMessageMsat = 0L))
-        assertEquals(1_000L, pinAmountMsat(isOwner = true, pricePerMessageMsat = 5_000L))
-        assertEquals(1_000L, pinAmountMsat(isOwner = false, pricePerMessageMsat = 0L))
-        assertEquals(1_000L, pinAmountMsat(isOwner = false, pricePerMessageMsat = 500L))
-        assertEquals(1_000L, pinAmountMsat(isOwner = false, pricePerMessageMsat = -100L))
+    fun `pinAmountMsat is 0 for owner and max(pricePerMessageMsat, 0) without escrow for members`() {
+        assertEquals(0L, pinAmountMsat(isOwner = true, pricePerMessageMsat = 0L))
+        assertEquals(0L, pinAmountMsat(isOwner = true, pricePerMessageMsat = 5_000L))
+        assertEquals(0L, pinAmountMsat(isOwner = false, pricePerMessageMsat = 0L))
+        assertEquals(500L, pinAmountMsat(isOwner = false, pricePerMessageMsat = 500L))
+        assertEquals(0L, pinAmountMsat(isOwner = false, pricePerMessageMsat = -100L))
         assertEquals(5_000L, pinAmountMsat(isOwner = false, pricePerMessageMsat = 5_000L))
     }
 
