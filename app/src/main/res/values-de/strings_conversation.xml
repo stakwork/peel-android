@@ -22,6 +22,7 @@
     <string name="conv_err_delete">Diese Nachricht konnte nicht gelöscht werden.</string>
     <string name="conv_err_pin">Diese Nachricht konnte nicht angepinnt werden.</string>
     <string name="conv_err_send">Konnte nicht gesendet werden.</string>
+    <string name="conv_live_location_price_stop">Live-Standort beendet: Dieser Tribe verlangt jetzt mehr pro Nachricht. Andere sehen deinen letzten Ort, bis die Zeit abläuft.</string>
     <string name="conv_err_call">Anruf konnte nicht gestartet werden.</string>
     <string name="conv_back">Zurück</string>
     <string name="conv_tribe_details">Tribe-Details</string>

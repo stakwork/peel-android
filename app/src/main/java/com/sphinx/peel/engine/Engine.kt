@@ -320,12 +320,15 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         beforePublish: (RunReturn) -> Unit = {},
         ordered: Boolean = false,
         commitWith: ((RunReturn) -> Storage.Commit)? = null,
+        refuse: (RunReturn) -> Unit = {},
         call: (time: String, state: ByteArray) -> RunReturn,
     ): RunReturn {
         var afterPay: AfterPay? = null
         val result = mutex.withLock {
             val time = clock.next()
             val result = call(time, StateCodec.encode(state))
+            // What the core made, refused before anything of it is kept or goes out (a tribe message over its price).
+            refuse(result)
             commitLocked(result, time, commitWith?.invoke(result))
             beforePublish(result)
             if (ordered) afterPay = publishOrderedLocked(result, waitForAsyncPay = true) else publishLocked(result)
@@ -1150,16 +1153,30 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
     /// Sends a location message to a contact or a tribe as a standard text
     /// message with `metadata.peel.location` (merged with any `tz` metadata)
     /// and a human-readable fallback in `content`.
+    /// With [priceAtMost] (msat, a live share's agreed price) a tribe is paid once, that at most: the message goes in one part,
+    /// without the time zone or the photo if it must, and is refused ([TribePriceRose]) once the tribe charges more.
     suspend fun sendLocation(
         chat: String,
         location: LocationPayload,
         isTribe: Boolean,
         replyTo: String? = null,
         inThread: String? = null,
+        priceAtMost: Long? = null,
     ): MessageRow {
         Diagnostics.setAction(DiagnosticEvent.Action.send)
         try {
             val metadata = location.metadataJson(baseMetadata = timeZoneMetadata(chat, isTribe))
+            if (isTribe && priceAtMost != null) {
+                try {
+                    return sendMessageNow(chat, location.fallbackText, true, replyTo, inThread, metadataOverride = metadata,
+                        priceAtMost = priceAtMost, inOnePart = true)
+                } catch (_: TooLongForOnePart) {
+                    // Without the time zone and the photo, which a place's update does without.
+                    return sendMessageNow(chat, location.fallbackText, true, replyTo, inThread,
+                        metadataOverride = location.metadataJson(baseMetadata = null), priceAtMost = priceAtMost, inOnePart = true,
+                        withoutPhoto = true)
+                }
+            }
             return sendMessageNow(chat, location.fallbackText, isTribe, replyTo, inThread, metadataOverride = metadata)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -1173,12 +1190,15 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
 
     /// Sends a live-location update or stop payload directly to [chat], reconnecting
     /// first if MQTT dropped (e.g. Doze or network handoff). Safe to call while
-    /// backgrounded or PIN-locked.
+    /// backgrounded or PIN-locked. Nobody confirms these one by one, so a tribe is never paid more for one than
+    /// [priceAtMost] (msat), what a message cost when sharing was agreed to: once it charges more this throws
+    /// [TribePriceRose], and the share should end.
     suspend fun sendLiveLocationEvent(
         chat: String,
         location: LocationPayload,
         isTribe: Boolean,
         inThread: String? = null,
+        priceAtMost: Long = 0L,
     ): Boolean {
         if (!isOnline) {
             resume()
@@ -1189,15 +1209,21 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             if (!isOnline) return false
         }
         return try {
-            sendLocation(chat, location, isTribe, replyTo = null, inThread = inThread)
+            sendLocation(chat, location, isTribe, replyTo = null, inThread = inThread, priceAtMost = priceAtMost)
             true
         } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: TribePriceRose) {
             throw e
         } catch (_: Exception) {
             false
         }
     }
 
+    /// One text message through the core. A longer one goes in parts, each paying a tribe's whole price, so in a tribe its
+    /// whole cost is what is held: over [priceAtMost] it is refused ([TribePriceRose]), and one in parts goes only when the
+    /// balance covers them all. [inOnePart]: more than one part is refused ([TooLongForOnePart]) for the caller to make it
+    /// shorter. Each refusal is before anything is kept or published.
     private suspend fun sendMessageNow(
         chat: String,
         text: String,
@@ -1205,6 +1231,9 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         replyTo: String?,
         inThread: String?,
         metadataOverride: String? = null,
+        priceAtMost: Long? = null,
+        inOnePart: Boolean = false,
+        withoutPhoto: Boolean = false,
     ): MessageRow {
         check(transport != null) { "Not connected." }
         val amountMsat = if (isTribe) tribeMessageAmountMsat(chat) else 0L
@@ -1213,8 +1242,9 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
             if (inThread != null) put("threadUuid", inThread)
             (metadataOverride ?: timeZoneMetadata(chat, isTribe))?.let { put("metadata", it) }
         }.toString()
-        val (myAlias, myPhoto) = sentIdentity(chat, isTribe)
-        val result = run { time, stateBytes ->
+        val (myAlias, sentPhoto) = sentIdentity(chat, isTribe)
+        val myPhoto = if (withoutPhoto) "" else sentPhoto
+        val result = run(refuse = { made -> if (isTribe) refuseOverPrice(made.topics.size, amountMsat, priceAtMost, inOnePart) }) { time, stateBytes ->
             coreSend(seed, time, chat, 0u, body, stateBytes, myAlias, myPhoto, amountMsat.toULong(), isTribe)
         }
         val sent = result.msgs.firstOrNull()
@@ -1235,6 +1265,12 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         storage.insertMessages(listOf(row))
         return row
     }
+
+    /// A tribe message the core made in [parts], each paying [eachMsat]: refused when it must go in one and does not, when
+    /// all of it pays more than [priceAtMost], or when it goes in parts the balance does not cover (the server takes each
+    /// part's sats by itself: a balance short of them all would pay for some and leave a message no one can read).
+    internal fun refuseOverPrice(parts: Int, eachMsat: Long, priceAtMost: Long?, inOnePart: Boolean) =
+        TribeSendLimits.check(parts, eachMsat, priceAtMost, inOnePart, storage.spendableMsat())
 
     /// The other side's zone in a direct message, from the newest offset they
     /// sent within 90 days that can be read.
@@ -3558,4 +3594,27 @@ class Engine(mnemonic: CharArray, val storage: Storage) {
         /// PeelCore's own `TribePrice.messageFloorMsat`.
         private const val MESSAGE_FLOOR_MSAT = 3_000L
     }
+}
+
+/// A tribe now charges more for a message than was agreed to ([Engine.sendLiveLocationEvent]'s `priceAtMost`): nothing was sent.
+class TribePriceRose : Exception("This tribe now charges more per message than was agreed, so nothing was sent.")
+
+/// A message that had to go in one part would go in more ([Engine.sendLocation]): nothing was sent.
+internal class TooLongForOnePart : Exception("That message is too long to go in one part.")
+
+/// What a tribe message the core made may cost ([Engine.refuseOverPrice]): pure, JVM-tested.
+internal object TribeSendLimits {
+    /// [parts] each paying [eachMsat], so all of it pays [total]; refused when it must go in one and does not
+    /// ([TooLongForOnePart]), over [priceAtMost] ([TribePriceRose]), or in parts [spendableMsat] does not cover.
+    fun check(parts: Int, eachMsat: Long, priceAtMost: Long?, inOnePart: Boolean, spendableMsat: Long?) {
+        val count = parts.coerceAtLeast(1)
+        if (inOnePart && count > 1) throw TooLongForOnePart()
+        val total = total(count, eachMsat)
+        if (priceAtMost != null && total > priceAtMost) throw TribePriceRose()
+        if (count > 1 && spendableMsat != null && total > spendableMsat) throw PaymentRefused("That is more than your balance.")
+    }
+
+    /// [count] parts at [eachMsat], saturating at `Long.MAX_VALUE`.
+    fun total(count: Int, eachMsat: Long): Long =
+        if (eachMsat > 0 && count > Long.MAX_VALUE / eachMsat) Long.MAX_VALUE else eachMsat * count
 }
