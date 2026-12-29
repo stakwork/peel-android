@@ -303,6 +303,14 @@ fun ConversationScreen(
     val activeLiveSession = liveSessions[chat]
     // Whether others' links here show their pages' titles (yours always do): once per change of the messages.
     val othersLinks = remember(messages, isTribe, isAgent) { othersLinksLoad(messages, isTribe, isAgent, engine.autoDownloadsMedia()) }
+    // A share here ended for the tribe's price, with nobody told: said here, once.
+    val endedForPrice by com.sphinx.peel.location.LiveLocationManager.endedForPrice.collectAsState()
+    LaunchedEffect(chat in endedForPrice) {
+        if (chat in endedForPrice) {
+            error = context.str(R.string.conv_live_location_price_stop)
+            com.sphinx.peel.location.LiveLocationManager.priceEndSeen(chat)
+        }
+    }
     val liveLocations = remember(messages, isTribe) {
         com.sphinx.peel.engine.LiveLocationState.fold(messages, isTribe)
     }
@@ -959,10 +967,11 @@ fun ConversationScreen(
         }
 
         if (locationDialogOpen) {
+            val shownTribePrice = if (isTribe) engine.tribeMessageAmountMsat(chat) else 0L
             com.sphinx.peel.ui.location.LocationConfirmDialog(
                 onDismiss = { locationDialogOpen = false },
                 isTribe = isTribe,
-                tribeMessageAmountMsat = if (isTribe) engine.tribeMessageAmountMsat(chat) else 0L,
+                tribeMessageAmountMsat = shownTribePrice,
                 onSend = { payload ->
                     val reply = replyTo
                     error = null
@@ -988,6 +997,7 @@ fun ConversationScreen(
                         isTribe = isTribe,
                         replyTo = reply?.uuid,
                         inThread = reply?.let { threadRoot(it) },
+                        tribePriceMsat = shownTribePrice.takeIf { isTribe },
                     )
                     if (ok) {
                         replyTo = null
@@ -1159,6 +1169,14 @@ private fun ThreadScreen(
     val activeLiveSession = liveSessions[chat]
     // Whether others' links here show their pages' titles (yours always do): once per change of the messages.
     val othersLinks = remember(messages, isTribe, isAgent) { othersLinksLoad(messages, isTribe, isAgent, engine.autoDownloadsMedia()) }
+    // A share here ended for the tribe's price, with nobody told: said here, once.
+    val endedForPrice by com.sphinx.peel.location.LiveLocationManager.endedForPrice.collectAsState()
+    LaunchedEffect(chat in endedForPrice) {
+        if (chat in endedForPrice) {
+            error = context.str(R.string.conv_live_location_price_stop)
+            com.sphinx.peel.location.LiveLocationManager.priceEndSeen(chat)
+        }
+    }
     val liveLocations = remember(messages, isTribe) {
         com.sphinx.peel.engine.LiveLocationState.fold(messages, isTribe)
     }
@@ -1437,10 +1455,11 @@ private fun ThreadScreen(
 
         var threadLocationDialogOpen by remember(threadRootUuid) { mutableStateOf(false) }
         if (threadLocationDialogOpen) {
+            val shownTribePrice = if (isTribe) engine.tribeMessageAmountMsat(chat) else 0L
             com.sphinx.peel.ui.location.LocationConfirmDialog(
                 onDismiss = { threadLocationDialogOpen = false },
                 isTribe = isTribe,
-                tribeMessageAmountMsat = if (isTribe) engine.tribeMessageAmountMsat(chat) else 0L,
+                tribeMessageAmountMsat = shownTribePrice,
                 onSend = { payload ->
                     error = null
                     try {
@@ -1462,6 +1481,7 @@ private fun ThreadScreen(
                         isTribe = isTribe,
                         replyTo = threadRootUuid,
                         inThread = threadRootUuid,
+                        tribePriceMsat = shownTribePrice.takeIf { isTribe },
                     )
                     if (ok) onSent() else error = context.str(R.string.conv_err_send)
                     ok

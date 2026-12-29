@@ -22,6 +22,7 @@
     <string name="conv_err_delete">無法刪除該訊息。</string>
     <string name="conv_err_pin">無法釘選該訊息。</string>
     <string name="conv_err_send">無法傳送。</string>
+    <string name="conv_live_location_price_stop">即時位置已停止：此部落現在每則訊息收費更高。在時間結束前，其他人會看到你最後的位置。</string>
     <string name="conv_err_call">無法發起通話。</string>
     <string name="conv_back">返回</string>
     <string name="conv_tribe_details">部落詳情</string>

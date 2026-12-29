@@ -106,7 +106,8 @@ data class BoxLinkOffer(
     /// have run out, and be at an address Peel sends a token to ([BoxLink.reachable]).
     fun problem(nowMs: Long = System.currentTimeMillis(), allowsLoopback: Boolean): String? {
         val host = host
-        if (challenge.actor == null) return "This link doesn't name anyone to link Peel to. Choose Link Peel in Connect on $host again."
+        // It must name whom it links by a name that shows: the question says who that is.
+        if (challenge.actor == null || challenge.person == null) return "This link doesn't name anyone to link Peel to. Choose Link Peel in Connect on $host again."
         if (challenge.host != host) return "This link is for ${TextLine.clean(challenge.host, 80)}, not $host, so Peel won't sign it."
         if (challenge.expired(nowMs)) return "This link ran out. Choose Link Peel in Connect on $host again."
         if (!BoxLink.reachable(box, allowsLoopback)) return "Peel links only to a Stadeum server at an https address, not $host."
@@ -248,9 +249,10 @@ data class BoxLink(
             return host.removePrefix("strut.").substringBefore('.').ifEmpty { host }
         }
 
-        /// A member as the person reads them: their name, else their actor, cleaned.
+        /// A member as the person reads them: their name, else (none, or one that shows nothing) their actor, cleaned.
+        /// Null when neither shows.
         fun person(name: String?, actor: String?): String? =
-            listOf(name, actor).firstNotNullOfOrNull { it?.let { text -> TextLine.clean(text, MAX_NAME) }?.ifEmpty { null } }
+            listOf(name, actor).firstNotNullOfOrNull { it?.let { text -> TextLine.clean(text, MAX_NAME) }?.takeUnless(TextLine::isBlank) }
 
         /// Whether Peel sends a token to the box at [url]: https off this device; this device (http or https) only with
         /// [allowsLoopback], a debug build's local strut (iOS: a development profile).

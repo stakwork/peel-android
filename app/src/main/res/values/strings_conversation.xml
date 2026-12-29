@@ -22,6 +22,7 @@
     <string name="conv_err_delete">Could not delete that message.</string>
     <string name="conv_err_pin">Could not pin that message.</string>
     <string name="conv_err_send">Could not send that.</string>
+    <string name="conv_live_location_price_stop">Live location stopped: this tribe now charges more per message. Others see your last place until the time runs out.</string>
     <string name="conv_err_call">Could not start a call.</string>
     <string name="conv_back">Back</string>
     <string name="conv_tribe_details">Tribe details</string>

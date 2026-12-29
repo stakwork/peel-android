@@ -293,4 +293,23 @@ class StadeumSignInTest {
         assertNotNull(conflict)
         assertEquals("This Peel account is already linked to another person here.", conflict!!.message)
     }
+
+    /// Whether a challenge links or signs in goes by what it holds: a `name` makes it a link whatever it shows, and one
+    /// whose name shows nothing is refused, never asked as a sign-in.
+    @Test
+    fun `a link whose name shows nothing is refused not taken for a sign in`() {
+        val named = StadeumSignInOffer.parse(link("https://box.example.com", visitorChallenge("box.example.com", name = "Ada")))!!
+        assertTrue(named.links)
+        assertEquals("Ada", named.person)
+        assertNull(named.problem(nowMs = nowMs, allowsLoopback = false))
+        for (name in listOf("", "\u2800", "\u3164\u3164", "\u200B")) {
+            val offer = StadeumSignInOffer.parse(link("https://box.example.com", visitorChallenge("box.example.com", name = name)))!!
+            assertTrue(name, offer.links)
+            assertNull(name, offer.person)
+            assertEquals(name, "This link doesn't show who it links Peel to, so Peel won't sign it.", offer.problem(nowMs = nowMs, allowsLoopback = false))
+        }
+        val signIn = StadeumSignInOffer.parse(link("https://box.example.com", visitorChallenge("box.example.com")))!!
+        assertFalse(signIn.links)
+        assertEquals("Sign in", StadeumSignInWords.yes(signIn))
+    }
 }

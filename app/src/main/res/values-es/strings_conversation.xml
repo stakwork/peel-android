@@ -13,6 +13,7 @@
     <string name="conv_err_delete">No se pudo eliminar ese mensaje.</string>
     <string name="conv_err_pin">No se pudo fijar ese mensaje.</string>
     <string name="conv_err_send">No se pudo enviar eso.</string>
+    <string name="conv_live_location_price_stop">Ubicación en vivo detenida: esta tribu ahora cobra más por mensaje. Los demás ven tu último lugar hasta que se acabe el tiempo.</string>
     <string name="conv_err_call">No se pudo iniciar una llamada.</string>
     <string name="conv_back">Atrás</string>
     <string name="conv_tribe_details">Detalles de la tribu</string>
