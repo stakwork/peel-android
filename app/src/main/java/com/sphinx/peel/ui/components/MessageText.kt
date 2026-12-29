@@ -99,6 +99,9 @@ fun MessageText(
     style: TextStyle = MaterialTheme.typography.bodyMedium,
     color: Color = Theme.colors.text,
     maxLines: Int = Int.MAX_VALUE,
+    /// Whether its links show their pages' titles and icons unasked ([com.sphinx.peel.engine.LinkPreviewRules.loads]);
+    /// off, a link shows its host and path, and nothing is read.
+    loadsPreviews: Boolean = false,
 ) {
     val blocks = remember(text) { MessageMarkup.blocks(MessageMarkup.preview(text)?.text ?: text) }
     val palette = Theme.colors
@@ -179,6 +182,7 @@ fun MessageText(
                                     LinkObjectBlock(
                                         url = item.url,
                                         customLabel = item.label,
+                                        loadsPreview = loadsPreviews,
                                         onOpenSidebar = { openInSidebar(item.url) },
                                         onOpenExternal = { openExternal(item.url) },
                                         onCopyLink = { copyLink(item.url) },
@@ -341,13 +345,15 @@ private fun trimEdgeWhitespace(inlines: List<Inline>): List<Inline> {
 private fun LinkObjectBlock(
     url: String,
     customLabel: String?,
+    loadsPreview: Boolean,
     onOpenSidebar: () -> Unit,
     onOpenExternal: () -> Unit,
     onCopyLink: () -> Unit,
 ) {
     val palette = Theme.colors
-    LaunchedEffect(url) { LinkPreviewCache.load(url) }
-    val entry = LinkPreviewCache.entries[url]
+    LaunchedEffect(url, loadsPreview) { if (loadsPreview) LinkPreviewCache.load(url) }
+    // Not even what another message's link read: one that may not load shows only its address.
+    val entry = if (loadsPreview) LinkPreviewCache.entries[url] else null
     val host = remember(url) { LinkMetadataParser.displayHost(url) }
     val fallbackPath = remember(url) { LinkMetadataParser.fallbackPath(url) }
     val rawTitle = customLabel ?: entry?.title ?: fallbackPath
