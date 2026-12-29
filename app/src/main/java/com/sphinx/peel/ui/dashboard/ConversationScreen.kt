@@ -301,6 +301,8 @@ fun ConversationScreen(
     var locationDialogOpen by remember(chat) { mutableStateOf(false) }
     val liveSessions by com.sphinx.peel.location.LiveLocationManager.sessions.collectAsState()
     val activeLiveSession = liveSessions[chat]
+    // Whether others' links here show their pages' titles (yours always do): once per change of the messages.
+    val othersLinks = remember(messages, isTribe, isAgent) { othersLinksLoad(messages, isTribe, isAgent, engine.autoDownloadsMedia()) }
     val liveLocations = remember(messages, isTribe) {
         com.sphinx.peel.engine.LiveLocationState.fold(messages, isTribe)
     }
@@ -927,7 +929,7 @@ fun ConversationScreen(
                     ((next.timestamp ?: 0L) - (row.timestamp ?: 0L) > 5 * 60 * 1000L)
                 val rowBoosts = row.uuid?.let { boosts[it] }
                 MessageRowView(
-                    row = row, startsRun = startsRun, endsRun = endsRun, isAgent = isAgent, isTribe = isTribe, myAlias = myAlias, myPhotoUrl = myPhotoUrl,
+                    row = row, startsRun = startsRun, endsRun = endsRun, isAgent = isAgent, isTribe = isTribe, myAlias = myAlias, myPhotoUrl = myPhotoUrl, othersLinksLoad = othersLinks,
                     replyUuid = replyUuid, parent = parent, engine = engine, audioPlayer = audioPlayer,
                     boosts = rowBoosts,
                     threadSummary = row.uuid?.let { threads[it] },
@@ -1155,6 +1157,8 @@ private fun ThreadScreen(
     }
     val liveSessions by com.sphinx.peel.location.LiveLocationManager.sessions.collectAsState()
     val activeLiveSession = liveSessions[chat]
+    // Whether others' links here show their pages' titles (yours always do): once per change of the messages.
+    val othersLinks = remember(messages, isTribe, isAgent) { othersLinksLoad(messages, isTribe, isAgent, engine.autoDownloadsMedia()) }
     val liveLocations = remember(messages, isTribe) {
         com.sphinx.peel.engine.LiveLocationState.fold(messages, isTribe)
     }
@@ -1378,7 +1382,7 @@ private fun ThreadScreen(
                     // the thread sheet that's already open because of it.
                     MessageRowView(
                         row = root, startsRun = true, endsRun = replies.firstOrNull()?.let { runSenderKey(root) != runSenderKey(it) } ?: true, isAgent = isAgent, isTribe = isTribe, myAlias = myAlias, myPhotoUrl = myPhotoUrl,
-                        replyUuid = null, parent = null, engine = engine, audioPlayer = audioPlayer,
+                        othersLinksLoad = othersLinks, replyUuid = null, parent = null, engine = engine, audioPlayer = audioPlayer,
                         boosts = rootBoosts, threadSummary = null, deleteReplyCount = replies.size,
                         onOpenThread = {}, onReply = {},
                         onBoost = { sendBoost(root) }.takeIf { canBoost(root, rootBoosts) },
@@ -1408,7 +1412,7 @@ private fun ThreadScreen(
                 val endsRun = next == null || runSenderKey(row) != runSenderKey(next)
                 val rowBoosts = row.uuid?.let { boosts[it] }
                 MessageRowView(
-                    row = row, startsRun = startsRun, endsRun = endsRun, isAgent = isAgent, isTribe = isTribe, myAlias = myAlias, myPhotoUrl = myPhotoUrl,
+                    row = row, startsRun = startsRun, endsRun = endsRun, isAgent = isAgent, isTribe = isTribe, myAlias = myAlias, myPhotoUrl = myPhotoUrl, othersLinksLoad = othersLinks,
                     replyUuid = null, parent = null, engine = engine, audioPlayer = audioPlayer,
                     boosts = rowBoosts, threadSummary = null, onOpenThread = {}, onReply = {},
                     onBoost = { sendBoost(row) }.takeIf { canBoost(row, rowBoosts) },
@@ -1557,6 +1561,18 @@ internal fun senderDisplay(row: MessageRow, myAlias: String, myPhotoUrl: String?
 
 /// A message's own text, from `body`'s `content` field — the same body
 /// `Engine.sendMessage` writes, and the one `mapMessage` stores as is.
+/// Whether others' links in a chat of [messages] may load (stakwork/peel#816, [com.sphinx.peel.engine.LinkPreviewRules.othersLoad]):
+/// a direct message, not the agent's, where you have written (what an agent sent as you is no answer of yours), while Auto
+/// download media is on. Never a tribe member's.
+internal fun othersLinksLoad(messages: List<MessageRow>, isTribe: Boolean, isAgent: Boolean, autoDownload: Boolean): Boolean =
+    com.sphinx.peel.engine.LinkPreviewRules.othersLoad(
+        isTribe, isAgent, autoDownload,
+        youWroteThere = messages.any {
+            it.fromMe && !it.deleted && (it.type == 0 || it.type == ATTACHMENT_MESSAGE_TYPE) &&
+                !com.sphinx.peel.engine.LinkPreviewRules.keepsLinksUnread(previewContent(it), it.body)
+        },
+    )
+
 internal fun previewContent(row: MessageRow): String =
     row.body?.let { runCatching { JSONObject(it).optString("content") }.getOrNull() }.orEmpty()
 
@@ -1819,6 +1835,8 @@ private fun MessageRowView(
     myAlias: String,
     myPhotoUrl: String?,
     replyUuid: String?,
+    /// Whether others' links in this chat may load ([othersLinksLoad]); yours always may.
+    othersLinksLoad: Boolean = false,
     parent: MessageRow?,
     engine: Engine,
     audioPlayer: AudioPlayer,
@@ -1966,10 +1984,17 @@ private fun MessageRowView(
                 val mentionAliases = remember(myAlias, isAgent) {
                     if (isAgent) emptySet() else com.sphinx.peel.engine.Mentions.ownAliases(myAlias)
                 }
+                val shownText = longPreview?.text ?: shownContent
+                val loadsPreviews = remember(row.body, row.fromMe, othersLinksLoad, shownText) {
+                    com.sphinx.peel.engine.LinkPreviewRules.loads(
+                        row.fromMe, othersLinksLoad, com.sphinx.peel.engine.LinkPreviewRules.keepsLinksUnread(content, row.body), shownText,
+                    )
+                }
                 com.sphinx.peel.ui.components.MessageText(
-                    longPreview?.text ?: shownContent,
+                    shownText,
                     myAliases = mentionAliases,
                     modifier = Modifier.alpha(if (SendRetry.isSending(row, sendNow)) 0.6f else 1f),
+                    loadsPreviews = loadsPreviews,
                 )
                 if (longPreview != null) ShowMoreRow(longPreview) { readerOpen = true }
             }
