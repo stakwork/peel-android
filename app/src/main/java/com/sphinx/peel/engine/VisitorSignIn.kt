@@ -28,9 +28,12 @@ data class VisitorChallenge(
     val nonce: String,
     /// Unix milliseconds.
     val expiresAtMs: Long,
-    /// Who the server links the key to, as the person reads it: a Stadeum server's own challenge to one of its people
-    /// ([StadeumSignInOffer]). Null for any other, which signs its visitor in.
+    /// Who that is, as the person reads it; null when nothing of the name shows (iOS `VisitorChallenge.person`).
     val person: String? = null,
+    /// Whether signing it links the key to someone there, a Stadeum server's own challenge to one of its people
+    /// ([StadeumSignInOffer]): it has their `name` or their `keepFor`. Any other signs its visitor in. Decided by what it
+    /// holds, never by whether a name shows: a name that shows nothing must not pass a link off as a sign-in.
+    val links: Boolean = false,
 ) {
     companion object {
         const val PREFIX = "strut-visitor."
@@ -43,7 +46,10 @@ data class VisitorChallenge(
             val exp = WalletProtocol.integer(json.opt("exp")) ?: return null
             if (exp < 1) return null
             val key = SignInKey.fromWire(json.opt("visitorKey") as? String) ?: return null
-            return VisitorChallenge(text, host, key, nonce, exp, BoxLink.person(json.opt("name") as? String, null))
+            return VisitorChallenge(
+                text, host, key, nonce, exp, BoxLink.person(json.opt("name") as? String, null),
+                links = json.has("name") || json.has("keepFor"),
+            )
         }
     }
 }

@@ -65,6 +65,22 @@ object TextLine {
         return cut(block.trim(), max)
     }
 
+    /// Whether [text] shows nothing at all (iOS `TextLine.isBlank`): empty, or only spaces of any kind, the hidden
+    /// characters [clean] drops, format characters, the fillers and selectors that draw nothing (U+2800, the Hangul
+    /// fillers, variation selectors), U+FFFC, and private-use or unassigned code points, which a font may draw as nothing.
+    /// What a name made of them names is no one the person can see.
+    fun isBlank(text: String): Boolean = text.codePoints().allMatch { cp ->
+        val type = Character.getType(cp)
+        space(cp) || hidden(cp) || cp == 0xFFFC ||
+            type == Character.FORMAT.toInt() || type == Character.CONTROL.toInt() ||
+            type == Character.PRIVATE_USE.toInt() || type == Character.UNASSIGNED.toInt() ||
+            when (cp) {
+                0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0 -> true
+                in 0x180B..0x180F, in 0xFE00..0xFE0F, in 0xE0100..0xE01EF, in 0x1D173..0x1D17A -> true
+                else -> false
+            }
+    }
+
     /// [text] cut to `max - 1` characters and an ellipsis when longer than [max].
     private fun cut(text: String, max: Int): String {
         if (text.codePointCount(0, text.length) <= max) return text

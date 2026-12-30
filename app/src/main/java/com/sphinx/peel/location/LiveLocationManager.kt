@@ -10,6 +10,7 @@ import android.os.Looper
 import com.sphinx.peel.engine.Engine
 import com.sphinx.peel.engine.LiveLocationThrottle
 import com.sphinx.peel.engine.LocationPayload
+import com.sphinx.peel.engine.TribePriceRose
 import com.sphinx.peel.ui.location.CurrentLocationFetcher
 import com.sphinx.peel.ui.location.LocationFix
 import com.sphinx.peel.ui.location.LocationProviderOrder
@@ -59,6 +60,9 @@ data class ActiveLiveSession(
     val lastSentLat: Double,
     val lastSentLng: Double,
     val lastSentAtMs: Long,
+    /// The most a message of this share pays a tribe, in msat: its price when sharing was agreed to (0 for a contact).
+    /// Nobody confirms the updates one by one, so once the tribe charges more the share ends ([LiveLocationManager.endedForPrice]).
+    val priceAtMost: Long = 0L,
 ) {
     fun remainingMillis(nowMs: Long = System.currentTimeMillis()): Long =
         maxOf(0L, expiresAtMs - nowMs)
@@ -81,6 +85,16 @@ object LiveLocationManager {
 
     private val sessionsFlow = MutableStateFlow<Map<String, ActiveLiveSession>>(emptyMap())
     val sessions: StateFlow<Map<String, ActiveLiveSession>> = sessionsFlow.asStateFlow()
+
+    private val endedForPriceFlow = MutableStateFlow<Set<String>>(emptySet())
+    /// The chats whose share ended because the tribe now charges more than was agreed, until the chat says so
+    /// ([priceEndSeen]). Others see the last place sent until its time runs out: telling them would cost the same.
+    val endedForPrice: StateFlow<Set<String>> = endedForPriceFlow.asStateFlow()
+
+    /// The chat has said why its share ended.
+    fun priceEndSeen(chat: String) {
+        endedForPriceFlow.update { it - chat }
+    }
 
     private val inFlightChats = ConcurrentHashMap.newKeySet<String>()
     private var locationListener: LocationListener? = null
@@ -117,9 +131,12 @@ object LiveLocationManager {
         isTribe: Boolean,
         replyTo: String? = null,
         inThread: String? = null,
+        tribePriceMsat: Long? = null,
     ): Boolean {
         val context = appContext ?: return false
         val currentEngine = engine ?: return false
+        // What a message costs as the person was shown it ([tribePriceMsat]), else as it is now: the most each pays.
+        val priceAtMost = if (isTribe) tribePriceMsat ?: currentEngine.tribeMessageAmountMsat(chat) else 0L
         if (!CurrentLocationFetcher.hasAnyPermission(context)) return false
 
         // If already sharing in this chat, stop the previous session cleanly first.
@@ -147,6 +164,7 @@ object LiveLocationManager {
                 isTribe = isTribe,
                 replyTo = replyTo,
                 inThread = inThread,
+                priceAtMost = if (isTribe) priceAtMost else null,
             )
             true
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -168,6 +186,7 @@ object LiveLocationManager {
             lastSentLat = fix.lat,
             lastSentLng = fix.lng,
             lastSentAtMs = now,
+            priceAtMost = priceAtMost,
         )
         sessionsFlow.update { it + (chat to active) }
 
@@ -183,9 +202,9 @@ object LiveLocationManager {
         return true
     }
 
-    /// Stops live-location sharing in [chat], sends `live_stop`, and shuts down GPS +
-    /// [LocationShareService] if no other sessions remain active.
-    fun stop(chat: String) {
+    /// Stops live-location sharing in [chat], sends `live_stop` (not when [tellingThem] is false: a share ended for its
+    /// price), and shuts down GPS + [LocationShareService] if no other sessions remain active.
+    fun stop(chat: String, tellingThem: Boolean = true) {
         var removed: ActiveLiveSession? = null
         sessionsFlow.update { current ->
             removed = current[chat]
@@ -202,6 +221,7 @@ object LiveLocationManager {
             LocationShareService.refresh()
         }
 
+        if (!tellingThem) return
         val stopPayload = LocationPayload.liveStop(
             id = session.id,
             ts = System.currentTimeMillis(),
@@ -209,13 +229,25 @@ object LiveLocationManager {
         )
         val currentEngine = engine ?: return
         scope.launch(Dispatchers.IO) {
-            currentEngine.sendLiveLocationEvent(
-                chat = session.chat,
-                location = stopPayload,
-                isTribe = session.isTribe,
-                inThread = session.thread,
-            )
+            try {
+                currentEngine.sendLiveLocationEvent(
+                    chat = session.chat,
+                    location = stopPayload,
+                    isTribe = session.isTribe,
+                    inThread = session.thread,
+                    priceAtMost = session.priceAtMost,
+                )
+            } catch (_: TribePriceRose) {
+                // The tribe charges more now: the stop is not paid for either.
+            }
         }
+    }
+
+    /// The tribe in [chat] now charges more than the share agreed to: it ends here, with no stop sent, and the chat says why.
+    private fun endForPrice(chat: String, sessionId: String) {
+        if (sessionsFlow.value[chat]?.id != sessionId) return
+        stop(chat, tellingThem = false)
+        endedForPriceFlow.update { it + chat }
     }
 
     /// Stops all active live-location sharing sessions (e.g. notification Stop,
@@ -358,8 +390,11 @@ object LiveLocationManager {
                             location = updatePayload,
                             isTribe = session.isTribe,
                             inThread = session.thread,
+                            priceAtMost = session.priceAtMost,
                         )
                     }
+                } catch (_: TribePriceRose) {
+                    endForPrice(chat, session.id)
                 } finally {
                     inFlightChats.remove(chat)
                 }

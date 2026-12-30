@@ -1,6 +1,8 @@
 package com.sphinx.peel.engine
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TextLineTest {
@@ -29,5 +31,15 @@ class TextLineTest {
         assertEquals("abcd", TextLine.clean("abcd", 4))
         assertEquals("abc…", TextLine.clean("abcde", 4))
         assertEquals("😀😀…", TextLine.clean("😀😀😀😀", 3))
+    }
+
+    /// What shows nothing names no one the person can see (iOS `TextLine.isBlank`).
+    @Test fun `a name of characters that draw nothing is blank`() {
+        for (blank in listOf("", " ", "\u00A0\u3000", "\u2800", "\u3164", "\u115F\u1160", "\u200B\u200D", "\uFE0F", "\uFFFC", "\uE000", "\u202E", "\u2063")) {
+            assertTrue(blank.codePoints().toArray().joinToString { "U+%04X".format(it) }, TextLine.isBlank(blank))
+        }
+        for (shown in listOf("Ada", "a\u2800", "\u00E9", "李", "😀", "\u0301a")) {
+            assertFalse(shown, TextLine.isBlank(shown))
+        }
     }
 }

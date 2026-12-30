@@ -61,7 +61,7 @@ object ScanLabel {
         }
         if (lower.startsWith("peel://strut")) return words.linkBox
         if (lower.startsWith("peel://stadeum")) {
-            if (StadeumSignInOffer.parse(text)?.person != null) return words.linkBox
+            if (StadeumSignInOffer.parse(text)?.links == true) return words.linkBox
             val host = param(text, "url")?.let { Seller.host(it) ?: web(it) }?.removePrefix("www.")
             return if (host == null) words.signInStadeum else words.signInHost(host)
         }
