@@ -28,13 +28,7 @@ import com.sphinx.peel.engine.VoiceModeReply
 import com.sphinx.peel.engine.VoicePhase
 import com.sphinx.peel.engine.VoiceWaiting
 import com.sphinx.peel.engine.accepts
-import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -296,7 +290,17 @@ fun VoiceModeScreen(engine: Engine, storage: Storage, onStandardView: () -> Unit
         send(text)
     }
 
-    fun toggleMute() { act(VoiceEvent.Command(if (machine.isMuted) VoiceCommand.UNMUTE else VoiceCommand.MUTE)) }
+    val recognizer = remember { TinyAsrRecognizer(context) }
+    DisposableEffect(Unit) { onDispose { recognizer.destroy() } }
+
+    fun toggleMute() {
+        act(VoiceEvent.Command(if (machine.isMuted) VoiceCommand.UNMUTE else VoiceCommand.MUTE))
+        if (machine.isMuted && recognizing) {
+            stopRequested = false
+            recognizing = false
+            recognizer.stop()
+        }
+    }
 
     fun cancelWaiting() {
         if (machine.phase != VoicePhase.Waiting) return
@@ -324,87 +328,89 @@ fun VoiceModeScreen(engine: Engine, storage: Storage, onStandardView: () -> Unit
         if (!autoSend || isMuted || phase != VoicePhase.Hearing) return@LaunchedEffect
         delay((autoSendSeconds * 1000).toLong())
         if (phase == VoicePhase.Hearing && !isMuted) {
-            act(VoiceEvent.Silence).filterIsInstance<VoiceAction.Send>().firstOrNull()?.let { send(it.text) }
+            act(VoiceEvent.Silence).filterIsInstance<VoiceAction.Send>().firstOrNull()?.let {
+                stopRequested = false
+                recognizing = false
+                recognizer.stop()
+                send(it.text)
+            }
         }
     }
 
-    val recognizer = remember { Recognizer(context) }
-    DisposableEffect(Unit) { onDispose { recognizer.destroy() } }
-
-    /// One link of continuous listening (docs/phases/55-voice-mode.md, "Silence timeout"): Android's recognizer is
-    /// one-shot, ending itself after its own short, fixed silence detection, so a longer dictation is many of these
-    /// chained back to back rather than one continuous capture the way iOS's engine tap is. [base] is the text already
-    /// confirmed from earlier links in this chain (empty for the first); captured once per call, read-only within it,
-    /// so a session's own partials never double up against themselves.
+    /// Continuous on-device listening backed by TinyASR (`TinyAsrRecognizer`): streams 16 kHz mono audio directly
+    /// into TinyASR with live partial updates, built-in Silero VAD, and voice-command detection on each committed
+    /// phrase. [base] preserves any draft kept from a prior failed send.
     fun startListening(base: String) {
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) { notice = context.str(R.string.voice_unavailable); return }
         notice = null
+        stopRequested = false
         if (!machine.phase.isActive) act(VoiceEvent.Start)
         recognizing = true
 
         fun combined(piece: String?) = listOfNotNull(base.takeIf { it.isNotBlank() }, piece?.takeIf { it.isNotBlank() }).joinToString(" ")
-        fun chainContinues(stopping: Boolean) = !stopping && (machine.phase == VoicePhase.Listening || machine.phase == VoicePhase.Hearing) && !machine.isMuted
-        // A chunk ended with nothing new to add (silence, an echo, or a manual stop): a manual stop with something
-        // already gathered sends it now; otherwise the chain either continues or, for the very first chunk with
-        // nothing at all, ends quietly with a notice.
-        fun finishChunk(stopping: Boolean) {
-            when {
-                stopping && machine.draft.isNotBlank() ->
-                    act(VoiceEvent.Command(VoiceCommand.SEND)).filterIsInstance<VoiceAction.Send>().firstOrNull()?.let { send(it.text) }
-                chainContinues(stopping) -> startListening(base)
-                else -> {}
-            }
-        }
 
         recognizer.start(
-            onPartial = { partial -> combined(partial).takeIf { it.isNotBlank() }?.let { act(VoiceEvent.Transcript(it)) } },
-            onResult = { text ->
-                recognizing = false
-                val stopping = stopRequested
-                stopRequested = false
-                when {
-                    text == null -> {
-                        if (base.isBlank() && !stopping) notice = context.str(R.string.voice_heard_nothing)
-                        finishChunk(stopping)
-                    }
-                    echoFilter.isEcho(text, System.currentTimeMillis()) -> {
-                        // Caught Peel's own reply bleeding through the mic right after an interrupt (see `echoFilter`
-                        // above); not real speech, so it is never parsed as a command or folded into the draft.
-                        if (base.isBlank() && !stopping) notice = context.str(R.string.voice_echo_ignored)
-                        finishChunk(stopping)
-                    }
-                    else -> when (
-                        // The command vocabulary (docs/phases/55-voice-mode.md): the one-shot recognizer only ever
-                        // produces a transcript in the "dictating" context (there is no live mic while speaking to hear
-                        // a barge-in command in, and no wake listener armed outside a chat -- all Android reaches today).
-                        val match = commandParser.parse(text, VoiceContext.DICTATING.accepts)
-                    ) {
+            onDownloading = { pct -> notice = context.str(R.string.voice_downloading_model, pct) },
+            onLoading = { notice = context.str(R.string.voice_loading_model) },
+            onListening = { notice = null },
+            onPartial = { partial ->
+                if (!echoFilter.isEcho(partial, System.currentTimeMillis())) {
+                    combined(partial).takeIf { it.isNotBlank() }?.let { act(VoiceEvent.Transcript(it)) }
+                }
+            },
+            onCommit = { segment, fullText ->
+                if (echoFilter.isEcho(segment, System.currentTimeMillis())) {
+                    if (machine.draft.isBlank()) notice = context.str(R.string.voice_echo_ignored)
+                    false
+                } else {
+                    when (val match = commandParser.parse(segment, VoiceContext.DICTATING.accepts)) {
                         is VoiceCommandMatch.Command -> {
-                            combined(match.textBefore).takeIf { it.isNotBlank() }?.let { act(VoiceEvent.Transcript(it)) }
+                            val prefix = fullText.removeSuffix(segment).trim()
+                            val before = listOfNotNull(
+                                base.takeIf { it.isNotBlank() },
+                                prefix.takeIf { it.isNotBlank() },
+                                match.textBefore.takeIf { it.isNotBlank() },
+                            ).joinToString(" ")
+                            if (before.isNotBlank()) act(VoiceEvent.Transcript(before))
                             val actions = act(VoiceEvent.Command(match.command))
                             val toSend = actions.filterIsInstance<VoiceAction.Send>().firstOrNull()?.text
                             when {
-                                toSend != null -> send(toSend)
-                                match.command == VoiceCommand.DEACTIVATE -> onStandardView()
-                                match.command == VoiceCommand.REPEAT_REPLY -> replyText?.let { speak(SpokenText(it).chunks) }
-                                match.command == VoiceCommand.READ_ALL -> replyText?.let { speak(SpokenText(it).full) }
-                                // DISCARD/MUTE/UNMUTE already took effect in the reducer (draft cleared / isMuted
-                                // flipped); STOP_SPEAKING/SKIP/STOP_AGENT are recognized but have no handler yet -- they
-                                // need a live mic while speaking (real barge-in) or an engine hook this screen lacks.
-                                else -> if (chainContinues(stopping)) startListening(machine.draft)
+                                toSend != null -> { recognizing = false; send(toSend); true }
+                                match.command == VoiceCommand.DEACTIVATE -> { recognizing = false; onStandardView(); true }
+                                match.command == VoiceCommand.REPEAT_REPLY -> { recognizing = false; replyText?.let { speak(SpokenText(it).chunks) }; true }
+                                match.command == VoiceCommand.READ_ALL -> { recognizing = false; replyText?.let { speak(SpokenText(it).full) }; true }
+                                match.command == VoiceCommand.MUTE || match.command == VoiceCommand.DISCARD -> { recognizing = false; true }
+                                else -> false
                             }
                         }
-                        // Plain dictation: folded into the running draft, then the chain continues (or sends, on a
-                        // manual stop) -- not an immediate auto-send the way a single one-shot chunk used to mean.
-                        VoiceCommandMatch.None -> { act(VoiceEvent.Transcript(combined(text))); finishChunk(stopping) }
+                        VoiceCommandMatch.None -> {
+                            combined(fullText).takeIf { it.isNotBlank() }?.let { act(VoiceEvent.Transcript(it)) }
+                            false
+                        }
                     }
                 }
             },
-            onFailure = {
+            onFinished = { finalText ->
+                recognizing = false
+                val stopping = stopRequested
+                stopRequested = false
+                if (finalText != null && !echoFilter.isEcho(finalText, System.currentTimeMillis())) {
+                    combined(finalText).takeIf { it.isNotBlank() }?.let { act(VoiceEvent.Transcript(it)) }
+                }
+                when {
+                    stopping && machine.draft.isNotBlank() ->
+                        act(VoiceEvent.Command(VoiceCommand.SEND)).filterIsInstance<VoiceAction.Send>().firstOrNull()?.let { send(it.text) }
+                    machine.draft.isBlank() && !stopping ->
+                        notice = context.str(R.string.voice_heard_nothing)
+                }
+            },
+            onError = { error ->
                 recognizing = false
                 stopRequested = false
                 act(VoiceEvent.Failure("recognition failed"))
-                notice = context.str(R.string.voice_recognition_failed)
+                notice = when (error) {
+                    is TinyAsrError.DownloadFailed -> context.str(R.string.voice_model_download_failed)
+                    is TinyAsrError.RecognitionFailed -> context.str(R.string.voice_recognition_failed)
+                }
             },
         )
     }
@@ -549,47 +555,6 @@ private fun ReplyCard(text: String, modifier: Modifier = Modifier) {
     ) {
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.verticalScroll(rememberScrollState()))
     }
-}
-
-/// One `SpeechRecognizer` for the screen, made on first use (it must be used on the main thread) and kept until the screen leaves.
-private class Recognizer(private val context: Context) {
-    private var recognizer: SpeechRecognizer? = null
-
-    /// [onPartial] fires as the user keeps talking, growing, before this one-shot session ends on its own and [onResult]
-    /// gives the final text (continuous listening chains several of these -- docs/phases/55-voice-mode.md, "Silence timeout").
-    fun start(onPartial: (String?) -> Unit, onResult: (String?) -> Unit, onFailure: () -> Unit) {
-        val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(context).also { recognizer = it }
-        r.setRecognitionListener(object : RecognitionListener {
-            override fun onResults(results: Bundle?) {
-                onResult(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(VoiceModeText::clean))
-            }
-            override fun onError(error: Int) {
-                if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) onResult(null) else onFailure()
-            }
-            override fun onPartialResults(partialResults: Bundle?) {
-                onPartial(partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(VoiceModeText::clean))
-            }
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
-        r.startListening(
-            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                // Prefer the device's on-device model; avoids sending audio to the cloud (docs/phases/55-voice-mode.md).
-                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                // On, so the draft can be shown and auto-sent against as it grows, not only once this chunk ends.
-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true),
-        )
-    }
-
-    /// Ends the capture; the recognizer then answers with what it heard.
-    fun stop() { recognizer?.stopListening() }
-
-    fun destroy() { recognizer?.destroy(); recognizer = null }
 }
 
 @Composable

@@ -16,8 +16,8 @@ once — `voice-mode-fixes` branch).
   `showedStandard` is `rememberSaveable` (survives rotation, not a new launch). A tapped link or notification (`deepLink`) goes to the tabs.
 - What is said or typed goes to the agent's DM through `Engine.sendMessage(engine.agentPubkey, …)`, the composer's own call. No agent contact → says so.
   The reply is read in the standard view (not shown in Voice Mode; open question).
-- Speech is `SpeechRecognizer` (`ACTION_RECOGNIZE_SPEECH`, free-form), `RECORD_AUDIO` asked on the first tap, `<queries>` for `RecognitionService`.
-  Recognition may use the device's recogniser service (on-device or the vendor's cloud): the intent sets `EXTRA_PREFER_OFFLINE = true`, so the system prefers its on-device model. If none is installed the platform may still fall back to the vendor's cloud (Android's behaviour, not ours); no Whisper or other local model is bundled.
+- Speech is Telegram's on-device TinyASR (`:tinyasr` native library `libtinyasr_jni.so` + `AudioRecord` at 16 kHz mono PCM, `TinyAsrRecognizer`). `RECORD_AUDIO` is requested on the first tap.
+  The language pack (`.tzf.gz`, ~32–37 MiB) and Silero VAD (`silero_vad.onnx.gz`, ~1.9 MiB) are downloaded on demand from Hugging Face (`TelegramMessenger/TinyASR`, Apache-2.0) on first use, verified against pinned SHA-256 checksums, and unpacked into `filesDir/tinyasr/` (`TinyAsrModelStore`). Once cached, recognition runs 100% offline on-device with no Google Speech Services dependency (including GrapheneOS). Hardware `AcousticEchoCanceler` is attached to the `AudioRecord` session when available, alongside `EchoFilter`.
 - The linen is drawn in `Canvas` (`LinenBackground`); flecks come from `Linen.flecks(seed)` (pure, fixed seed).
 
 ## Journal

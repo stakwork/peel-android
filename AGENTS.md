@@ -182,11 +182,10 @@ sections for code that isn't written yet.
     phase reducer, mute and the command vocabulary, ported from peel's `VoiceModeState.swift`), `engine/VoiceCommandParser.kt` (the English phrase table and
     parser — "peel send", "peel mute", … — ported from peel's `VoiceCommand.swift`), `engine/EchoFilter.kt` (tells Peel's own TTS reply apart from the user,
     ported from peel's `EchoFilter.swift` — narrower on Android, see the phase doc), `VoiceAutoSend`/`VoiceModePrefs.autoSend`/`autoSendSeconds`
-    (silence-timeout settings, ported from peel's `VoiceDefaults`/`VoiceSettings`; `voice-mode-continuous-listening` branch only), `ui/voice/VoiceModeScreen.kt`
+    (silence-timeout settings, ported from peel's `VoiceDefaults`/`VoiceSettings`), `engine/TinyAsrModelStore.kt` (TinyASR model catalog, locale selection, and SHA-256-verified gzip downloader), `ui/voice/TinyAsrRecognizer.kt` (continuous 16 kHz `AudioRecord` + `:tinyasr` native streaming recognizer), `ui/voice/VoiceModeScreen.kt`
     — Voice Mode (`docs/phases/55-voice-mode.md`): a setting (You › Account) that opens a mic-on-linen screen first; speech/typed text goes to the agent's DM
-    via `Engine.sendMessage`; `MainActivity.PeelApp` routes, and its grid button turns the setting off rather than hiding the screen for just this launch. On
-    `voice-mode-continuous-listening`, the one-shot recognizer chains sessions into one continuous dictation with an optional auto-send timer — see the phase
-    doc's own section on that branch before touching `startListening`.
+    via `Engine.sendMessage`; `MainActivity.PeelApp` routes, and its grid button turns the setting off rather than hiding the screen for just this launch.
+    Speech-to-text runs 100% on-device via `:tinyasr` (`libtinyasr_jni.so`, `arm64-v8a`/`x86_64`, verified by `scripts/verify-tinyasr-checksums.sh`) with on-demand SHA-256-verified model downloads from `TelegramMessenger/TinyASR`.
   - `engine/TotpUri.kt`, `TotpGenerator.kt`, `AuthenticatorCrypto.kt`, `AuthenticatorVault.kt`, `account/KeystoreAuthenticatorStore.kt`,
     `ui/authenticator/AuthenticatorScreen.kt` — Peel Authenticator Phase 1 (`docs/phases/66-authenticator.md`, port of `stakwork/peel#733`):
     RFC 6238 TOTP and strict `otpauth://totp/...` parsing, HKDF-SHA256 + AES-256-GCM `peel.totp` sync inside `/preferences` with zero SQLite

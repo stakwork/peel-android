@@ -25,6 +25,9 @@ jobs:
       - name: Verify sphinxrs native library checksums
         run: bash scripts/verify-sphinxrs-checksums.sh
 
+      - name: Verify tinyasr native library checksums
+        run: bash scripts/verify-tinyasr-checksums.sh
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

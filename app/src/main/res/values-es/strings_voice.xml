@@ -25,6 +25,9 @@
     <string name="voice_auto_send_seconds">%1$d segundos</string>
     <string name="voice_auto_send_note">Di «peel send» para enviar. El envío automático tras el silencio puede cortarte, por eso está desactivado de forma predeterminada.</string>
     <string name="voice_recognition_failed">Falló el reconocimiento de voz. Inténtalo de nuevo o escribe un mensaje.</string>
+    <string name="voice_downloading_model">Descargando modelo de voz… %1$d%%</string>
+    <string name="voice_loading_model">Cargando modelo de voz…</string>
+    <string name="voice_model_download_failed">No se pudo descargar el modelo de voz. Comprueba tu conexión e inténtalo de nuevo, o escribe un mensaje.</string>
     <string name="voice_send_failed">No se pudo enviar: %1$s</string>
     <string name="voice_interaction_label">Modo de interacción</string>
     <string name="voice_interaction_speech_in_speech_out">Hablar y escuchar</string>

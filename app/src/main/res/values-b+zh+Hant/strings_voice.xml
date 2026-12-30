@@ -25,6 +25,9 @@
     <string name="voice_auto_send_seconds">%1$d 秒</string>
     <string name="voice_auto_send_note">說 \"peel send\" 即可傳送。靜音後自動傳送可能會打斷你的發言，因此預設關閉。</string>
     <string name="voice_recognition_failed">語音辨識失敗。請重試，或輸入文字訊息。</string>
+    <string name="voice_downloading_model">正在下載語音模型… %1$d%%</string>
+    <string name="voice_loading_model">正在載入語音模型…</string>
+    <string name="voice_model_download_failed">無法下載語音模型。請檢查網路連線後重試，或輸入文字訊息。</string>
     <string name="voice_send_failed">無法傳送：%1$s</string>
     <string name="voice_interaction_label">互動模式</string>
     <string name="voice_interaction_speech_in_speech_out">語音輸入，語音輸出</string>
