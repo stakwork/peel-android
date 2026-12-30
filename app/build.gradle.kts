@@ -154,6 +154,7 @@ tasks.withType<Test>().configureEach {
 
 dependencies {
     implementation(project(":sphinxrs"))
+    implementation(project(":tinyasr"))
     implementation(libs.hivemq.mqtt.client)
     implementation(libs.okhttp)
     implementation(libs.livekit.android)

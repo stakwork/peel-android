@@ -25,6 +25,9 @@
     <string name="voice_auto_send_seconds">%1$d Sekunden</string>
     <string name="voice_auto_send_note">Sage \"peel send\" zum Senden. Automatisches Senden nach Stille kann dich unterbrechen und ist daher standardmäßig aus.</string>
     <string name="voice_recognition_failed">Spracherkennung fehlgeschlagen. Versuche es erneut oder gib eine Nachricht ein.</string>
+    <string name="voice_downloading_model">Sprachmodell wird heruntergeladen… %1$d%%</string>
+    <string name="voice_loading_model">Sprachmodell wird geladen…</string>
+    <string name="voice_model_download_failed">Sprachmodell konnte nicht heruntergeladen werden. Prüfe deine Verbindung und versuche es erneut, oder gib eine Nachricht ein.</string>
     <string name="voice_send_failed">Senden fehlgeschlagen: %1$s</string>
     <string name="voice_interaction_label">Interaktionsmodus</string>
     <string name="voice_interaction_speech_in_speech_out">Spracheingabe, Sprachausgabe</string>
