@@ -967,7 +967,8 @@ fun ConversationScreen(
         }
 
         if (locationDialogOpen) {
-            val shownTribePrice = if (isTribe) engine.tribeMessageAmountMsat(chat) else 0L
+            // Its owner pays nothing (#227): the price shown, and the one the share is held to.
+            val shownTribePrice = if (isTribe && !isTribeOwner) engine.tribeMessageAmountMsat(chat) else 0L
             com.sphinx.peel.ui.location.LocationConfirmDialog(
                 onDismiss = { locationDialogOpen = false },
                 isTribe = isTribe,

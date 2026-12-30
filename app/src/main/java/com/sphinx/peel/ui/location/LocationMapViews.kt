@@ -1098,7 +1098,7 @@ fun LocationConfirmDialog(
                                                 }
                                             }
 
-                                            if (isTribe) {
+                                            if (isTribe && tribeMessageAmountMsat > 0L) {
                                                 val estimate = TribeLiveCostEstimate.calculate(selectedDuration, tribeMessageAmountMsat)
                                                 Row(
                                                     modifier = Modifier
@@ -1141,7 +1141,7 @@ fun LocationConfirmDialog(
                                         enabled = !sending,
                                         onClick = {
                                             if (sending) return@Button
-                                            if (liveMode && onStartLive != null && isTribe) {
+                                            if (liveMode && onStartLive != null && isTribe && tribeMessageAmountMsat > 0L) {
                                                 pendingTribeConfirm = fix to selectedDuration
                                             } else {
                                                 submit(fix, liveMode && onStartLive != null, selectedDuration)
@@ -1206,11 +1206,9 @@ data class TribeLiveCostEstimate(
     val maxSats: Int,
 ) {
     companion object {
-        private const val TRIBE_MIN_MSG_MSAT = 3_000L
-
         fun calculate(duration: LiveLocationDuration, tribeMessageAmountMsat: Long): TribeLiveCostEstimate {
-            val perMsgMsat = maxOf(TRIBE_MIN_MSG_MSAT, tribeMessageAmountMsat)
-            val pricePerMsg = maxOf(1, ((perMsgMsat + 999L) / 1_000L).toInt())
+            val clamped = tribeMessageAmountMsat.coerceAtLeast(0L)
+            val pricePerMsg = if (clamped == 0L) 0 else ((clamped - 1L) / 1_000L + 1L).toInt()
             val (minMsgs, maxMsgs) = duration.estimatedTribeMessageRange()
             return TribeLiveCostEstimate(
                 pricePerMsgSats = pricePerMsg,

@@ -85,6 +85,7 @@ private fun Engine.rememberTribe(info: TribeInfo) {
         left = false,
         status = if (info.isPrivate == true) TribeStatus.PENDING else TribeStatus.ACTIVE,
     )
+    if (info.ownerPubkey == accountKey) setOwned(info.pubkey, true)
     info.isPrivate?.let { recordTribePrivacy(info.pubkey, it) }
 }
 
@@ -125,16 +126,18 @@ suspend fun Engine.lookupTribe(input: String): JoinOffer {
     return JoinOffer(info, ChatDetails.joinPrice(info.priceToJoinMsat).msat, TribeMembership.isMember(known))
 }
 
-/// Joins the tribe [offer] describes, paying its price to join (1 sat when it asks nothing, `ChatDetails.joinPrice`) through the
-/// usual balance and confirmation checks: over the threshold it throws `PaymentRefused` with
-/// `confirmMsat`, and the second call, with that amount as [confirmedMsat], joins. A private tribe
-/// shows once the request is sent; its owner decides. Returns the tribe's pubkey, the chat's id.
+/// Joins the tribe [offer] describes, paying its price to join (0 for a free tribe, `ChatDetails.joinPrice`).
+/// A non-zero price goes through the usual balance and confirmation checks: over the threshold it throws
+/// `PaymentRefused` with `confirmMsat`, and the second call, with that amount as [confirmedMsat], joins.
+/// A private tribe shows once the request is sent; its owner decides. Returns the tribe's pubkey, the chat's id.
 suspend fun Engine.joinTribe(offer: JoinOffer, confirmedMsat: Long? = null): String {
     val info = offer.info
     if (offer.alreadyJoined) return info.pubkey
     val routeHint = info.ownerRouteHint ?: throw TribeRefused("The tribes server gave no route to this tribe's owner.")
     if (!isConnected) throw PaymentRefused("Not connected.")
-    checkPayment(offer.amountMsat, confirmedMsat, unasked = info.priceToJoinMsat == 0L)
+    if (offer.amountMsat > 0L) {
+        checkPayment(offer.amountMsat, confirmedMsat)
+    }
     val alias = sentIdentity(info.pubkey, true).first.ifBlank { "Peel user" }
     val seed = seed
     run(ordered = true) { time, state ->
@@ -330,16 +333,12 @@ internal class TribeRefresher(
     }
 }
 
-/// Minimum onion amount (1 sat) for `TribeCmd::Pin`.
-internal const val PIN_FLOOR_MSAT = 1_000L
-
 /// What pinning or unpinning a message costs to send (`TribeCmd::Pin`):
-/// the owner is exempt from `price_per_message` and pays only the 1-sat
-/// onion floor; any other member pays at least `pricePerMessageMsat` (and
-/// at least the 1-sat floor), without escrow since the command is settled
-/// directly and never forwarded.
+/// the owner is exempt from `price_per_message` and pays 0; any other member
+/// pays `max(pricePerMessageMsat, 0)` (0 in a free tribe, without escrow since
+/// the command is settled directly and never forwarded), matching `tribes/src/cmds.rs`.
 internal fun pinAmountMsat(isOwner: Boolean, pricePerMessageMsat: Long): Long =
-    if (isOwner) PIN_FLOOR_MSAT else pricePerMessageMsat.coerceAtLeast(PIN_FLOOR_MSAT)
+    if (isOwner) 0L else pricePerMessageMsat.coerceAtLeast(0L)
 
 /// Whether this account can post in the tribe (confirmed active member, not left).
 internal fun ContactRow?.canPostInTribe(): Boolean =
@@ -382,9 +381,22 @@ suspend fun Engine.pinMessage(chat: String, uuid: String?, isOwner: Boolean? = n
     storage.updateTribePin(chat, normalized)
 }
 
+/// What a message to [tribe] pays: 0 when this account owns the tribe (owners are exempt on
+/// the tribes server), else its stored price plus escrow, saturating, with no client floor
+/// (0 for a free tribe) — exactly what the tribes server requires (`tribes/src/forward.rs`).
+/// A tribe with no stored row has no known price, and guessing a low one would be rejected:
+/// that is an error, never a default.
+internal fun messageAmountMsat(tribe: ContactRow?, isOwner: Boolean = false): Long {
+    checkNotNull(tribe) { "This tribe is not known yet, so its price is not either. Open it once it has loaded, then send again." }
+    if (isOwner) return 0L
+    val price = tribe.pricePerMessageMsat.coerceAtLeast(0)
+    val escrow = tribe.escrowMsat.coerceAtLeast(0)
+    return if (price > Long.MAX_VALUE - escrow) Long.MAX_VALUE else price + escrow
+}
+
 // MARK: - Sending a tribe command
 
-/// A tribe message that is a command, sent as any tribe message is (paying the tribe's price).
+/// A tribe message that is a command, sent as any tribe message is (paying the tribe's price, or 0 for owners / free tribes).
 /// [store] keeps the row, so an approve or reject answers its request here at once.
 private suspend fun Engine.sendTribeCommand(chat: String, type: Int, body: String, store: Boolean) {
     if (!isConnected) throw NotConnectedException()
@@ -400,7 +412,7 @@ private suspend fun Engine.sendTribeCommand(chat: String, type: Int, body: Strin
         listOf(
             MessageRow(
                 uuid = sent?.uuid, serverIndex = null, type = type, chat = chat, fromMe = true, sender = null, body = body,
-                msat = amountMsat, timestamp = System.currentTimeMillis(), tag = sent?.tag, paymentHash = sent?.paymentHash,
+                msat = amountMsat.takeIf { it > 0 }, timestamp = System.currentTimeMillis(), tag = sent?.tag, paymentHash = sent?.paymentHash,
                 status = "PENDING",
             ),
         ),
